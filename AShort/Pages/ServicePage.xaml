@@ -1,0 +1,77 @@
+<UserControl x:Class="AShort.Pages.ServicePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Status line -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <TextBlock Text="AutomationService:" FontWeight="SemiBold" />
+            <TextBlock Text=" " />
+            <Border CornerRadius="10" Padding="8,2" Background="#EEF2F7">
+                <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" />
+            </Border>
+            <TextBlock Text="  Busy..." Foreground="#B45309" FontWeight="SemiBold"
+                       Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+
+        <!-- Details -->
+        <TextBlock Grid.Row="1"
+                   Margin="0,8,0,0"
+                   Text="{Binding DetailText}"
+                   TextWrapping="Wrap"
+                   Foreground="#555" />
+
+        <!-- Buttons -->
+        <WrapPanel Grid.Row="2" Margin="0,12,0,0">
+            <WrapPanel.Resources>
+                <Style TargetType="Button">
+                    <Setter Property="Padding" Value="12,4" />
+                    <Setter Property="Margin" Value="0,0,8,8" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                            <Setter Property="IsEnabled" Value="False" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </WrapPanel.Resources>
+            <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+            <Button Content="Install" Command="{Binding InstallCommand}" />
+            <Button Content="Update" Command="{Binding UpdateServiceCommand}" />
+            <Button Content="Uninstall" Command="{Binding UninstallCommand}" />
+            <Button Content="Delete Data" Command="{Binding DeleteDataCommand}" />
+            <Button Content="Start" Command="{Binding StartCommand}" />
+            <Button Content="Stop" Command="{Binding StopCommand}" />
+            <Button Content="Restart" Command="{Binding RestartCommand}" />
+        </WrapPanel>
+
+        <!-- Run at Windows startup -->
+        <CheckBox Grid.Row="3"
+                  Margin="0,4,0,0"
+                  Content="Run AShort when I sign in to Windows"
+                  IsChecked="{Binding RunAtStartup}" />
+
+        <!-- Last message -->
+        <TextBlock Grid.Row="4"
+                   Margin="0,4,0,0"
+                   Text="{Binding Message}"
+                   TextWrapping="Wrap"
+                   FontWeight="SemiBold"
+                   Foreground="#2563EB" />
+
+        <!-- Help -->
+        <TextBlock Grid.Row="5"
+                   Margin="0,16,0,0"
+                   VerticalAlignment="Top"
+                   TextWrapping="Wrap"
+                   Foreground="#666"
+                   Text="Install/Update/Uninstall relaunch AShort elevated (a UAC prompt appears). Start/Stop/Restart control the existing service. Install copies the service binaries from the AutomationService subfolder next to AShort into %ProgramData%\AShort\AutomationService." />
+    </Grid>
+</UserControl>

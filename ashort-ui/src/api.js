@@ -1,0 +1,114 @@
+// Two backends:
+//  - Automation Manager: jobs, sessions, settings, cron (port 5252)
+//  - AShort:             native host API (port 5253)
+//
+// Base URLs. In production the app is served BY AShort, so AShort is
+// same-origin and the manager is cross-origin (needs CORS). In dev, Vite
+// proxies /api -> 5252 and /ashort -> 5253.
+
+const IS_DEV = import.meta.env.DEV
+
+export const backends = {
+  manager: {
+    name: 'Automation Manager',
+    base: IS_DEV ? '/api/v1' : 'http://127.0.0.1:5252/api/v1',
+    tokenKey: 'automationToken',
+  },
+  ashort: {
+    name: 'AShort',
+    base: IS_DEV ? '/ashort' : '',
+    tokenKey: 'ashortToken',
+  },
+}
+
+// Absolute base URL for a backend, for window.open (downloads) that bypass fetch.
+export function absoluteUrl(backend, path) {
+  const base = backend === backends.manager
+    ? (IS_DEV ? 'http://127.0.0.1:5252/api/v1' : 'http://127.0.0.1:5252/api/v1')
+    : backend.base
+  return `${base}${path}`
+}
+
+function getToken(backend) {
+  try {
+    return localStorage.getItem(backend.tokenKey) || null
+  } catch {
+    return null
+  }
+}
+
+async function request(backend, url, options = {}) {
+  const token = getToken(backend)
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers,
+  }
+
+  const res = await fetch(`${backend.base}${url}`, { ...options, headers })
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: { message: res.statusText } }))
+    throw new Error(err.error?.message || res.statusText)
+  }
+  if (res.status === 204) return null
+  return res.json()
+}
+
+// --- Automation Manager client ---
+export const managerApi = {
+  // Jobs
+  getJobs: () => request(backends.manager, '/jobs'),
+  getJob: (id) => request(backends.manager, `/jobs/${id}`),
+  createJob: (job) => request(backends.manager, '/jobs', { method: 'POST', body: JSON.stringify(job) }),
+  updateJob: (id, job) => request(backends.manager, `/jobs/${id}`, { method: 'PUT', body: JSON.stringify(job) }),
+  deleteJob: (id) => request(backends.manager, `/jobs/${id}`, { method: 'DELETE' }),
+  enableJob: (id) => request(backends.manager, `/jobs/${id}/enable`, { method: 'POST' }),
+  disableJob: (id) => request(backends.manager, `/jobs/${id}/disable`, { method: 'POST' }),
+  runJob: (id) => request(backends.manager, `/jobs/${id}/run`, { method: 'POST' }),
+
+  // Sessions
+  getSessions: (params = {}) => {
+    const qs = new URLSearchParams(params).toString()
+    return request(backends.manager, `/sessions${qs ? `?${qs}` : ''}`)
+  },
+  getSession: (id) => request(backends.manager, `/sessions/${id}`),
+  getSessionProgress: (id) => request(backends.manager, `/sessions/${id}/progress`),
+  deleteSessions: (olderThan) => request(backends.manager, `/sessions?olderThan=${olderThan}`, { method: 'DELETE' }),
+
+  // Service
+  getStatus: () => request(backends.manager, '/service/status'),
+
+  // Export/Import
+  exportJob: (id) => request(backends.manager, `/jobs/${id}/export`),
+  importJob: (job) => request(backends.manager, '/jobs/import', { method: 'POST', body: JSON.stringify(job) }),
+
+  // Settings
+  getSettings: () => request(backends.manager, '/settings'),
+  updateSettings: (settings) => request(backends.manager, '/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+
+  // Cron preview
+  cronPreview: (expression, count = 10) =>
+    request(backends.manager, `/utils/cron-preview?expression=${encodeURIComponent(expression)}&count=${count}`),
+}
+
+// --- AShort client ---
+export const ashortApi = {
+  ping: () => request(backends.ashort, '/api/ping'),
+  getInfo: () => request(backends.ashort, '/api/info'),
+  showToast: (title, body) =>
+    request(backends.ashort, '/toast', { method: 'POST', body: JSON.stringify({ title, body }) }),
+  getToastMessage: (messageId) => request(backends.ashort, `/api/toast/messages/${messageId}`),
+}
+
+// Convenience: probe both backends.
+export async function probeBackends() {
+  const [manager, ashort] = await Promise.allSettled([
+    managerApi.getStatus(),
+    ashortApi.ping(),
+  ])
+  return {
+    manager: manager.status === 'fulfilled',
+    ashort: ashort.status === 'fulfilled',
+  }
+}

@@ -1,0 +1,58 @@
+using AShort.Web.Controllers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace AShort.Web;
+
+/// <summary>
+/// Embedded ASP.NET Core host that runs inside the AShort process.
+/// Serves the AShort API and the React SPA from wwwroot.
+/// </summary>
+public sealed class WebHost : IAsyncDisposable
+{
+    public const int Port = 5253;
+    public const string BaseUrl = "http://127.0.0.1:5253";
+
+    private WebApplication? _app;
+
+    public async Task StartAsync()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ContentRootPath = AppContext.BaseDirectory,
+            WebRootPath = "wwwroot"
+        });
+
+        builder.Logging.ClearProviders();
+
+        builder.WebHost.UseUrls(BaseUrl);
+
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ToastController).Assembly);
+        builder.Services.AddEndpointsApiExplorer();
+
+        _app = builder.Build();
+
+        _app.UseDefaultFiles();
+        _app.UseStaticFiles();
+        _app.UseAshortTokenAuth();
+
+        _app.MapControllers();
+        _app.MapFallbackToFile("index.html");
+
+        await _app.StartAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_app is not null)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+            _app = null;
+        }
+    }
+}
