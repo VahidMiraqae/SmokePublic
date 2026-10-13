@@ -1,7 +1,8 @@
-﻿<Window x:Class="AShort.MainWindow"
+<Window x:Class="AShort.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:pages="clr-namespace:AShort.Pages"
+        xmlns:hoster="clr-namespace:AShort.Hoster.Pages"
         Title="AShort"
         Width="720"
         Height="520"
@@ -29,6 +30,9 @@
             </TabItem>
             <TabItem Header="Service">
                 <pages:ServicePage />
+            </TabItem>
+            <TabItem Header="Hoster">
+                <hoster:HosterPage />
             </TabItem>
         </TabControl>
     </Grid>
