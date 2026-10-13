@@ -1,0 +1,106 @@
+{
+  "$schema": "https://example.com/schema.json",
+  "title": "Everything JSON",
+  "description": "A sample covering all JSON value kinds and container combinations.",
+  "version": 1,
+  "released": true,
+  "deprecated": false,
+  "rating": 4.75,
+  "negative": -42,
+  "zero": 0,
+  "bigNumber": 9007199254740991,
+  "scientific": 6.022e23,
+  "emptyString": "",
+  "nullValue": null,
+  "emptyObject": {},
+  "emptyArray": [],
+  "singleElementArray": [1],
+  "strings": {
+    "simple": "hello world",
+    "withQuotes": "He said \"hi\"",
+    "withBackslash": "C:\\Users\\test",
+    "withNewline": "line1\nline2",
+    "withTab": "col1\tcol2",
+    "unicode": "caf\u00e9 \u4f60\u597d \ud83d\ude00",
+    "emoji": "🚀✅",
+    "jsonInside": "{\"nested\": true}"
+  },
+  "numbers": {
+    "integer": 100,
+    "float": 3.14159,
+    "exponent": 1.5e-10,
+    "negativeZero": -0.0
+  },
+  "booleans": {
+    "yes": true,
+    "no": false
+  },
+  "arrays": {
+    "numbers": [1, 2, 3, 4, 5],
+    "strings": ["a", "b", "c"],
+    "mixed": [1, "two", true, null, 3.5],
+    "nested": [[1, 2], [3, 4], [5, 6]],
+    "ofObjects": [
+      { "id": 1, "name": "first" },
+      { "id": 2, "name": "second" }
+    ],
+    "deep": [
+      {
+        "level": 1,
+        "children": [
+          {
+            "level": 2,
+            "children": [
+              { "level": 3, "value": "deepest" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "objects": {
+    "person": {
+      "name": "Ada Lovelace",
+      "age": 36,
+      "active": true,
+      "address": {
+        "street": "123 Analytical Engine Ave",
+        "city": "London",
+        "country": "UK",
+        "coordinates": {
+          "lat": 51.5074,
+          "lng": -0.1278
+        }
+      },
+      "hobbies": ["mathematics", "writing", "programming"]
+    },
+    "company": {
+      "name": "Example Corp",
+      "employees": [
+        {
+          "id": 101,
+          "name": "John Doe",
+          "roles": ["admin", "developer"],
+          "contact": {
+            "email": "john@example.com",
+            "phone": null
+          }
+        },
+        {
+          "id": 102,
+          "name": "Jane Smith",
+          "roles": ["manager"],
+          "contact": {
+            "email": "jane@example.com",
+            "phone": "+1-555-0100"
+          }
+        }
+      ]
+    }
+  },
+  "keyWith Spaces": "space in key",
+  "key.with.dots": "dots in key",
+  "key[with]brackets": "brackets in key",
+  "üñïçödéKey": "unicode key",
+  "specialChars": "!@#$%^&*()_+-=[]{}|;':\",.<>/?"
+}

@@ -1,0 +1,64 @@
+﻿using Svm.Common;
+using Svm.Common.JiraInCSharp.ApiReqRes;
+using System.Net.Mime;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+namespace Svm.Common.JiraInCSharp;
+
+public class JiraApiCaller
+{
+    public JiraApiCaller(string baseUrl, string username, string password)
+    {
+        Username = username;
+        Password = password;
+        _auth = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+        BaseUrl = baseUrl;
+    }
+
+    public string Username { get; set; }
+    public string Password { get; set; }
+    public bool IsOk => Myself?.IsOk ?? false;
+    public MyselfResponse? Myself { get; private set; }
+    public static async Task<JiraApiCaller> Create(string baseUrl, string username, string password)
+    {
+        var jiraApiCaller = new JiraApiCaller(baseUrl, username, password);
+        jiraApiCaller.Myself = await jiraApiCaller.Call(a => a.MySelf, new MyselfRequest() { ExpandApplicationRoles = true, ExpandGroups = true });
+        return jiraApiCaller;
+    }
+
+    private static JiraApiRepository _repo = new();
+    private string _auth;
+    public string BaseUrl { get; }
+
+    public async Task<U> Call<T, U>(Func<JiraApiRepository, JiraApiBase<T, U>> selector, T request)
+        where U : JiranResponseBase
+    {
+        var s = selector(_repo);
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = s.Method;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.Headers.Add("Accept", "application/json");
+
+        var props = request.GetType().GetProperties();
+
+        if (s.Method == HttpMethod.Get)
+        {
+            var expands = props.Select(a => a.GetCustomAttribute<ExpandAttribute>()).Where(a => a is not null).Select(a => $"expand={a.Value}").ToList();
+            hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/{s.Address}?{expands.StringJoin("&")}");
+        }
+        else
+        {
+            var json = request.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            hreqm.Content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json);
+            hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/{s.Address}");
+        }
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        var result = await res.FromJsonToObject<U>(options: new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
+        result.HttpStatusCode = res.StatusCode;
+        return result;
+    }
+}

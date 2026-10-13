@@ -1,0 +1,26 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                    xmlns:local="clr-namespace:GitMyWay"
+                    xmlns:vm="clr-namespace:GitMyWay.ViewModels"
+                    xmlns:conv="clr-namespace:GitMyWay.Converters"
+                    xmlns:Emoji="clr-namespace:Emoji.Wpf;assembly=Emoji.Wpf"
+                    xmlns:attached="clr-namespace:Svm.WpfCommon.Attached;assembly=Svm.WpfCommon"
+                    xmlns:material="http://materialdesigninxaml.net/winfx/xaml/themes">
+
+
+    <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    <conv:DurationConverter x:Key="DurationConverter"/>
+    <conv:CountToVisibilityConverter x:Key="CountToVisibilityConverter"/>
+    <conv:PlacementTargetToBranchesConverter x:Key="PlacementTargetToBranchesConverter"/>
+
+    <Style TargetType="Label">
+        <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+
+    <SolidColorBrush Color="#443199" x:Key="Color1"/>
+
+
+
+
+</ResourceDictionary>

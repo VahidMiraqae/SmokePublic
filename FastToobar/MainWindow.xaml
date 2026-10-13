@@ -1,0 +1,32 @@
+﻿<Window x:Class="FastToobar.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FastToobar" d:DataContext="{d:DesignInstance Type=local:MainViewModel}" mc:Ignorable="d"
+        SizeToContent="Width"
+        Height="24"
+        d:Height="200"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        MouseDown="Window_MouseDown"
+        Top="0"
+        ContentRendered="Window_ContentRendered"
+        MouseDoubleClick="Window_MouseDoubleClick"
+        Topmost="True"  
+        AllowsTransparency="True"
+        Background="Transparent"
+        Title="MainWindow" Foreground="White" >
+    <Border Background="#9184ee" CornerRadius="10">
+        <StackPanel Orientation="Horizontal" Margin="0 0 10 0">
+            <TextBlock FontFamily="Segoe Fluent Icons" Padding="3 0" Cursor="ScrollAll" FontSize="19" VerticalAlignment="Center">&#xe759;</TextBlock>
+            <ItemsControl ItemsSource="{Binding Buttons}" >
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl> 
+        </StackPanel>
+    </Border>
+</Window>

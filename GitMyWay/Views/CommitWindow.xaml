@@ -1,0 +1,45 @@
+<Window x:Class="GitMyWay.Views.CommitWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        mc:Ignorable="d"
+        WindowStartupLocation="CenterOwner"
+        SizeToContent="Height"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Title="Commit Changes" Width="480">
+    <StackPanel Margin="10">
+        <TextBlock Text="Message" FontWeight="Bold" Margin="0 0 0 4"/>
+        <TextBox x:Name="messageTxtBx" AcceptsReturn="True" TextWrapping="Wrap" Height="70"
+                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+
+        <CheckBox x:Name="amendChkBx" Content="Amend previous commit" Margin="0 8 0 8"
+                  Checked="AmendChkBx_Checked"
+                  ToolTip="Folds whatever's staged (or just the new message, if nothing is) into the previous commit instead of making a new one"/>
+
+        <DockPanel Margin="0 0 0 4">
+            <TextBlock Text="Files to commit" FontWeight="Bold"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock><Hyperlink Click="SelectAll_Click">Select All</Hyperlink></TextBlock>
+                <TextBlock Margin="10 0 0 0"><Hyperlink Click="SelectNone_Click">Select None</Hyperlink></TextBlock>
+            </StackPanel>
+        </DockPanel>
+        <Border BorderBrush="#ABADB3" BorderThickness="1">
+            <ListBox x:Name="filesListBx" MaxHeight="220" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     BorderThickness="0">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Display}" Margin="2"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <DockPanel Margin="0 10 0 0">
+            <Button DockPanel.Dock="Right" Click="Ok_Click" MinWidth="70" IsDefault="True" x:Name="okBtn">OK</Button>
+            <Button DockPanel.Dock="Right" Margin="0 0 5 0" MinWidth="70" IsCancel="True">Cancel</Button>
+            <TextBlock x:Name="messageTxtBlk" Foreground="Red" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+    </StackPanel>
+</Window>

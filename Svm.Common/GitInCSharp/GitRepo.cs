@@ -1,0 +1,465 @@
+using Svm.Common;
+using Svm.Common.WinCmd;
+using System.IO;
+
+namespace Svm.Common.GitInCSharp;
+
+public class GitRepo
+{
+    public string Directory { get; }
+    public bool IsValid { get; }
+
+    public const string GIT = "git";
+
+    public GitRepo(string repoDirectory)
+    {
+        Directory = repoDirectory;
+        IsValid = Directory.DirectoryExist() && IsGitRepo();
+    }
+
+    /// <summary>
+    /// Detects a paused rebase/merge/cherry-pick/revert/bisect purely from files under .git --
+    /// no git subprocess, so it's cheap enough to check on every branch-list refresh. A rebase
+    /// started with `--onto`/interactive uses "rebase-merge"; the older apply-based path uses
+    /// "rebase-apply", which "git am" also uses -- the "applying" marker file is what tells them
+    /// apart, since `git am --abort` is a different command from `git rebase --abort`.
+    /// </summary>
+    public GitOperationState GetOperationState()
+    {
+        var gitDir = Path.Combine(Directory, ".git");
+
+        if (Path.Combine(gitDir, "rebase-merge").DirectoryExist()) return GitOperationState.Rebasing;
+        if (Path.Combine(gitDir, "rebase-apply").DirectoryExist() &&
+            !Path.Combine(gitDir, "rebase-apply", "applying").FileExist()) return GitOperationState.Rebasing;
+        if (Path.Combine(gitDir, "MERGE_HEAD").FileExist()) return GitOperationState.Merging;
+        if (Path.Combine(gitDir, "CHERRY_PICK_HEAD").FileExist()) return GitOperationState.CherryPicking;
+        if (Path.Combine(gitDir, "REVERT_HEAD").FileExist()) return GitOperationState.Reverting;
+        if (Path.Combine(gitDir, "BISECT_LOG").FileExist()) return GitOperationState.Bisecting;
+        return GitOperationState.None;
+    }
+
+    /// <summary>Creates and checks out a branch, optionally from a start point other than HEAD.</summary>
+    public CommandResult CreateBranch(string branchName, string startPoint = null)
+    {
+        var from = string.IsNullOrWhiteSpace(startPoint) ? "" : $" {startPoint}";
+        return Cmd.Run(GIT, $"checkout -b {branchName}{from}", Directory);
+    }
+
+    public CommandResult RenameBranch(string oldName, string newName)
+    {
+        return Cmd.Run(GIT, $"branch -m {oldName} {newName}", Directory);
+    }
+
+    /// <summary>
+    /// Stages everything and commits in one step -- used to "park" uncommitted work before a
+    /// rebase (see GitRepoVm.Commands.PullRebase), not by the user-facing Commit dialog, which
+    /// commits exactly the files the user checked via <see cref="Commit"/>'s pathspec.
+    /// </summary>
+    public CommandResult CommitAll(string message)
+    {
+        var add = Cmd.Run(GIT, "add .", Directory);
+        if (!add.Succeeded) return add;
+        return Cmd.Run(GIT, $@"commit -m ""{message}""", Directory);
+    }
+
+    /// <summary>
+    /// Stages exactly the given paths -- needed before <see cref="Commit"/> can pick up a brand
+    /// new untracked file at all, since git won't accept an untracked path as a commit pathspec
+    /// ("pathspec '...' did not match any files known to git") until it's been added at least once.
+    /// Harmless-but-redundant for an already-tracked path, since Commit's own pathspec covers it.
+    /// </summary>
+    public CommandResult Stage(IEnumerable<string> paths)
+    {
+        var pathList = paths.ToList();
+        if (pathList.Count == 0) return CommandResult.Failure("No files to stage.");
+        var quoted = string.Join(" ", pathList.Select(p => $"\"{p}\""));
+        return Cmd.Run(GIT, $"add -- {quoted}", Directory);
+    }
+
+    /// <summary>
+    /// Commits exactly <paramref name="paths"/> (already staged or not, modified/deleted alike),
+    /// leaving any other staged changes untouched. A plain `git commit -m` with no pathspec would
+    /// instead commit the *entire* index -- including anything staged before the Commit dialog was
+    /// even opened -- which would silently pull in a file the user had deliberately unchecked.
+    /// Passing null/empty <paramref name="paths"/> falls back to "whatever's already staged"
+    /// (message-only amend). With <paramref name="amend"/>, folds the result into the previous
+    /// commit instead of making a new one.
+    /// </summary>
+    public CommandResult Commit(string message, IEnumerable<string>? paths = null, bool amend = false)
+    {
+        var amendFlag = amend ? "--amend " : "";
+        var pathList = paths?.ToList();
+        var pathspec = pathList is { Count: > 0 }
+            ? " -- " + string.Join(" ", pathList.Select(p => $"\"{p}\""))
+            : "";
+        return Cmd.Run(GIT, $@"commit {amendFlag}-m ""{message}""{pathspec}", Directory);
+    }
+
+    /// <summary>Full message (subject + body) of the branch's most recent commit, or "" if it
+    /// has none yet -- used to pre-fill the Commit dialog's message box when amending.</summary>
+    public string GetLastCommitMessage(string branchName)
+    {
+        var result = Cmd.Run(GIT, $"log {branchName} -1 --format=%B", Directory);
+        return result.Succeeded ? result.Output?.Trim() ?? "" : "";
+    }
+
+    public CommandResult RebaseOnto(string branchName)
+    {
+        return Cmd.Run(GIT, $"rebase {branchName}", Directory);
+    }
+
+    /// <summary>Merges <paramref name="branchName"/> into the currently checked-out branch.</summary>
+    public CommandResult Merge(string branchName, bool noFastForward = false)
+    {
+        var ff = noFastForward ? "--no-ff " : "";
+        return Cmd.Run(GIT, $"merge {ff}{branchName}", Directory);
+    }
+
+    /// <summary>Stages branchName's combined changes as one diff, without merging its individual
+    /// commit history or creating a merge commit -- only ever stages; the caller must commit
+    /// separately to finish. Unlike a plain Merge, this never leaves `.git/MERGE_HEAD` behind even
+    /// on conflict (confirmed empirically), so GetOperationState can't see a squash in progress --
+    /// a conflicting squash just leaves ordinary conflict markers in the working tree for the
+    /// caller to resolve and commit normally, with no dedicated abort path of its own.</summary>
+    public CommandResult SquashMerge(string branchName)
+    {
+        return Cmd.Run(GIT, $"merge --squash {branchName}", Directory);
+    }
+
+    /// <summary>Applies a single existing commit's changes onto the checked-out branch. A
+    /// conflict leaves the repo mid-cherry-pick -- see GetOperationState/CherryPickAbort/
+    /// CherryPickContinue below.</summary>
+    public CommandResult CherryPick(string commitId)
+    {
+        return Cmd.Run(GIT, $"cherry-pick {commitId}", Directory);
+    }
+
+    /// <summary>Creates a new commit that undoes <paramref name="commitId"/>'s changes on the
+    /// checked-out branch. `--no-edit` is required, not optional -- unlike cherry-pick, plain
+    /// `git revert` opens an editor for the revert commit's message, and there's no terminal for
+    /// it to write to here (same class of gap as RebaseContinue's own doc comment below). A
+    /// conflict leaves the repo mid-revert -- see GetOperationState/RevertAbort/RevertContinue.</summary>
+    public CommandResult Revert(string commitId)
+    {
+        return Cmd.Run(GIT, $"revert --no-edit {commitId}", Directory);
+    }
+
+    // ---------------------------------------------------------------------
+    // Escape hatches for a paused rebase/merge/cherry-pick/revert/bisect (see GetOperationState).
+    // ---------------------------------------------------------------------
+
+    public CommandResult RebaseAbort() => Cmd.Run(GIT, "rebase --abort", Directory);
+
+    /// <summary>
+    /// Can invoke an editor if the paused step is a reword/squash/edit rather than a plain pick --
+    /// there's no terminal for it to write to, so that specific case hangs rather than failing
+    /// cleanly. Not handled; plain conflict-and-continue (the common case) does not touch an editor.
+    /// </summary>
+    public CommandResult RebaseContinue() => Cmd.Run(GIT, "rebase --continue", Directory);
+
+    public CommandResult RebaseSkip() => Cmd.Run(GIT, "rebase --skip", Directory);
+
+    public CommandResult MergeAbort() => Cmd.Run(GIT, "merge --abort", Directory);
+
+    public CommandResult CherryPickAbort() => Cmd.Run(GIT, "cherry-pick --abort", Directory);
+
+    public CommandResult CherryPickContinue() => Cmd.Run(GIT, "cherry-pick --continue", Directory);
+
+    public CommandResult RevertAbort() => Cmd.Run(GIT, "revert --abort", Directory);
+
+    public CommandResult RevertContinue() => Cmd.Run(GIT, "revert --continue", Directory);
+
+    /// <summary>Bisect has no "abort" verb of its own -- resetting is how you leave it.</summary>
+    public CommandResult BisectReset() => Cmd.Run(GIT, "bisect reset", Directory);
+
+    /// <summary>Refreshes remote-tracking information. Prune also drops branches deleted on the remote.</summary>
+    public CommandResult Fetch(bool prune = true)
+    {
+        var p = prune ? " --prune" : "";
+        return Cmd.Run(GIT, $"fetch origin{p}", Directory);
+    }
+
+    /// <summary>Null if the remote isn't configured (a bare local mirror, for instance) or the command fails.</summary>
+    public string? GetRemoteUrl(string remoteName = "origin")
+    {
+        var result = Cmd.Run(GIT, $"remote get-url {remoteName}", Directory);
+        return result.Succeeded ? result.Output?.Trim() : null;
+    }
+
+    /// <summary>
+    /// True if refs/remotes/{remoteName}/{branchName} exists. Call this after <see cref="Fetch"/>
+    /// -- a local branch's own tracking ref is only as fresh as the last fetch, so checking it
+    /// beforehand can miss a branch that only just appeared (or disappeared) on the remote.
+    /// </summary>
+    public bool RemoteTrackingBranchExists(string branchName, string remoteName = "origin")
+    {
+        var result = Cmd.Run(GIT, $"rev-parse --verify --quiet refs/remotes/{remoteName}/{branchName}", Directory);
+        return result.Succeeded;
+    }
+
+    public CommandResult Reset(string commitId)
+    {
+        return Cmd.Run(GIT, $"reset {commitId}", Directory);
+    }
+
+    /// <summary>Moves the checked-out branch to commitId and updates the working tree to match --
+    /// unlike the plain (mixed) Reset above, this also discards uncommitted changes. The actual
+    /// "recover" action once the right GetReflog entry has been identified; whatever commits this
+    /// moves away from remain visible in the reflog itself afterward, same as before this ran.</summary>
+    public CommandResult ResetHard(string commitId)
+    {
+        return Cmd.Run(GIT, $"reset --hard {commitId}", Directory);
+    }
+
+    public CommandResult Pull(bool rebase)
+    {
+        // Fetch + Merge
+        var rebase1 = rebase ? " --rebase" : "";
+        return Cmd.Run(GIT, $"pull origin{rebase1}", Directory);
+    }
+
+    public CommandResult Checkout(string branchName)
+    {
+        return Cmd.Run(GIT, $"checkout {branchName}", Directory);
+    }
+
+    /// <summary>Restores a path that already exists in HEAD back to HEAD's content, discarding
+    /// both staged and unstaged edits in one step -- `git checkout &lt;tree-ish&gt; -- &lt;path&gt;`
+    /// updates the index and the working tree together, unlike a plain working-tree-only checkout.</summary>
+    public CommandResult DiscardTrackedPath(string path)
+    {
+        return Cmd.Run(GIT, $@"checkout HEAD -- ""{path}""", Directory);
+    }
+
+    /// <summary>Unstages a path with no HEAD version yet (added but never committed) -- there is
+    /// nothing to restore it to, so the caller deletes the file from disk afterward.</summary>
+    public CommandResult UnstagePath(string path)
+    {
+        return Cmd.Run(GIT, $@"reset -- ""{path}""", Directory);
+    }
+
+    /// <summary>
+    /// Returns the full <see cref="CommandResult"/>, not just its output, so a caller can tell a
+    /// timeout/failure apart from a repo that genuinely has no branches -- GitRepoVm.GetBranches()
+    /// relies on this to leave the branch tree alone rather than making it look like every branch
+    /// just vanished.
+    /// </summary>
+    public CommandResult GetBranches(bool all = true, bool doubleVerbose = false)
+    {
+        var a = all ? "-a" : "";
+        var vv = doubleVerbose ? "-vv" : "";
+        return Cmd.RunWithRetry(GIT, $"--no-pager branch {a} {vv}", Directory, 5, false);
+    }
+
+    private bool IsGitRepo()
+    {
+        var result = Cmd.Run(GIT, "status", Directory);
+        return !result.Output.TrimStart().StartsWith("fatal");
+    }
+
+    public CommandResult DeleteBranch(string name, bool force = false)
+    {
+        var d = force ? "-D" : "-d";
+        return Cmd.Run(GIT, $"branch {d} {name}", Directory);
+    }
+
+    public CommandResult DeleteRemoteBranch(string remoteName)
+    {
+        return Cmd.Run(GIT, $"push origin --delete {remoteName}", Directory);
+    }
+
+    /// <summary>
+    /// One record per commit, fields separated by 0x1F and records by 0x1E -- control characters
+    /// that can't appear in real commit metadata, unlike plain `git log` text (which GitCommitLog
+    /// used to parse by splitting on the literal word "commit"; a message that happened to contain
+    /// that word, e.g. "initial commit", silently truncated itself at parse time).
+    /// </summary>
+    public string GetLog(string name, int howMany = 10)
+    {
+        var result = Cmd.Run(GIT, $@"log {name} -{howMany} --pretty=format:""%H%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e""", Directory);
+        return result.Output;
+    }
+
+    /// <summary>One record per HEAD reflog entry, newest first, same 0x1F/0x1E delimiter
+    /// convention as GetLog -- `git reflog`'s `--pretty=format` is the same commit-log engine
+    /// `log`/`stash list` use (confirmed empirically the %x1f/%x1e text escape works here, unlike
+    /// GetTags' different ref-format engine, which does not). Surfaces commits no branch can reach
+    /// anymore (after a hard reset, a rebase, an amend) as long as they're still within reflog's
+    /// retention window -- GetLog alone can never show these, since it only ever walks history
+    /// reachable from a real ref.</summary>
+    public string GetReflog(int howMany = 30)
+    {
+        var result = Cmd.Run(GIT, $@"reflog -{howMany} --pretty=format:""%H%x1f%gd%x1f%aI%x1f%gs%x1e""", Directory);
+        return result.Output;
+    }
+
+    // ---------------------------------------------------------------------
+    // View diffs in VS Code
+    // ---------------------------------------------------------------------
+
+    // `-y` (--no-prompt) skips difftool's per-file "Launch 'code'?" confirmation, which this app
+    // has no way to answer since it isn't running interactively. Deliberately no `--wait` on the
+    // `code` side: each file's diff opens and `code --diff` returns immediately, so difftool races
+    // through every changed file in quick succession, leaving every tab open simultaneously for
+    // review, rather than gating one file's tab behind closing the previous one.
+    private const string VsCodeDiffTool = "code --diff";
+
+    /// <summary>Opens every currently changed file (working tree vs. HEAD) as its own VS Code
+    /// diff tab.</summary>
+    public CommandResult DiffWorkingTree()
+    {
+        return Cmd.Run(GIT, $@"difftool -y -x ""{VsCodeDiffTool}""", Directory);
+    }
+
+    /// <summary>Opens commitId's changes against its parent, one VS Code tab per changed file.
+    /// Fails cleanly (confirmed empirically) for a root commit, which has no parent to diff
+    /// against -- git itself reports "unknown revision", surfaced through the ordinary failure
+    /// path rather than needing special-case handling here.</summary>
+    public CommandResult DiffCommit(string commitId)
+    {
+        return Cmd.Run(GIT, $@"difftool -y -x ""{VsCodeDiffTool}"" {commitId}~1 {commitId}", Directory);
+    }
+
+    public CommandResult Push(string branchName)
+    {
+        return Cmd.Run(GIT, $"push -u origin {branchName}", Directory);
+    }
+
+    /// <summary>Links branchName to an existing remote-tracking ref (e.g. "origin/other-name")
+    /// without pushing anything -- the only other way a branch gets tracking info is Push's own
+    /// `-u`, which doesn't help when the remote branch already exists under a different name or
+    /// was created by someone else.</summary>
+    public CommandResult SetUpstream(string branchName, string upstreamRef)
+    {
+        return Cmd.Run(GIT, $"branch -u {upstreamRef} {branchName}", Directory);
+    }
+
+    /// <summary>Lists untracked files and directories `Clean` would remove, without removing
+    /// anything (`-n`, dry run) -- `-d` so an untracked directory shows up as one entry rather
+    /// than not at all (git's default omits untracked directories entirely). Deliberately doesn't
+    /// pass `-x` (ignored files too): sweeping build output/scratch dirs by accident is a much
+    /// larger blast radius than a stray untracked source file, so this only ever surfaces what a
+    /// plain `git status` would already have flagged as untracked.</summary>
+    public List<string> CleanDryRun()
+    {
+        var result = Cmd.Run(GIT, "clean -nd", Directory);
+        if (!result.Succeeded) return [];
+
+        const string prefix = "Would remove ";
+        return result.Output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith(prefix))
+            .Select(line => line[prefix.Length..].Trim())
+            .ToList();
+    }
+
+    /// <summary>Removes exactly the given untracked paths (files or whole directories) -- a
+    /// trailing pathspec restricts `git clean` to only these, the same reasoning as Commit's own
+    /// pathspec: a plain `git clean -fd` with no pathspec would sweep every untracked path in the
+    /// repo, not just the ones the user selected in the dialog.</summary>
+    public CommandResult Clean(IEnumerable<string> paths)
+    {
+        var pathList = paths.ToList();
+        if (pathList.Count == 0) return CommandResult.Failure("No files to clean.");
+        var quoted = string.Join(" ", pathList.Select(p => $"\"{p}\""));
+        return Cmd.Run(GIT, $"clean -fd -- {quoted}", Directory);
+    }
+
+    /// <summary>Full <see cref="CommandResult"/> for the same reason as <see cref="GetBranches"/> --
+    /// a failed status check should leave the checked-out branch's known changes alone, not read
+    /// as "nothing is changed".</summary>
+    public CommandResult Status(bool @short = false)
+    {
+        var sh = @short ? "-s" : "";
+        return Cmd.RunWithRetry(GIT, $"status {sh}", Directory, 5, false);
+    }
+
+    // ---------------------------------------------------------------------
+    // Stash
+    // ---------------------------------------------------------------------
+
+    /// <summary>Stashes everything on the checked-out branch, staged/unstaged/untracked alike
+    /// (`-u`) -- a partial, file-picked stash isn't offered, same reasoning as FastCommit: if the
+    /// user wants only some files stashed away, Commit or Discard specific files first.</summary>
+    public CommandResult StashSave(string message)
+    {
+        var m = string.IsNullOrWhiteSpace(message) ? "" : $@" -m ""{message}""";
+        return Cmd.Run(GIT, $"stash push -u{m}", Directory);
+    }
+
+    /// <summary>One record per stash, in the same 0x1F/0x1E-delimited shape as <see cref="GetLog"/>
+    /// -- a stash's reflog subject is user-authored text just like a commit message, so it needs
+    /// the same protection against corrupting the parse.</summary>
+    public string GetStashList()
+    {
+        var result = Cmd.Run(GIT, @"stash list --pretty=format:""%gd%x1f%H%x1f%aI%x1f%gs%x1e""", Directory);
+        return result.Output;
+    }
+
+    /// <summary>Applies a stash's changes without removing it from the list.</summary>
+    public CommandResult StashApply(string stashRef)
+    {
+        return Cmd.Run(GIT, $@"stash apply ""{stashRef}""", Directory);
+    }
+
+    /// <summary>Applies a stash's changes and removes it from the list -- left in the list if the
+    /// apply half fails or conflicts, same as a plain `git stash pop` would.</summary>
+    public CommandResult StashPop(string stashRef)
+    {
+        return Cmd.Run(GIT, $@"stash pop ""{stashRef}""", Directory);
+    }
+
+    public CommandResult StashDrop(string stashRef)
+    {
+        return Cmd.Run(GIT, $@"stash drop ""{stashRef}""", Directory);
+    }
+
+    // ---------------------------------------------------------------------
+    // Tags
+    // ---------------------------------------------------------------------
+
+    /// <summary>Creates a tag at commitId (HEAD if null/empty). A blank message makes a
+    /// lightweight tag; a non-blank one makes a proper annotated tag -- same optional-message
+    /// convention as StashSave, since most users only bother typing one when they actually want
+    /// it recorded.</summary>
+    public CommandResult CreateTag(string name, string message, string commitId = null)
+    {
+        var target = string.IsNullOrWhiteSpace(commitId) ? "" : $" {commitId}";
+        return string.IsNullOrWhiteSpace(message)
+            ? Cmd.Run(GIT, $"tag {name}{target}", Directory)
+            : Cmd.Run(GIT, $@"tag -a {name} -m ""{message}""{target}", Directory);
+    }
+
+    /// <summary>
+    /// One record per tag, newest first, same 0x1F/0x1E delimiter convention as GetLog and
+    /// GetStashList -- but unlike --pretty=format (the commit-log engine those two use), the
+    /// ref-format engine behind `tag -l --format` does not interpret the textual "%x1f" escape:
+    /// confirmed empirically against this git version, it comes back as the four literal
+    /// characters, unprocessed. So the actual control-character bytes are embedded directly in the
+    /// format string here instead of relying on git to convert a text escape.
+    ///
+    /// %(objectname) is the tag *object's own* hash for an annotated tag, not the commit it points
+    /// to -- %(*objectname) is the peeled/dereferenced commit hash, empty for a lightweight tag
+    /// (which has no separate tag object to peel), so GitTag.Parse prefers it when present and
+    /// falls back to %(objectname) otherwise, giving a consistent "commit this tag points to"
+    /// regardless of which kind it is.
+    /// </summary>
+    public string GetTags()
+    {
+        var fs = (char)0x1F;
+        var rs = (char)0x1E;
+        var result = Cmd.Run(GIT,
+            $@"tag -l --sort=-creatordate --format=""%(refname:short){fs}%(objectname){fs}%(*objectname){fs}%(creatordate:iso-strict){fs}%(contents:subject){rs}""",
+            Directory);
+        return result.Output;
+    }
+
+    public CommandResult DeleteTag(string name) => Cmd.Run(GIT, $"tag -d {name}", Directory);
+
+    /// <summary>The explicit refs/tags/ prefix disambiguates from a branch of the same name --
+    /// a plain `push origin --delete {name}` can otherwise match either.</summary>
+    public CommandResult DeleteRemoteTag(string name) => Cmd.Run(GIT, $"push origin --delete refs/tags/{name}", Directory);
+
+    public CommandResult PushTag(string name) => Cmd.Run(GIT, $"push origin {name}", Directory);
+}

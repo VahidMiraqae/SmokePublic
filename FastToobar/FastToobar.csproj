@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="BatchButtons\Sql Pull.bat" />
+    <None Remove="BatchButtons\Update UI.bat" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="BatchButtons\Sql Pull.bat">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="BatchButtons\Update UI.bat">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Svm.Common\Svm.Common.csproj" />
+    <ProjectReference Include="..\Svm.Common\Svm.Common.csproj" />
+    <ProjectReference Include="..\Svm.WpfCommon\Svm.WpfCommon.csproj" />
+  </ItemGroup>
+
+</Project>
