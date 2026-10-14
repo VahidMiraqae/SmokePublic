@@ -85,7 +85,7 @@ export default function Jobs() {
       <div className="flex-between mb-16">
         <span className="text-secondary">{jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}</span>
         <div className="flex gap-6">
-          <button className="btn btn-secondary btn-icon" onClick={handleImportJob} title="Import job"><Upload /></button>
+          <button className="btn btn-secondary btn-icon" onClick={handleImportJob} title="Import job"><Download /></button>
           <Link to="/automation/job/new" className="btn btn-primary btn-icon" title="New job"><Plus /></Link>
         </div>
       </div>
@@ -107,7 +107,7 @@ export default function Jobs() {
               <div className="row-actions">
                 <button className="btn btn-ghost btn-icon" onClick={() => handleRun(job.id)} title="Run"><Play /></button>
                 <button className="btn btn-ghost btn-icon" onClick={() => handleToggle(job)} title={job.enabled ? 'Disable' : 'Enable'}><Power /></button>
-                <button className="btn btn-ghost btn-icon" onClick={() => handleExportJob(job.id)} title="Export"><Download /></button>
+                <button className="btn btn-ghost btn-icon" onClick={() => handleExportJob(job.id)} title="Export"><Upload /></button>
                 <button className="btn btn-danger btn-icon" onClick={() => handleDelete(job.id, job.name)} title="Delete"><Trash2 /></button>
               </div>
             </div>
