@@ -220,6 +220,8 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
   border-radius: var(--radius);
 }
 .list-row:hover { background: var(--row-hover); }
+.list-row.inactive { opacity: 0.55; }
+.list-row.inactive:hover { opacity: 0.8; }
 
 /* Row actions are revealed on hover (and kept visible when selected). */
 .row-actions { display: flex; gap: 6px; align-items: center; opacity: 0; visibility: hidden; }

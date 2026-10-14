@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, Play, Power, Download, Upload, Trash2 } from 'lucide-react'
+import { Plus, Play, Power, PowerOff, Download, Upload, Trash2 } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 
@@ -95,18 +95,24 @@ export default function Jobs() {
       ) : (
         <div className="list">
           {jobs.map((job) => (
-            <div className="list-row" key={job.id}>
+            <div className={`list-row${job.enabled ? '' : ' inactive'}`} key={job.id}>
               <div>
-                <Link to={`/automation/job/${job.id}`} style={{ fontWeight: 500, color: 'inherit' }}>{job.name}</Link>
+                <div className="flex gap-8 items-center">
+                  <span
+                    className={`dot${job.enabled ? ' running' : ''}`}
+                    title={job.enabled ? 'Enabled' : 'Disabled'}
+                  />
+                  <Link to={`/automation/job/${job.id}`} style={{ fontWeight: 500, color: 'inherit' }}>{job.name}</Link>
+                </div>
                 <div className="text-secondary">
-                  {job.enabled ? 'Enabled' : 'Disabled'} · Last: {job.lastRunTime ? new Date(job.lastRunTime).toLocaleString() : 'never'}
+                  Last: {job.lastRunTime ? new Date(job.lastRunTime).toLocaleString() : 'never'}
                   {job.lastRunStatus ? ` · ${job.lastRunStatus}` : ''}
                   {job.nextRunTime ? ` · Next: ${new Date(job.nextRunTime).toLocaleString()}` : ''}
                 </div>
               </div>
               <div className="row-actions">
                 <button className="btn btn-ghost btn-icon" onClick={() => handleRun(job.id)} title="Run"><Play /></button>
-                <button className="btn btn-ghost btn-icon" onClick={() => handleToggle(job)} title={job.enabled ? 'Disable' : 'Enable'}><Power /></button>
+                <button className="btn btn-ghost btn-icon" onClick={() => handleToggle(job)} title={job.enabled ? 'Disable' : 'Enable'}>{job.enabled ? <PowerOff /> : <Power />}</button>
                 <button className="btn btn-ghost btn-icon" onClick={() => handleExportJob(job.id)} title="Export"><Upload /></button>
                 <button className="btn btn-danger btn-icon" onClick={() => handleDelete(job.id, job.name)} title="Delete"><Trash2 /></button>
               </div>
