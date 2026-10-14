@@ -153,7 +153,73 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/logtime', { method: 'POST', body: JSON.stringify({ taskId, description }) }),
 }
 
+// --- Git client (runs on the AShort backend) ---
+const gitPost = (url, body) => request(backends.ashort, url, { method: 'POST', body: JSON.stringify(body) })
+const gitPut = (url, body) => request(backends.ashort, url, { method: 'PUT', body: JSON.stringify(body) })
+
+export const gitApi = {
+  getState: () => request(backends.ashort, '/api/git/state'),
+  getRepo: (id) => request(backends.ashort, `/api/git/repo/${id}`),
+  addRepo: (directory) => gitPost('/api/git/repo', { directory }),
+  closeRepo: (id) => gitPost('/api/git/repo/close', { id }),
+  setDirectory: (id, directory) => gitPut('/api/git/repo/directory', { id, directory }),
+  renameRepo: (id, name) => gitPut('/api/git/repo/name', { id, name }),
+
+  refresh: (id) => gitPost('/api/git/refresh', { id }),
+  setFilter: (id, filter) => gitPut('/api/git/filter', { id, filter }),
+  setExpanded: (id, path, expanded) => gitPut('/api/git/expanded', { id, path, expanded }),
+
+  checkout: (id, branch) => gitPost('/api/git/checkout', { id, branch }),
+  createBranch: (id, name, startPoint) => gitPost('/api/git/branch/create', { id, name, startPoint }),
+  renameBranch: (id, oldName, newName) => gitPost('/api/git/branch/rename', { id, oldName, newName }),
+  pinBranch: (id, branch, pinned) => gitPost('/api/git/branch/pin', { id, branch, pinned }),
+
+  fetch: (id) => gitPost('/api/git/fetch', { id }),
+  pull: (id) => gitPost('/api/git/pull', { id }),
+  pullRebase: (id) => gitPost('/api/git/pull-rebase', { id }),
+  push: (id, branch) => gitPost('/api/git/push', { id, branch }),
+  setUpstream: (id, branch, upstreamRef) => gitPost('/api/git/upstream', { id, branch, upstreamRef }),
+
+  merge: (id, branch) => gitPost('/api/git/merge', { id, branch }),
+  squashMerge: (id, branch, message, amend, paths) => gitPost('/api/git/squash-merge', { id, branch, message, amend, paths }),
+  rebase: (id, branch) => gitPost('/api/git/rebase', { id, branch }),
+
+  abortOperation: (id) => gitPost('/api/git/operation/abort', { id }),
+  continueOperation: (id) => gitPost('/api/git/operation/continue', { id }),
+  skipOperation: (id) => gitPost('/api/git/operation/skip', { id }),
+
+  diffWorkingTree: (id) => gitPost('/api/git/diff-working-tree', { id }),
+  commit: (id, message, amend, paths) => gitPost('/api/git/commit', { id, message, amend, paths }),
+  uncommit: (id) => gitPost('/api/git/uncommit', { id }),
+  discard: (id, paths) => gitPost('/api/git/discard', { id, paths }),
+  cleanDryRun: (id) => gitPost('/api/git/clean-dry-run', { id }),
+  clean: (id, paths) => gitPost('/api/git/clean', { id, paths }),
+
+  stashSave: (id, message) => gitPost('/api/git/stash/save', { id, message }),
+  stashApply: (id, ref) => gitPost('/api/git/stash/apply', { id, ref }),
+  stashPop: (id, ref) => gitPost('/api/git/stash/pop', { id, ref }),
+  stashDrop: (id, ref) => gitPost('/api/git/stash/drop', { id, ref }),
+
+  createTag: (id, name, message, commitId) => gitPost('/api/git/tag/create', { id, name, message, commitId }),
+  pushTag: (id, ref) => gitPost('/api/git/tag/push', { id, ref }),
+  deleteTag: (id, name, local, remote) => gitPost('/api/git/tag/delete', { id, name, local, remote }),
+
+  cherryPick: (id, commitId) => gitPost('/api/git/cherry-pick', { id, commitId }),
+  revert: (id, commitId) => gitPost('/api/git/revert', { id, commitId }),
+  diffCommit: (id, commitId) => gitPost('/api/git/diff-commit', { id, commitId }),
+  reflog: (id) => gitPost('/api/git/reflog', { id }),
+  resetHard: (id, commitId) => gitPost('/api/git/reset-hard', { id, commitId }),
+
+  deleteBranch: (id, branch, force, local, remote, remoteName) => gitPost('/api/git/branch/delete', { id, branch, force, local, remote, remoteName }),
+  deleteRemoteOnly: (id, name) => gitPost('/api/git/branch/delete-remote-only', { id, name }),
+  checkoutRemote: (id, name) => gitPost('/api/git/branch/checkout-remote', { id, name }),
+
+  exportZip: (id) => gitPost('/api/git/export/zip', { id }),
+  exportFiles: (id, keepDirectory) => gitPost('/api/git/export/files', { id, keepDirectory }),
+}
+
 // SSE endpoint for live hoster output. Returns the path the UI should open.
+
 
 export function hosterStreamPath() {
   return `${backends.ashort.base}/api/hoster/stream`

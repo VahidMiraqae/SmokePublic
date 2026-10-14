@@ -105,14 +105,16 @@ public class GitRepo
 
     public CommandResult RebaseOnto(string branchName)
     {
-        return Cmd.Run(GIT, $"rebase {branchName}", Directory);
+        return Cmd.Run(GIT, $"rebase {branchName}", Directory, Cmd.LongTimeoutMs);
     }
+
 
     /// <summary>Merges <paramref name="branchName"/> into the currently checked-out branch.</summary>
     public CommandResult Merge(string branchName, bool noFastForward = false)
     {
         var ff = noFastForward ? "--no-ff " : "";
-        return Cmd.Run(GIT, $"merge {ff}{branchName}", Directory);
+        return Cmd.Run(GIT, $"merge {ff}{branchName}", Directory, Cmd.LongTimeoutMs);
+
     }
 
     /// <summary>Stages branchName's combined changes as one diff, without merging its individual
@@ -123,7 +125,8 @@ public class GitRepo
     /// caller to resolve and commit normally, with no dedicated abort path of its own.</summary>
     public CommandResult SquashMerge(string branchName)
     {
-        return Cmd.Run(GIT, $"merge --squash {branchName}", Directory);
+        return Cmd.Run(GIT, $"merge --squash {branchName}", Directory, Cmd.LongTimeoutMs);
+
     }
 
     /// <summary>Applies a single existing commit's changes onto the checked-out branch. A
@@ -176,8 +179,9 @@ public class GitRepo
     public CommandResult Fetch(bool prune = true)
     {
         var p = prune ? " --prune" : "";
-        return Cmd.Run(GIT, $"fetch origin{p}", Directory);
+        return Cmd.Run(GIT, $"fetch origin{p}", Directory, Cmd.LongTimeoutMs);
     }
+
 
     /// <summary>Null if the remote isn't configured (a bare local mirror, for instance) or the command fails.</summary>
     public string? GetRemoteUrl(string remoteName = "origin")
@@ -215,7 +219,8 @@ public class GitRepo
     {
         // Fetch + Merge
         var rebase1 = rebase ? " --rebase" : "";
-        return Cmd.Run(GIT, $"pull origin{rebase1}", Directory);
+        return Cmd.Run(GIT, $"pull origin{rebase1}", Directory, Cmd.LongTimeoutMs);
+
     }
 
     public CommandResult Checkout(string branchName)
@@ -265,8 +270,9 @@ public class GitRepo
 
     public CommandResult DeleteRemoteBranch(string remoteName)
     {
-        return Cmd.Run(GIT, $"push origin --delete {remoteName}", Directory);
+        return Cmd.Run(GIT, $"push origin --delete {remoteName}", Directory, Cmd.LongTimeoutMs);
     }
+
 
     /// <summary>
     /// One record per commit, fields separated by 0x1F and records by 0x1E -- control characters
@@ -322,8 +328,9 @@ public class GitRepo
 
     public CommandResult Push(string branchName)
     {
-        return Cmd.Run(GIT, $"push -u origin {branchName}", Directory);
+        return Cmd.Run(GIT, $"push -u origin {branchName}", Directory, Cmd.LongTimeoutMs);
     }
+
 
     /// <summary>Links branchName to an existing remote-tracking ref (e.g. "origin/other-name")
     /// without pushing anything -- the only other way a branch gets tracking info is Push's own
@@ -459,7 +466,9 @@ public class GitRepo
 
     /// <summary>The explicit refs/tags/ prefix disambiguates from a branch of the same name --
     /// a plain `push origin --delete {name}` can otherwise match either.</summary>
-    public CommandResult DeleteRemoteTag(string name) => Cmd.Run(GIT, $"push origin --delete refs/tags/{name}", Directory);
+    public CommandResult DeleteRemoteTag(string name) => Cmd.Run(GIT, $"push origin --delete refs/tags/{name}", Directory, Cmd.LongTimeoutMs);
 
-    public CommandResult PushTag(string name) => Cmd.Run(GIT, $"push origin {name}", Directory);
+
+    public CommandResult PushTag(string name) => Cmd.Run(GIT, $"push origin {name}", Directory, Cmd.LongTimeoutMs);
+
 }

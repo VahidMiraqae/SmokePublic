@@ -1,0 +1,708 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading.Tasks;
+using AShort.Git.Models;
+using AShort.Git.Services;
+using Svm.Common.GitInCSharp;
+using Svm.Common.WinCmd;
+
+namespace AShort.Git.Core;
+
+/// <summary>
+/// Headless port of GitMyWay's git section (GitRepoVm + GitRepoVm.Commands + GitRepoCollectionVm).
+/// Owns one state entry per open repository tab, runs git through Svm.Common's GitRepo, and
+/// exposes everything as plain data for the web UI. Free of any UI dependency.
+/// </summary>
+public class GitManager
+{
+    private readonly object _lock = new object();
+    private readonly GitSettingsStore _store = new();
+    private readonly GitSettings _settings;
+    private readonly Dictionary<string, RepoState> _repos = new();
+    private readonly List<string> _order = new();
+
+    public GitManager()
+    {
+        _settings = _store.Load();
+        foreach (var cfg in _settings.Repos)
+        {
+            if (string.IsNullOrWhiteSpace(cfg.Id)) cfg.Id = Guid.NewGuid().ToString("N");
+            var state = new RepoState(cfg);
+            _repos[cfg.Id] = state;
+            _order.Add(cfg.Id);
+            state.Refresh();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Repo tabs
+    // ---------------------------------------------------------------------
+
+    public string AddRepo(string directory)
+    {
+        lock (_lock)
+        {
+            var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = directory ?? string.Empty };
+            var state = new RepoState(cfg);
+            _repos[cfg.Id] = state;
+            _order.Add(cfg.Id);
+            Persist();
+            state.Refresh();
+            return cfg.Id;
+        }
+    }
+
+    public void CloseRepo(string id)
+    {
+        lock (_lock)
+        {
+            _repos.Remove(id);
+            _order.Remove(id);
+            Persist();
+        }
+    }
+
+    public void SetRepoDirectory(string id, string directory)
+    {
+        var state = Get(id);
+        if (state is null) return;
+        state.Config.RepositoryDir = directory ?? string.Empty;
+        Persist();
+        state.Refresh();
+    }
+
+    public void RenameRepoTab(string id, string name)
+    {
+        var state = Get(id);
+        if (state is null) return;
+        state.Config.DisplayName = name;
+        Persist();
+    }
+
+    // ---------------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------------
+
+    public object GetState()
+    {
+        lock (_lock)
+        {
+            return new
+            {
+                repos = _order.Where(_repos.ContainsKey).Select(id => _repos[id].ToDto()).ToList()
+            };
+        }
+    }
+
+    public object? GetRepoState(string id) => Get(id)?.ToDto();
+
+    private RepoState? Get(string id)
+    {
+        lock (_lock)
+        {
+            return _repos.TryGetValue(id, out var s) ? s : null;
+        }
+    }
+
+    private void Persist()
+    {
+        lock (_lock)
+        {
+            _settings.Repos = _order.Where(_repos.ContainsKey).Select(id => _repos[id].Config).ToList();
+        }
+        _store.Save(_settings);
+    }
+
+    // ---------------------------------------------------------------------
+    // Command entry points. Each returns the repo's refreshed state plus any failures.
+    // ---------------------------------------------------------------------
+
+    private object Run(string id, Action<RepoState, List<string>> work)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+
+        var failures = new List<string>();
+        try
+        {
+            state.RunGuarded(() => work(state, failures));
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex.Message);
+        }
+
+        state.Refresh();
+        return new { failures, state = state.ToDto() };
+    }
+
+    public object Refresh(string id) => Run(id, (_, _) => { });
+
+    public object SetFilter(string id, string filter)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = Array.Empty<string>() };
+        state.Filter = filter ?? string.Empty;
+        return new { failures = Array.Empty<string>(), state = state.ToDto() };
+    }
+
+    public object SetExpanded(string id, string path, bool expanded)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = Array.Empty<string>() };
+        state.SetExpanded(path, expanded);
+        // Return the rebuilt state so the tree reflects the new expansion immediately.
+        return new { failures = Array.Empty<string>(), state = state.ToDto() };
+    }
+
+
+    // Branch lifecycle
+    public object Checkout(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Checkout(branch), $"Checkout '{branch}'", f));
+
+    public object CreateBranch(string id, string name, string? startPoint) =>
+        Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, startPoint ?? string.Empty), $"Create branch '{name}'", f));
+
+
+    public object RenameBranch(string id, string oldName, string newName) =>
+        Run(id, (s, f) => s.Ok(s.Repo.RenameBranch(oldName, newName), $"Rename '{oldName}'", f));
+
+    public object PinBranch(string id, string branch, bool pinned) =>
+        Run(id, (s, _) =>
+        {
+            if (pinned) { if (!s.Config.PinnedBranches.Contains(branch)) s.Config.PinnedBranches.Add(branch); }
+            else s.Config.PinnedBranches.Remove(branch);
+            Persist();
+        });
+
+    // Sync with origin
+    public object Fetch(string id) => Run(id, (s, f) => s.Ok(s.Repo.Fetch(true), "Fetch", f));
+
+    public object Pull(string id) => Run(id, (s, f) => s.Ok(s.Repo.Pull(false), "Pull (merge)", f));
+
+    public object PullRebase(string id) => Run(id, (s, f) =>
+    {
+        var branch = s.CheckedOut();
+        if (branch is null) return;
+
+        if (branch.HasChanges)
+        {
+            if (!s.Ok(s.Repo.CommitAll(DateTimeOffset.Now + " " + branch.ChangesDescription), "Commit working changes", f)) return;
+            s.Ok(s.Repo.Pull(true), "Pull (rebase)", f);
+            s.FastUnCommit(branch, f);
+        }
+        else
+        {
+            s.Ok(s.Repo.Pull(true), "Pull (rebase)", f);
+        }
+    });
+
+    public object Push(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Push(branch), $"Push '{branch}'", f));
+
+    public object SetUpstream(string id, string branch, string upstreamRef) =>
+        Run(id, (s, f) => s.Ok(s.Repo.SetUpstream(branch, upstreamRef), $"Set upstream for '{branch}'", f));
+
+    // Integrate
+    public object MergeIntoCurrent(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Merge(branch), $"Merge '{branch}'", f));
+
+    public object SquashMerge(string id, string branch, string message, bool amend, string[] paths) => Run(id, (s, f) =>
+    {
+        if (!s.Ok(s.Repo.SquashMerge(branch), $"Squash merge '{branch}'", f)) return;
+        if (paths.Length > 0) s.Ok(s.Repo.Stage(paths), "Stage", f);
+        s.Ok(s.Repo.Commit(message, paths.Length > 0 ? paths : null, amend), "Commit", f);
+    });
+
+    public object RebaseOnto(string id, string branch) => Run(id, (s, f) =>
+    {
+        if (!s.Ok(s.Repo.Fetch(true), "Fetch", f)) return;
+        var target = s.Repo.RemoteTrackingBranchExists(branch) ? $"origin/{branch}" : branch;
+        s.Ok(s.Repo.RebaseOnto(target), $"Rebase onto '{target}'", f);
+    });
+
+    // Paused-operation escape hatches
+    public object AbortOperation(string id) => Run(id, (s, f) =>
+    {
+        var result = s.OperationState switch
+        {
+            GitOperationState.Rebasing => s.Repo.RebaseAbort(),
+            GitOperationState.Merging => s.Repo.MergeAbort(),
+            GitOperationState.CherryPicking => s.Repo.CherryPickAbort(),
+            GitOperationState.Reverting => s.Repo.RevertAbort(),
+            GitOperationState.Bisecting => s.Repo.BisectReset(),
+            _ => CommandResult.Failure("Nothing to abort."),
+        };
+        s.Ok(result, "Abort", f);
+    });
+
+    public object ContinueOperation(string id) => Run(id, (s, f) =>
+    {
+        var result = s.OperationState switch
+        {
+            GitOperationState.Rebasing => s.Repo.RebaseContinue(),
+            GitOperationState.CherryPicking => s.Repo.CherryPickContinue(),
+            GitOperationState.Reverting => s.Repo.RevertContinue(),
+            _ => CommandResult.Failure("Nothing to continue."),
+        };
+        s.Ok(result, "Continue", f);
+    });
+
+    public object SkipOperation(string id) => Run(id, (s, f) => s.Ok(s.Repo.RebaseSkip(), "Skip", f));
+
+    // Working tree
+    public object DiffWorkingTree(string id) => Run(id, (s, f) => s.Ok(s.Repo.DiffWorkingTree(), "View diff", f));
+
+    public object Commit(string id, string message, bool amend, string[] paths) => Run(id, (s, f) =>
+    {
+        if (paths.Length > 0 && !s.Ok(s.Repo.Stage(paths), "Stage", f)) return;
+        s.Ok(s.Repo.Commit(message, paths.Length > 0 ? paths : null, amend), "Commit", f);
+    });
+
+    public object Uncommit(string id) => Run(id, (s, f) =>
+    {
+        var branch = s.CheckedOut();
+        if (branch is null) return;
+        s.FastUnCommit(branch, f);
+    });
+
+    public object Discard(string id, string[] paths) => Run(id, (s, f) =>
+    {
+        var branch = s.CheckedOut();
+        if (branch is null) return;
+        foreach (var path in paths)
+        {
+            var isNew = branch.Changes.Any(c => c.Path == path &&
+                c.Status is GitChangeType.Untracked or GitChangeType.AddedStaged);
+            if (isNew)
+            {
+                if (!s.Ok(s.Repo.UnstagePath(path), $"Unstage '{path}'", f)) continue;
+                try { File.Delete(Path.Combine(s.Repo.Directory, path)); }
+                catch (Exception ex) { f.Add($"Delete '{path}':\n{ex.Message}"); }
+            }
+            else
+            {
+                s.Ok(s.Repo.DiscardTrackedPath(path), $"Discard '{path}'", f);
+            }
+        }
+    });
+
+    public object Clean(string id, string[] paths) => Run(id, (s, f) => s.Ok(s.Repo.Clean(paths), "Clean", f));
+
+    public List<string> CleanDryRun(string id) => Get(id)?.Repo.CleanDryRun() ?? new List<string>();
+
+    // Stash
+    public object StashSave(string id, string message) => Run(id, (s, f) => s.Ok(s.Repo.StashSave(message), "Stash", f));
+    public object StashApply(string id, string stashRef) => Run(id, (s, f) => s.Ok(s.Repo.StashApply(stashRef), $"Apply {stashRef}", f));
+    public object StashPop(string id, string stashRef) => Run(id, (s, f) => s.Ok(s.Repo.StashPop(stashRef), $"Pop {stashRef}", f));
+    public object StashDrop(string id, string stashRef) => Run(id, (s, f) => s.Ok(s.Repo.StashDrop(stashRef), $"Drop {stashRef}", f));
+
+    // Tags
+    public object CreateTag(string id, string name, string message, string commitId) =>
+        Run(id, (s, f) => s.Ok(s.Repo.CreateTag(name, message, commitId), $"Create tag '{name}'", f));
+    public object PushTag(string id, string name) => Run(id, (s, f) => s.Ok(s.Repo.PushTag(name), $"Push tag '{name}'", f));
+    public object DeleteTag(string id, string name, bool local, bool remote) => Run(id, (s, f) =>
+    {
+        if (local) s.Ok(s.Repo.DeleteTag(name), $"Delete tag '{name}'", f);
+        if (remote) s.Ok(s.Repo.DeleteRemoteTag(name), $"Delete remote tag '{name}'", f);
+    });
+
+    // Commit history
+    public object CherryPick(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.CherryPick(commitId), $"Cherry-pick {commitId[..Math.Min(7, commitId.Length)]}", f));
+    public object Revert(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.Revert(commitId), $"Revert {commitId[..Math.Min(7, commitId.Length)]}", f));
+    public object DiffCommit(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.DiffCommit(commitId), $"View diff for {commitId[..Math.Min(7, commitId.Length)]}", f));
+
+    public object Reflog(string id) => new { entries = GetReflog(id) };
+
+    public List<GitReflogEntry> GetReflog(string id)
+    {
+        var s = Get(id);
+        return s is null ? new List<GitReflogEntry>() : GitReflogEntry.Parse(s.Repo.GetReflog());
+    }
+
+    public object ResetHard(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.ResetHard(commitId), $"Reset to {commitId[..Math.Min(7, commitId.Length)]}", f));
+
+    // Delete
+    public object DeleteBranch(string id, string branch, bool force, bool local, bool remote, string? remoteName) => Run(id, (s, f) =>
+    {
+        if (local) s.Ok(s.Repo.DeleteBranch(branch, force), $"Delete local '{branch}'", f);
+        if (remote && !string.IsNullOrWhiteSpace(remoteName))
+            s.Ok(s.Repo.DeleteRemoteBranch(remoteName!), $"Delete remote '{remoteName}'", f);
+    });
+
+    public object DeleteRemoteOnlyBranch(string id, string name) =>
+        Run(id, (s, f) => s.Ok(s.Repo.DeleteRemoteBranch(name), $"Delete remote branch '{name}'", f));
+
+    public object CheckoutRemoteBranch(string id, string name) =>
+        Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, $"origin/{name}"), $"Checkout '{name}'", f));
+
+    // Export
+    public object SaveAsZip(string id) => Run(id, (s, f) =>
+    {
+        var branch = s.CheckedOut();
+        if (branch is null) return;
+
+        var zipPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), s.ExportName() + ".zip");
+        var staging = Path.Combine(Path.GetTempPath(), "AShort-Git", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            CopyChanges(s, branch, staging, keepDirectory: true);
+            ZipFile.CreateFromDirectory(staging, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
+        }
+        finally
+        {
+            try { Directory.Delete(staging, true); } catch { }
+        }
+    });
+
+    public object SaveAsFiles(string id, bool keepDirectory) => Run(id, (s, f) =>
+    {
+        var branch = s.CheckedOut();
+        if (branch is null) return;
+
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), s.ExportName());
+        Directory.CreateDirectory(dir);
+        CopyChanges(s, branch, dir, keepDirectory);
+    });
+
+    private static void CopyChanges(RepoState s, GitBranch branch, string targetDir, bool keepDirectory)
+    {
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var relativePath in branch.Changes.Select(a => a.Path).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var source = Path.Combine(s.Repo.Directory, relativePath);
+            if (!File.Exists(source)) continue;
+
+            string destination;
+            if (keepDirectory)
+            {
+                destination = Path.Combine(targetDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            }
+            else
+            {
+                destination = Path.Combine(targetDir, UniqueFileName(usedNames, Path.GetFileName(relativePath)));
+            }
+
+            File.Copy(source, destination, true);
+        }
+    }
+
+    private static string UniqueFileName(HashSet<string> usedNames, string fileName)
+    {
+        if (usedNames.Add(fileName)) return fileName;
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        for (var i = 2; ; i++)
+        {
+            var candidate = $"{stem} ({i}){extension}";
+            if (usedNames.Add(candidate)) return candidate;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Per-repo state
+    // ---------------------------------------------------------------------
+
+    private sealed class RepoState
+    {
+        private const int CommitCount = 10;
+
+        public GitRepoConfig Config { get; }
+        public GitRepo Repo { get; private set; }
+        public List<GitBranch> Branches { get; private set; } = new();
+        public List<string> RemoteOnlyBranches { get; private set; } = new();
+        public List<GitStash> Stashes { get; private set; } = new();
+        public List<GitTag> Tags { get; private set; } = new();
+        public GitOperationState OperationState { get; private set; } = GitOperationState.None;
+        public GitRemoteInfo? RemoteInfo { get; private set; }
+        public string Filter { get; set; } = string.Empty;
+        public string? SelectedKey { get; set; }
+
+        private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+
+        public RepoState(GitRepoConfig config)
+        {
+            Config = config;
+            Repo = new GitRepo(config.RepositoryDir ?? string.Empty);
+        }
+
+        /// <summary>Runs one command with a per-repo lock so concurrent UI actions can't interleave.</summary>
+        public void RunGuarded(Action work)
+        {
+            lock (this) work();
+        }
+
+        public GitBranch? CheckedOut() => Branches.FirstOrDefault(b => b.IsCheckedout);
+
+        public bool Ok(CommandResult result, string what, List<string> failures)
+        {
+            if (result.Succeeded) return true;
+            failures.Add($"{what}:\n{result.Message}");
+            return false;
+        }
+
+        public void FastUnCommit(GitBranch branch, List<string> failures)
+        {
+            var log = GitCommitLog.Parse(Repo.GetLog(branch.Name, 2));
+            var parent = log.Skip(1).FirstOrDefault();
+            if (parent is null)
+            {
+                failures.Add($"'{branch.Name}' has only one commit, so there is nothing to uncommit.");
+                return;
+            }
+            Ok(Repo.Reset(parent.Id), "Uncommit", failures);
+        }
+
+        public void SetExpanded(string path, bool expanded)
+        {
+            if (expanded) _expanded.Add(path);
+            else _expanded.Remove(path);
+        }
+
+        public void Refresh()
+        {
+            lock (this)
+            {
+                Repo = new GitRepo(Config.RepositoryDir ?? string.Empty);
+                RemoteInfo = Repo.IsValid ? GitRemoteParser.Parse(Repo.GetRemoteUrl()) : null;
+
+                if (!Repo.IsValid)
+                {
+                    Branches = new List<GitBranch>();
+                    RemoteOnlyBranches = new List<string>();
+                    Stashes = new List<GitStash>();
+                    Tags = new List<GitTag>();
+                    OperationState = GitOperationState.None;
+                    return;
+                }
+
+                LoadBranches();
+                OperationState = Repo.GetOperationState();
+                Stashes = GitStash.Parse(Repo.GetStashList());
+                Tags = GitTag.Parse(Repo.GetTags());
+            }
+        }
+
+        private void LoadBranches()
+        {
+            var previousChanges = Branches.GroupBy(b => b.Name).ToDictionary(g => g.Key, g => g.First().Changes);
+
+            var result = Repo.GetBranches(doubleVerbose: true, all: true);
+            if (!result.Succeeded) return; // keep what we had rather than blank the tree
+
+            var parsed = GitBranchDoubleVerbose.ParseSimple(result.Output);
+            var localEntries = parsed.Where(a => !a.Name.StartsWith("remotes/", StringComparison.Ordinal)).ToList();
+            var remoteEntries = parsed.Where(a => a.Name.StartsWith("remotes/", StringComparison.Ordinal)).ToList();
+
+            var pinned = new HashSet<string>(Config.PinnedBranches, StringComparer.OrdinalIgnoreCase);
+
+            Branches = localEntries.ConvertAll(a =>
+            {
+                List<GitStatusShort> changes = new();
+                if (a.IsCurrent)
+                {
+                    var status = Repo.Status(true);
+                    changes = status.Succeeded ? GitStatusShort.Make(status.Output) : previousChanges.GetValueOrDefault(a.Name, new());
+                }
+                return new GitBranch
+                {
+                    Name = a.Name,
+                    RemoteName = a.UpstreamBranch?.Replace("origin/", ""),
+                    IsCheckedout = a.IsCurrent,
+                    IsPinned = pinned.Contains(a.Name),
+                    Changes = changes
+                };
+            });
+
+            const string originPrefix = "remotes/origin/";
+            var localNames = Branches.ConvertAll(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            RemoteOnlyBranches = remoteEntries
+                .Where(a => a.Name.StartsWith(originPrefix, StringComparison.Ordinal))
+                .Select(a => a.Name[originPrefix.Length..])
+                .Where(name => name != "HEAD" && !localNames.Contains(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private List<GitBranch> Filtered()
+        {
+            if (string.IsNullOrWhiteSpace(Filter)) return Branches;
+            return Branches.Where(b => b.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        private List<string> FilteredRemote()
+        {
+            if (string.IsNullOrWhiteSpace(Filter)) return RemoteOnlyBranches;
+            return RemoteOnlyBranches.Where(n => n.Contains(Filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        // --- Tree building ---
+
+        private List<BranchTreeNodeDto> BuildTree()
+        {
+            var tree = new List<BranchTreeNodeDto>();
+
+            if (Stashes.Count > 0)
+            {
+                var node = Container("Stashes", "\u0001Stashes");
+                foreach (var stash in Stashes)
+                    node.Children.Add(new BranchTreeNodeDto { Kind = "stash", Name = stash.Message, Stash = stash, Key = $"stash:{stash.Ref}" });
+                tree.Add(node);
+            }
+
+            if (Tags.Count > 0)
+            {
+                var node = Container("Tags", "\u0001Tags");
+                foreach (var tag in Tags)
+                    node.Children.Add(new BranchTreeNodeDto { Kind = "tag", Name = tag.Name, Tag = tag, Key = $"tag:{tag.Name}" });
+                tree.Add(node);
+            }
+
+            if (RemoteOnlyBranches.Count > 0)
+            {
+                var node = Container("Remote", "Remote");
+                foreach (var child in BuildFolderTree(FilteredRemote(), n => n,
+                    (n, leafName) => new BranchTreeNodeDto { Kind = "remote", Name = leafName, RemoteBranchName = n, Key = $"remote:{n}" },
+                    keyPrefix: "remote/"))
+                    node.Children.Add(child);
+                tree.Add(node);
+            }
+
+            foreach (var node in BuildFolderTree(Filtered(), b => b.Name,
+                (b, leafName) => new BranchTreeNodeDto { Kind = "branch", Name = leafName, Branch = b, Key = $"branch:{b.Name}" }))
+                tree.Add(node);
+
+            return tree;
+        }
+
+        private BranchTreeNodeDto Container(string name, string persistenceKey) => new()
+        {
+            Kind = "folder",
+            Name = name,
+            FullPath = persistenceKey,
+            IsExpanded = _expanded.Contains(persistenceKey),
+        };
+
+        private List<BranchTreeNodeDto> BuildFolderTree<T>(
+            IEnumerable<T> items, Func<T, string> getName, Func<T, string, BranchTreeNodeDto> makeLeaf, string keyPrefix = "")
+        {
+            var root = new List<BranchTreeNodeDto>();
+            foreach (var item in items)
+            {
+                var segments = getName(item).Split('/');
+                var siblings = root;
+                var pathSoFar = "";
+                for (var i = 0; i < segments.Length - 1; i++)
+                {
+                    pathSoFar = pathSoFar.Length == 0 ? segments[i] : $"{pathSoFar}/{segments[i]}";
+                    var key = keyPrefix + pathSoFar;
+                    var folder = siblings.FirstOrDefault(f => f.Kind == "folder" && f.FullPath == key);
+                    if (folder is null)
+                    {
+                        folder = new BranchTreeNodeDto
+                        {
+                            Kind = "folder",
+                            Name = segments[i],
+                            FullPath = key,
+                            IsExpanded = _expanded.Contains(key),
+                        };
+                        siblings.Add(folder);
+                    }
+                    siblings = folder.Children;
+                }
+                siblings.Add(makeLeaf(item, segments[^1]));
+            }
+            SortTree(root);
+            return root;
+        }
+
+        private static void SortTree(List<BranchTreeNodeDto> nodes)
+        {
+            var sorted = nodes
+                .OrderBy(n => n.Kind == "folder" ? 0 : 1)
+                .ThenBy(n => n.Kind == "branch" && n.Branch?.HasRemote != true ? 1 : 0)
+                .ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            nodes.Clear();
+            nodes.AddRange(sorted);
+
+            foreach (var folder in sorted.Where(n => n.Kind == "folder"))
+                SortTree(folder.Children);
+        }
+
+        public string ExportName() =>
+            Path.GetFileName(Config.RepositoryDir) + " - " + DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
+
+        public object ToDto()
+        {
+            lock (this)
+            {
+                var filtered = Filtered();
+                var pinned = filtered.Where(b => b.IsPinned).Select(BranchDto).ToList();
+
+                return new
+                {
+                    id = Config.Id,
+                    name = string.IsNullOrWhiteSpace(Config.DisplayName) ? Path.GetFileName(Config.RepositoryDir) : Config.DisplayName,
+                    repositoryDir = Config.RepositoryDir,
+                    developerName = Config.DeveloperName,
+                    isValid = Repo.IsValid,
+                    filter = Filter,
+                    canCreateMergeRequest = RemoteInfo is not null && RemoteInfo.Provider != GitHostProvider.Unknown,
+                    isInOperation = OperationState != GitOperationState.None,
+                    operationLabel = OperationLabel(),
+                    showContinueButton = OperationState is GitOperationState.Rebasing or GitOperationState.CherryPicking or GitOperationState.Reverting,
+                    showSkipButton = OperationState == GitOperationState.Rebasing,
+                    pinned = pinned,
+                    tree = BuildTree(),
+                    commits = Commits(),
+                    lastMergeRequestTargetBranch = Config.LastMergeRequestTargetBranch,
+                };
+            }
+        }
+
+        private List<object> Commits()
+        {
+            var branch = CheckedOut();
+            if (branch is null) return new List<object>();
+            return GitCommitLog.Parse(Repo.GetLog(branch.Name, CommitCount)).Select(c => (object)new
+            {
+                id = c.Id,
+                shortId = c.ShortId,
+                authorName = c.AuthorName,
+                authorEmail = c.AuthorEmail,
+                date = c.Date,
+                message = c.Message,
+                isLocal = c.IsLocal,
+            }).ToList();
+        }
+
+        private static object BranchDto(GitBranch b) => new
+        {
+            name = b.Name,
+            isCheckedout = b.IsCheckedout,
+            isPinned = b.IsPinned,
+            remoteName = b.RemoteName,
+            hasRemote = b.HasRemote,
+            hasChanges = b.HasChanges,
+            changesDescription = b.ChangesDescription,
+            changes = b.Changes.Select(c => new { path = c.Path, status = c.Status.ToString(), isStaged = c.IsStaged, isUnstaged = c.IsUnstaged }).ToList(),
+        };
+
+        private string OperationLabel() => OperationState switch
+        {
+            GitOperationState.Rebasing => "Rebase",
+            GitOperationState.Merging => "Merge",
+            GitOperationState.CherryPicking => "Cherry-pick",
+            GitOperationState.Reverting => "Revert",
+            GitOperationState.Bisecting => "Bisect",
+            _ => "",
+        };
+    }
+}

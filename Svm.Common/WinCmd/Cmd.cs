@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text;
 
 namespace Svm.Common.WinCmd;
@@ -7,9 +7,17 @@ public class Cmd
 {
     private const int TimeoutMs = 5000;
 
-    public static CommandResult Run(string filename, string argument, string workingDirectory)
+    /// <summary>
+    /// Longer default for commands that talk to a remote (fetch/push/pull) or otherwise
+    /// legitimately take a while (rebase, large status). The plain 5s default is fine for
+    /// local bookkeeping commands but far too short for a network round-trip.
+    /// </summary>
+    public const int LongTimeoutMs = 120_000;
+
+    public static CommandResult Run(string filename, string argument, string workingDirectory, int timeoutMs = TimeoutMs)
     {
         using var process = new Process();
+
         process.StartInfo.FileName = filename;
 
         process.StartInfo.Arguments = argument;
@@ -29,7 +37,8 @@ public class Cmd
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
-        bool finished = process.WaitForExit(TimeoutMs);
+        bool finished = process.WaitForExit(timeoutMs);
+
 
         if (!finished)
         {
@@ -41,7 +50,8 @@ public class Cmd
             // since that loop only re-runs on a returned failure, not a thrown one -- a transient
             // timeout (a slow disk, antivirus scanning git.exe, a cold cache) never got a second try.
             try { process.Kill(); } catch { /* already exited between WaitForExit and here */ }
-            return CommandResult.Failure($"'{filename} {argument}' timed out after {TimeoutMs}ms and was stopped.");
+            return CommandResult.Failure($"'{filename} {argument}' timed out after {timeoutMs}ms and was stopped.");
+
         }
         var outPut1 = string.Empty;
         try
@@ -70,12 +80,13 @@ public class Cmd
         };
     }
 
-    public static CommandResult RunWithRetry(string filename, string argument, string workingDirectory, int retryCount, bool outputCouldBeEmpty)
+    public static CommandResult RunWithRetry(string filename, string argument, string workingDirectory, int retryCount, bool outputCouldBeEmpty, int timeoutMs = TimeoutMs)
     {
         CommandResult last = null;
         for (int i = 0; i < retryCount; i++)
         {
-            var result = Run(filename, argument, workingDirectory);
+            var result = Run(filename, argument, workingDirectory, timeoutMs);
+
             if (result.ExitCode == 0 && (outputCouldBeEmpty || !string.IsNullOrWhiteSpace(result.Output)))
             {
                 return result;
