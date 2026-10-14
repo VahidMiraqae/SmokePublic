@@ -83,7 +83,7 @@ export default function Home() {
           <ServiceRow
             icon={Workflow}
             name="Automation Manager"
-            detail="Jobs & sessions \u00b7 port 5252"
+            detail={"Jobs & sessions · port 5252"}
             spec={MANAGER_OPENAPI}
             online={managerOnline}
           />
