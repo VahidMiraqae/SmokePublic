@@ -36,7 +36,7 @@ export default function Service() {
     }
   }
 
-  if (loading) return <p className="text-secondary mt-16">Loading service\u2026</p>
+  if (loading) return <p className="text-secondary">Loading service…</p>
 
   const installed = status?.installed
 

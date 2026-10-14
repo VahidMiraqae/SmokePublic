@@ -78,13 +78,16 @@ export default function Jobs() {
   }
 
   if (loading) return <p className="text-secondary">Loading jobs…</p>
-  if (error) return <p>Failed to load: {error}</p>
+  if (error) return <p className="text-error">Failed to load: {error}</p>
 
   return (
     <div>
       <div className="flex-between mb-16">
         <span className="text-secondary">{jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}</span>
-        <Link to="/automation/job/new" className="btn btn-primary btn-icon" title="New job"><Plus /></Link>
+        <div className="flex gap-6">
+          <button className="btn btn-secondary btn-icon" onClick={handleImportJob} title="Import job"><Upload /></button>
+          <Link to="/automation/job/new" className="btn btn-primary btn-icon" title="New job"><Plus /></Link>
+        </div>
       </div>
 
       {jobs.length === 0 ? (
@@ -101,7 +104,7 @@ export default function Jobs() {
                   {job.nextRunTime ? ` · Next: ${new Date(job.nextRunTime).toLocaleString()}` : ''}
                 </div>
               </div>
-              <div className="flex gap-6 items-center">
+              <div className="row-actions">
                 <button className="btn btn-secondary btn-icon" onClick={() => handleRun(job.id)} title="Run"><Play /></button>
                 <button className="btn btn-ghost btn-icon" onClick={() => handleToggle(job)} title={job.enabled ? 'Disable' : 'Enable'}><Power /></button>
                 <button className="btn btn-ghost btn-icon" onClick={() => handleExportJob(job.id)} title="Export"><Download /></button>
@@ -111,10 +114,6 @@ export default function Jobs() {
           ))}
         </div>
       )}
-
-      <div className="mt-16">
-        <button className="btn btn-ghost btn-icon" onClick={handleImportJob} title="Import job"><Upload /></button>
-      </div>
     </div>
   )
 }

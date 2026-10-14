@@ -75,8 +75,9 @@ export default function Settings() {
       </div>
 
       <div className="section">
-        <button className="btn btn-secondary btn-icon" onClick={() => setShowAdvanced((v) => !v)} title={showAdvanced ? 'Hide advanced settings' : 'Show advanced settings'}>
+        <button className="btn btn-ghost btn-sm" onClick={() => setShowAdvanced((v) => !v)}>
           {showAdvanced ? <ChevronDown /> : <ChevronRight />}
+          Advanced
         </button>
 
         {showAdvanced && (

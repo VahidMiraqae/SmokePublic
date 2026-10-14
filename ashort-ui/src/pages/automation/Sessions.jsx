@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { FileText, ChevronDown, ChevronUp } from 'lucide-react'
+import { FileSpreadsheet, FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 
@@ -56,11 +56,11 @@ export default function Sessions() {
           <option value="Interrupted">Interrupted</option>
         </select>
         <input placeholder="Search output…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('csv')} title="Export CSV"><FileText /></button>
+        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('csv')} title="Export CSV"><FileSpreadsheet /></button>
         <button className="btn btn-secondary btn-icon" onClick={() => handleExport('txt')} title="Export TXT"><FileText /></button>
       </div>
 
-      {error && <p className="text-secondary">{error}</p>}
+      {error && <p className="text-error">{error}</p>}
       {sessions.length === 0 && !error && <p className="text-secondary">No sessions found.</p>}
 
       {sessions.length > 0 && (
