@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy, Check, Workflow } from 'lucide-react'
-import { probeBackends, serviceApi } from '../api.js'
-import { useToast } from '../components/Toast.jsx'
+import { probeBackends } from '../api.js'
 
 const MANAGER_OPENAPI = 'http://127.0.0.1:5252/swagger/v1/swagger.json'
 
@@ -49,25 +48,10 @@ function ServiceRow({ icon: Icon, name, detail, spec, online }) {
 
 export default function Home() {
   const [managerOnline, setManagerOnline] = useState(null)
-  const [startup, setStartup] = useState(false)
-  const toast = useToast()
 
   useEffect(() => {
     probeBackends().then((r) => setManagerOnline(r.manager))
-    serviceApi.getStartup().then((r) => setStartup(r.enabled)).catch(() => {})
   }, [])
-
-  async function toggleStartup(enabled) {
-    setStartup(enabled)
-    try {
-      const r = await serviceApi.setStartup(enabled)
-      setStartup(r.enabled)
-      toast(enabled ? 'AShort will run at sign-in.' : 'AShort will not run at sign-in.')
-    } catch (e) {
-      setStartup(!enabled)
-      toast(e.message, 'error')
-    }
-  }
 
   return (
     <div>
@@ -91,13 +75,6 @@ export default function Home() {
         {managerOnline === false && (
           <p className="text-secondary mt-8">The service is not installed or not running.</p>
         )}
-      </div>
-
-      <div className="section">
-        <label className="flex gap-8 items-center">
-          <input type="checkbox" checked={startup} onChange={(e) => toggleStartup(e.target.checked)} />
-          Run AShort when I sign in to Windows
-        </label>
       </div>
     </div>
   )
