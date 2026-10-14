@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -24,17 +23,6 @@ namespace AShort.Hoster.Services
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
             Directory.CreateDirectory(path);
-        }
-
-        public void CopyUi(int port, string uiSourceDirectory, string projectDirectory)
-        {
-            if (string.IsNullOrWhiteSpace(projectDirectory))
-                throw new InvalidOperationException("Project directory is not set.");
-            if (string.IsNullOrWhiteSpace(uiSourceDirectory))
-                throw new InvalidOperationException("UI source directory is not set.");
-
-            string dest = Path.Combine(projectDirectory, _options.ProjectWwwrootDirectory);
-            CopyDirectory(uiSourceDirectory, dest, overwrite: true, excludeDirectoryNames: _options.UiCopyExcludes);
         }
 
         public void PublishProject(int port, string projectDirectory)
@@ -83,31 +71,5 @@ namespace AShort.Hoster.Services
             File.WriteAllText(appSettingsPath, JsonConvert.SerializeObject(root, Formatting.Indented));
         }
 
-        private static void CopyDirectory(string sourceDir, string destDir, bool overwrite, string[] excludeDirectoryNames)
-        {
-            if (!Directory.Exists(sourceDir))
-                throw new DirectoryNotFoundException($"Source UI directory not found: {sourceDir}");
-            if (!Directory.Exists(destDir))
-                Directory.CreateDirectory(destDir);
-
-            foreach (string filePath in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
-            {
-                string relativePath = Path.GetRelativePath(sourceDir, filePath);
-
-                if (excludeDirectoryNames is { Length: > 0 })
-                {
-                    string[] segments = relativePath.Split(Path.DirectorySeparatorChar);
-                    if (segments.Any(s => excludeDirectoryNames.Contains(s)))
-                        continue;
-                }
-
-                string destFilePath = Path.Combine(destDir, relativePath);
-                string? destFileDir = Path.GetDirectoryName(destFilePath);
-                if (destFileDir != null && !Directory.Exists(destFileDir))
-                    Directory.CreateDirectory(destFileDir);
-
-                File.Copy(filePath, destFilePath, overwrite);
-            }
-        }
     }
 }

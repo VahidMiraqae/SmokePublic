@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { Save, Plus, Trash2, X } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import cronstrue from 'cronstrue'
@@ -166,27 +167,30 @@ export default function JobEditor() {
     }
   }
 
-  if (loading) return <p className="text-center text-secondary mt-16">Loading job...</p>
+  if (loading) return <p className="text-secondary mt-16">Loading job…</p>
 
   return (
     <>
-      <div className="flex-between mb-16">
-        <h1>{isNew ? 'New Job' : `Edit: ${job.name}`}</h1>
+      <div className="page-header">
+        <div>
+          <h1>{isNew ? 'New Job' : `Edit: ${job.name}`}</h1>
+          <div className="subtitle">Tasks and triggers for this job.</div>
+        </div>
         <div className="flex gap-8">
-          <button className="btn btn-outline" onClick={() => navigate('/automation')}>Cancel</button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving...' : 'Save'}
+          <button className="btn btn-secondary btn-icon" onClick={() => navigate('/automation')} title="Cancel"><X /></button>
+          <button className="btn btn-primary btn-icon" onClick={handleSave} disabled={saving} title="Save">
+            <Save />
           </button>
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">General</div>
-        <div className="form-group">
+      <div className="section">
+        <div className="section-title">General</div>
+        <div className="field">
           <label>Job Name</label>
           <input value={job.name} onChange={e => updateField('name', e.target.value)} placeholder="e.g. Nightly Backup" />
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>
             <input type="checkbox" checked={job.enabled} onChange={e => updateField('enabled', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
             Enabled
@@ -194,22 +198,22 @@ export default function JobEditor() {
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">
+      <div className="section">
+        <div className="section-title">
           Tasks
-          <button className="btn btn-outline btn-sm" onClick={addTask}>+ Add Task</button>
+          <button className="btn btn-secondary btn-icon" onClick={addTask} title="Add task"><Plus /></button>
         </div>
         {job.tasks.map((task, i) => (
-          <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12, marginBottom: 10 }}>
+          <div key={i} className="subsection">
             <div className="flex-between mb-16">
               <strong>Task {i + 1}</strong>
-              <button className="btn btn-danger btn-sm" onClick={() => removeTask(i)}>Remove</button>
+              <button className="btn btn-danger btn-icon" onClick={() => removeTask(i)} title="Remove task"><Trash2 /></button>
             </div>
-            <div className="form-group">
+            <div className="field">
               <label>Display Name</label>
               <input value={task.name} onChange={e => updateTask(i, 'name', e.target.value)} />
             </div>
-            <div className="form-group">
+            <div className="field">
               <label>Type</label>
               <select value={task.type} onChange={e => updateTask(i, 'type', e.target.value)}>
                 <option value="RunCommand">Run Command</option>
@@ -217,14 +221,14 @@ export default function JobEditor() {
               </select>
             </div>
             {task.type === 'RunCommand' && (
-              <div className="form-group">
+              <div className="field">
                 <label>Command</label>
                 <input value={task.config.command || ''} onChange={e => updateTaskConfig(i, 'command', e.target.value)} placeholder="e.g. net stop MyService" />
               </div>
             )}
             {task.type === 'RunPowerShellScript' && (
               <>
-                <div className="form-group">
+                <div className="field">
                   <label>Script Type</label>
                   <select value={task.config.scriptType || 'Inline'} onChange={e => updateTaskConfig(i, 'scriptType', e.target.value)}>
                     <option value="Inline">Inline</option>
@@ -232,27 +236,27 @@ export default function JobEditor() {
                   </select>
                 </div>
                 {(task.config.scriptType || 'Inline') === 'Inline' ? (
-                  <div className="form-group">
+                  <div className="field">
                     <label>Script</label>
                     <textarea value={task.config.script || ''} onChange={e => updateTaskConfig(i, 'script', e.target.value)} />
                   </div>
                 ) : (
-                  <div className="form-group">
+                  <div className="field">
                     <label>Script File Path</label>
                     <input value={task.config.scriptFilePath || ''} onChange={e => updateTaskConfig(i, 'scriptFilePath', e.target.value)} placeholder="C:\Scripts\backup.ps1" />
                   </div>
                 )}
-                <div className="form-group">
+                <div className="field">
                   <label>Arguments</label>
                   <input value={task.config.arguments || ''} onChange={e => updateTaskConfig(i, 'arguments', e.target.value)} />
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>Working Directory</label>
                   <input value={task.config.workingDirectory || ''} onChange={e => updateTaskConfig(i, 'workingDirectory', e.target.value)} />
                 </div>
               </>
             )}
-            <div className="form-group">
+            <div className="field">
               <label>Success Exit Codes</label>
               <input
                 value={task.config.successExitCodes || ''}
@@ -260,7 +264,7 @@ export default function JobEditor() {
                 placeholder="Comma-separated numbers, e.g. 0,1,2,3,4,5,6,7 (default: 0)"
               />
             </div>
-            <div className="form-group">
+            <div className="field">
               <label>Outputs (comma-separated JSON names)</label>
               <input
                 value={(task.config.outputs || []).map(o => o.name).join(', ')}
@@ -270,11 +274,11 @@ export default function JobEditor() {
               <span className="text-secondary">Task stdout must be JSON. One output = any JSON value. Multiple = JSON object with these keys.</span>
             </div>
             <div className="flex gap-8">
-              <div className="form-group" style={{ flex: 1 }}>
+              <div className="field" style={{ flex: 1 }}>
                 <label>Timeout (seconds, 0 = none)</label>
                 <input type="number" value={task.timeoutSeconds} onChange={e => updateTask(i, 'timeoutSeconds', parseInt(e.target.value) || 0)} />
               </div>
-              <div className="form-group" style={{ flex: 1 }}>
+              <div className="field" style={{ flex: 1 }}>
                 <label>
                   <input type="checkbox" checked={task.critical} onChange={e => updateTask(i, 'critical', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
                   Critical
@@ -285,21 +289,21 @@ export default function JobEditor() {
         ))}
       </div>
 
-      <div className="card">
-        <div className="card-header">
+      <div className="section">
+        <div className="section-title">
           Triggers
-          <button className="btn btn-outline btn-sm" onClick={addTrigger}>+ Add Trigger</button>
+          <button className="btn btn-secondary btn-icon" onClick={addTrigger} title="Add trigger"><Plus /></button>
         </div>
         {job.triggers.length === 0 && (
           <p className="text-secondary">No triggers yet. Add one to schedule this job.</p>
         )}
         {job.triggers.map((trigger, i) => (
-          <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12, marginBottom: 10 }}>
+          <div key={i} className="subsection">
             <div className="flex-between mb-16">
               <strong>Trigger {i + 1}</strong>
-              <button className="btn btn-danger btn-sm" onClick={() => removeTrigger(i)}>Remove</button>
+              <button className="btn btn-danger btn-icon" onClick={() => removeTrigger(i)} title="Remove trigger"><Trash2 /></button>
             </div>
-            <div className="form-group">
+            <div className="field">
               <label>Type</label>
               <select value={trigger.type} onChange={e => updateTrigger(i, 'type', e.target.value)}>
                 <option value="Periodic">Periodic (Cron)</option>
@@ -310,7 +314,7 @@ export default function JobEditor() {
             </div>
             {trigger.type === 'Periodic' && (
               <>
-                <div className="form-group">
+                <div className="field">
                   <label>Cron Expression</label>
                   <input
                     value={trigger.config.cronExpression || ''}
@@ -319,7 +323,7 @@ export default function JobEditor() {
                   />
                   <span className="text-secondary">{describeCron(trigger.config.cronExpression)}</span>
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>Overlap Handling</label>
                   <select value={trigger.config.overlap || 'Skip'} onChange={e => updateTriggerConfig(i, 'overlap', e.target.value)}>
                     <option value="Skip">Skip</option>
@@ -331,7 +335,7 @@ export default function JobEditor() {
             )}
             {trigger.type === 'OneTime' && (
               <>
-                <div className="form-group">
+                <div className="field">
                   <label>Run At (ISO 8601)</label>
                   <input
                     value={trigger.config.runAt || ''}
@@ -339,7 +343,7 @@ export default function JobEditor() {
                     placeholder="2026-12-31T23:59:00Z"
                   />
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>Missed Run Policy</label>
                   <select value={trigger.config.missedRunPolicy || 'Skip'} onChange={e => updateTriggerConfig(i, 'missedRunPolicy', e.target.value)}>
                     <option value="Skip">Skip</option>
@@ -350,15 +354,15 @@ export default function JobEditor() {
             )}
             {trigger.type === 'EventFileSystem' && (
               <>
-                <div className="form-group">
+                <div className="field">
                   <label>Folder Path</label>
                   <input value={trigger.config.path || ''} onChange={e => updateTriggerConfig(i, 'path', e.target.value)} placeholder="C:\Drop" />
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>File Filter</label>
                   <input value={trigger.config.filter || ''} onChange={e => updateTriggerConfig(i, 'filter', e.target.value)} placeholder="*.csv" />
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>Cooldown (seconds)</label>
                   <input type="number" value={trigger.config.cooldownSeconds || 10} onChange={e => updateTriggerConfig(i, 'cooldownSeconds', parseInt(e.target.value) || 0)} />
                 </div>
@@ -366,11 +370,11 @@ export default function JobEditor() {
             )}
             {trigger.type === 'Chained' && (
               <>
-                <div className="form-group">
+                <div className="field">
                   <label>Chained Job ID</label>
                   <input value={trigger.config.chainedJobId || ''} onChange={e => updateTriggerConfig(i, 'chainedJobId', e.target.value)} />
                 </div>
-                <div className="form-group">
+                <div className="field">
                   <label>Trigger On</label>
                   <select value={trigger.config.chainedOnResult || 'Success'} onChange={e => updateTriggerConfig(i, 'chainedOnResult', e.target.value)}>
                     <option value="Success">Success</option>
@@ -383,46 +387,40 @@ export default function JobEditor() {
         ))}
       </div>
 
-      <div className="card">
-        <div className="card-header">Notifications</div>
-        <div className="form-group">
+      <div className="section">
+        <div className="section-title">Notifications</div>
+        <div className="field">
           <label>
             <input type="checkbox" checked={job.notifications.onSuccess} onChange={e => updateNotifications('onSuccess', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
             On Success
           </label>
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>
             <input type="checkbox" checked={job.notifications.onFailure} onChange={e => updateNotifications('onFailure', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
             On Failure
           </label>
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>
             <input type="checkbox" checked={job.notifications.eventLog} onChange={e => updateNotifications('eventLog', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
             Write to Windows Event Log
           </label>
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>Success Notification Text</label>
           <textarea value={job.notifications.successText || ''} onChange={e => updateNotifications('successText', e.target.value)} placeholder="e.g. Job {{session.jobName}} succeeded" />
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>Failure Notification Text</label>
           <textarea value={job.notifications.failureText || ''} onChange={e => updateNotifications('failureText', e.target.value)} placeholder="e.g. Job {{session.jobName}} failed. Trigger: {{trigger.type}}" />
         </div>
-        <div className="form-group">
+        <div className="field">
           <label>Throttle (seconds)</label>
           <input type="number" value={job.notifications.throttleSeconds} onChange={e => updateNotifications('throttleSeconds', parseInt(e.target.value) || 0)} />
         </div>
       </div>
 
-      <div className="flex gap-8">
-        <button className="btn btn-outline" onClick={() => navigate('/automation')}>Cancel</button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : 'Save Job'}
-        </button>
-      </div>
     </>
   )
 }

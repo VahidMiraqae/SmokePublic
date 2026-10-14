@@ -1,3 +1,4 @@
+using AShort.Hoster.Core;
 using AShort.Web.Controllers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -30,6 +31,7 @@ public sealed class WebHost : IAsyncDisposable
 
         builder.WebHost.UseUrls(BaseUrl);
 
+        builder.Services.AddSingleton<HosterManager>();
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
         builder.Services.AddEndpointsApiExplorer();

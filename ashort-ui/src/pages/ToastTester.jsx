@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Send } from 'lucide-react'
 import { ashortApi } from '../api.js'
 
 export default function ToastTester() {
@@ -17,20 +18,24 @@ export default function ToastTester() {
 
   return (
     <div>
-      <h1>Toast Tester</h1>
-      <p className="muted">Sends a toast through AShort's native host.</p>
+      <div className="page-header">
+        <div>
+          <h1>Toast</h1>
+          <div className="subtitle">Send a toast through AShort's native host.</div>
+        </div>
+        <button className="btn btn-primary btn-icon" onClick={send} title="Send toast"><Send /></button>
+      </div>
 
-      <label>
-        Title
+      <div className="field">
+        <label>Title</label>
         <input value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label>
-        Body
-        <textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
-      </label>
+      </div>
+      <div className="field">
+        <label>Body</label>
+        <textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+      </div>
 
-      <button onClick={send}>Send Toast</button>
-      {status && <p className="muted">{status}</p>}
+      {status && <p className="text-secondary">{status}</p>}
     </div>
   )
 }

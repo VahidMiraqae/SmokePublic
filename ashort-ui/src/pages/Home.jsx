@@ -1,82 +1,103 @@
 import { useEffect, useState } from 'react'
-import { probeBackends, ashortApi } from '../api.js'
+import { Copy, Check, Workflow } from 'lucide-react'
+import { probeBackends, serviceApi } from '../api.js'
+import { useToast } from '../components/Toast.jsx'
 
-const MANAGER_BASE = 'http://127.0.0.1:5252'
-const SWAGGER_UI = `${MANAGER_BASE}/swagger`
-const OPENAPI_JSON = `${MANAGER_BASE}/swagger/v1/swagger.json`
+const MANAGER_OPENAPI = 'http://127.0.0.1:5252/swagger/v1/swagger.json'
 
-function LinkRow({ label, url, description }) {
+function CopyPath({ path }) {
   const [copied, setCopied] = useState(false)
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(path)
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      // Clipboard may be blocked; the field is still selectable.
+      // Clipboard may be blocked; the path is still selectable.
     }
   }
 
   return (
-    <div className="form-group">
-      <label>{label}</label>
-      <div className="flex gap-8">
-        <input readOnly value={url} onFocus={(e) => e.target.select()} />
-        <button className="btn btn-outline btn-sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-        <a className="btn btn-primary btn-sm" href={url} target="_blank" rel="noreferrer">Open</a>
+    <span className="spec-path">
+      <span className="spec-path-text">{path}</span>
+      <button className="btn btn-ghost btn-icon btn-sm" onClick={copy} title={copied ? 'Copied' : 'Copy API spec path'}>
+        {copied ? <Check /> : <Copy />}
+      </button>
+    </span>
+  )
+}
+
+function ServiceRow({ icon: Icon, name, detail, spec, online }) {
+  return (
+    <div className="list-row">
+      <div className="flex gap-12 items-center">
+        <Icon className="icon-muted" />
+        <div>
+          <div>{name}</div>
+          <div className="text-secondary">{detail}</div>
+          <div className="mt-8"><CopyPath path={spec} /></div>
+        </div>
       </div>
-      {description && <span className="text-secondary">{description}</span>}
+      <span className="flex gap-6 items-center text-secondary">
+        <span className={`dot${online ? ' running' : ''}`} />
+        {online === null ? '\u2026' : online ? 'online' : 'offline'}
+      </span>
     </div>
   )
 }
 
 export default function Home() {
-  const [backends, setBackends] = useState({ manager: null, ashort: null })
-  const [info, setInfo] = useState(null)
+  const [managerOnline, setManagerOnline] = useState(null)
+  const [startup, setStartup] = useState(false)
+  const toast = useToast()
 
   useEffect(() => {
-    probeBackends().then(setBackends)
-    ashortApi.getInfo().then(setInfo).catch(() => {})
+    probeBackends().then((r) => setManagerOnline(r.manager))
+    serviceApi.getStartup().then((r) => setStartup(r.enabled)).catch(() => {})
   }, [])
 
-  const badge = (ok) => (
-    <span className={ok ? 'badge ok' : 'badge down'}>{ok ? 'online' : 'offline'}</span>
-  )
+  async function toggleStartup(enabled) {
+    setStartup(enabled)
+    try {
+      const r = await serviceApi.setStartup(enabled)
+      setStartup(r.enabled)
+      toast(enabled ? 'AShort will run at sign-in.' : 'AShort will not run at sign-in.')
+    } catch (e) {
+      setStartup(!enabled)
+      toast(e.message, 'error')
+    }
+  }
 
   return (
     <div>
-      <h1>Home</h1>
-      <p className="muted">Two backends power this UI. Each is independent.</p>
-
-      <div className="cards">
-        <div className="card">
-          <h2>AShort {backends.ashort !== null && badge(backends.ashort)}</h2>
-          <p className="muted">Native host API (port 5253)</p>
-          {info && <p>Version {info.version}</p>}
-        </div>
-        <div className="card">
-          <h2>Automation Manager {backends.manager !== null && badge(backends.manager)}</h2>
-          <p className="muted">Jobs &amp; sessions (port 5252)</p>
-          {backends.manager === false && (
-            <p className="muted">Service not installed or not running.</p>
-          )}
+      <div className="page-header">
+        <div>
+          <h1>Home</h1>
+          <div className="subtitle">Services available in this app.</div>
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="card-header">Automation Manager API</div>
-        <p className="muted">Give these to an AI agent so it can create and manage jobs.</p>
-        <LinkRow
-          label="Swagger UI"
-          url={SWAGGER_UI}
-          description="Interactive API docs (requires the service to be running)."
-        />
-        <LinkRow
-          label="OpenAPI JSON"
-          url={OPENAPI_JSON}
-          description="Machine-readable spec - best for pasting into an AI agent."
-        />
+      <div className="section">
+        <div className="list">
+          <ServiceRow
+            icon={Workflow}
+            name="Automation Manager"
+            detail="Jobs & sessions \u00b7 port 5252"
+            spec={MANAGER_OPENAPI}
+            online={managerOnline}
+          />
+        </div>
+        {managerOnline === false && (
+          <p className="text-secondary mt-8">The service is not installed or not running.</p>
+        )}
+      </div>
+
+      <div className="section">
+        <label className="flex gap-8 items-center">
+          <input type="checkbox" checked={startup} onChange={(e) => toggleStartup(e.target.checked)} />
+          Run AShort when I sign in to Windows
+        </label>
       </div>
     </div>
   )

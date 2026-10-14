@@ -5,11 +5,14 @@ import { ToastProvider } from './components/Toast.jsx'
 import Layout from './components/Layout.jsx'
 import Home from './pages/Home.jsx'
 import ToastTester from './pages/ToastTester.jsx'
-import Dashboard from './pages/automation/Dashboard.jsx'
+import Automation from './pages/automation/Automation.jsx'
 import JobEditor from './pages/automation/JobEditor.jsx'
-import Sessions from './pages/automation/Sessions.jsx'
-import Settings from './pages/automation/Settings.jsx'
+import Hoster from './pages/Hoster.jsx'
+import Service from './pages/Service.jsx'
+import { initTheme } from './theme.js'
 import './index.css'
+
+initTheme()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -21,11 +24,15 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="toast" element={<ToastTester />} />
 
             {/* Automation section */}
-            <Route path="automation" element={<Dashboard />} />
+            <Route path="automation" element={<Automation />} />
             <Route path="automation/job/new" element={<JobEditor />} />
             <Route path="automation/job/:id" element={<JobEditor />} />
-            <Route path="automation/sessions" element={<Sessions />} />
-            <Route path="automation/settings" element={<Settings />} />
+
+            {/* Hoster section */}
+            <Route path="hoster" element={<Hoster />} />
+
+            {/* Service section */}
+            <Route path="service" element={<Service />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

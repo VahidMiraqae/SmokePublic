@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Save, ChevronRight, ChevronDown } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 
@@ -6,18 +7,17 @@ export default function Settings() {
   const [settings, setSettings] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const toast = useToast()
 
   useEffect(() => {
     managerApi.getSettings()
-      .then(data => setSettings(data || {}))
-      .catch(e => toast(e.message, 'error'))
+      .then((data) => setSettings(data || {}))
+      .catch((e) => toast(e.message, 'error'))
       .finally(() => setLoading(false))
   }, [])
 
-  function updateField(key, value) {
-    setSettings(prev => ({ ...prev, [key]: value }))
-  }
+  const set = (key, value) => setSettings((prev) => ({ ...prev, [key]: value }))
 
   async function handleSave() {
     setSaving(true)
@@ -31,83 +31,68 @@ export default function Settings() {
     }
   }
 
-  if (loading) return <p className="text-center text-secondary mt-16">Loading settings...</p>
+  if (loading) return <p className="text-secondary">Loading settings…</p>
 
   return (
-    <>
+    <div>
       <div className="flex-between mb-16">
-        <h1>Settings</h1>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : 'Save'}
+        <span className="text-secondary">Automation Manager service configuration.</span>
+        <button className="btn btn-primary btn-icon" onClick={handleSave} disabled={saving} title="Save">
+          <Save />
         </button>
       </div>
 
-      <div className="card">
-        <div className="card-header">Service</div>
-        <div className="form-group">
+      <div className="section">
+        <h2 className="section-title">Service</h2>
+        <div className="field">
           <label>Port</label>
-          <input
-            type="number"
-            value={settings.port || '5252'}
-            onChange={e => updateField('port', e.target.value)}
-            placeholder="5252"
-          />
-          <span className="text-secondary">Port the service listens on. Requires restart to take effect.</span>
+          <input type="number" value={settings.port || '5252'} onChange={(e) => set('port', e.target.value)} />
+          <div className="hint">Requires a restart to take effect.</div>
         </div>
-        <div className="form-group">
-          <label>Shutdown Timeout (seconds)</label>
-          <input
-            type="number"
-            value={settings.shutdownTimeoutSeconds || '30'}
-            onChange={e => updateField('shutdownTimeoutSeconds', e.target.value)}
-            placeholder="30"
-          />
-          <span className="text-secondary">Maximum time to wait for running sessions to complete during shutdown.</span>
+        <div className="field">
+          <label>Shutdown timeout (seconds)</label>
+          <input type="number" value={settings.shutdownTimeoutSeconds || '30'} onChange={(e) => set('shutdownTimeoutSeconds', e.target.value)} />
+          <div className="hint">Max time to wait for running sessions during shutdown.</div>
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">Default Notifications</div>
-        <div className="form-group">
-          <label>
+      <div className="section">
+        <h2 className="section-title">Default notifications</h2>
+        <div className="field">
+          <label className="flex gap-8 items-center" style={{ fontWeight: 400 }}>
             <input type="checkbox" checked={settings.defaultNotifyOnSuccess === 'true'}
-              onChange={e => updateField('defaultNotifyOnSuccess', e.target.checked ? 'true' : 'false')}
-              style={{ width: 'auto', marginRight: 8 }} />
-            On Success
+              onChange={(e) => set('defaultNotifyOnSuccess', e.target.checked ? 'true' : 'false')} />
+            On success
           </label>
         </div>
-        <div className="form-group">
-          <label>
+        <div className="field">
+          <label className="flex gap-8 items-center" style={{ fontWeight: 400 }}>
             <input type="checkbox" checked={settings.defaultNotifyOnFailure === 'true'}
-              onChange={e => updateField('defaultNotifyOnFailure', e.target.checked ? 'true' : 'false')}
-              style={{ width: 'auto', marginRight: 8 }} />
-            On Failure
+              onChange={(e) => set('defaultNotifyOnFailure', e.target.checked ? 'true' : 'false')} />
+            On failure
           </label>
-        </div>
-        <div className="form-group">
-          <label>Default Throttle (seconds)</label>
-          <input
-            type="number"
-            value={settings.defaultThrottleSeconds || '300'}
-            onChange={e => updateField('defaultThrottleSeconds', e.target.value)}
-            placeholder="300"
-          />
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">Logs</div>
-        <div className="form-group">
-          <label>Log Retention (days)</label>
-          <input
-            type="number"
-            value={settings.logRetentionDays || '30'}
-            onChange={e => updateField('logRetentionDays', e.target.value)}
-            placeholder="30"
-          />
-          <span className="text-secondary">Log files and database records older than this will be automatically deleted.</span>
-        </div>
+      <div className="section">
+        <button className="btn btn-secondary btn-icon" onClick={() => setShowAdvanced((v) => !v)} title={showAdvanced ? 'Hide advanced settings' : 'Show advanced settings'}>
+          {showAdvanced ? <ChevronDown /> : <ChevronRight />}
+        </button>
+
+        {showAdvanced && (
+          <div className="mt-16">
+            <div className="field">
+              <label>Default throttle (seconds)</label>
+              <input type="number" value={settings.defaultThrottleSeconds || '300'} onChange={(e) => set('defaultThrottleSeconds', e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Log retention (days)</label>
+              <input type="number" value={settings.logRetentionDays || '30'} onChange={(e) => set('logRetentionDays', e.target.value)} />
+              <div className="hint">Log files and records older than this are deleted automatically.</div>
+            </div>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   )
 }

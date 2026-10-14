@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 
@@ -30,109 +31,76 @@ export default function Sessions() {
   }
 
   async function viewDetail(sessionId) {
+    if (selected === sessionId) { setSelected(null); setDetail(null); return }
     try {
       setSelected(sessionId)
-      const data = await managerApi.getSession(sessionId)
-      setDetail(data)
+      setDetail(await managerApi.getSession(sessionId))
     } catch (e) {
       toast(e.message, 'error')
     }
   }
 
   async function handleExport(format) {
-    try {
-      window.open(absoluteUrl(backends.manager, `/sessions/export?format=${format}`), '_blank')
-      toast(`Exporting as ${format.toUpperCase()}`)
-    } catch (e) {
-      toast(e.message, 'error')
-    }
+    window.open(absoluteUrl(backends.manager, `/sessions/export?format=${format}`), '_blank')
   }
 
-  function resultBadge(result) {
-    if (result === 'Success') return <span className="badge badge-success">Success</span>
-    if (result === 'Failure') return <span className="badge badge-danger">Failure</span>
-    if (result === 'Interrupted') return <span className="badge badge-warning">Interrupted</span>
-    return <span className="badge badge-neutral">{result || 'Running'}</span>
-  }
-
-  if (loading) return <p className="text-center text-secondary mt-16">Loading sessions...</p>
+  if (loading) return <p className="text-secondary">Loading sessions…</p>
 
   return (
-    <>
-      <h1 className="mb-16">Session History</h1>
-
-      <div className="card">
-        <div className="flex gap-8 mb-16" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
-          <div className="flex gap-8" style={{ flex: 1 }}>
-            <select value={resultFilter} onChange={e => setResultFilter(e.target.value)} style={{ width: 'auto' }}>
-              <option value="">All Results</option>
-              <option value="Success">Success</option>
-              <option value="Failure">Failure</option>
-              <option value="Interrupted">Interrupted</option>
-            </select>
-            <input
-              placeholder="Search output..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              style={{ width: 'auto', flex: 1 }}
-            />
-          </div>
-          <div className="flex gap-8">
-            <button className="btn btn-outline btn-sm" onClick={() => handleExport('csv')}>Export CSV</button>
-            <button className="btn btn-outline btn-sm" onClick={() => handleExport('txt')}>Export TXT</button>
-          </div>
-        </div>
-
-        {error && <p className="text-secondary">{error}</p>}
-
-        {sessions.length === 0 && !error && (
-          <p className="text-secondary text-center">No sessions found.</p>
-        )}
-
-        {sessions.length > 0 && (
-          <table>
-            <thead>
-              <tr>
-                <th>Job</th>
-                <th>Trigger</th>
-                <th>Start</th>
-                <th>Result</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map(s => (
-                <tr key={s.sessionId}>
-                  <td>{s.jobId?.slice(0, 8)}</td>
-                  <td>{s.triggerType}</td>
-                  <td>{new Date(s.startTime).toLocaleString()}</td>
-                  <td>{resultBadge(s.result)}</td>
-                  <td>
-                    <button className="btn btn-outline btn-sm" onClick={() => viewDetail(s.sessionId)}>
-                      {selected === s.sessionId ? 'Loading...' : 'View'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+    <div>
+      <div className="flex gap-8 mb-16">
+        <select value={resultFilter} onChange={(e) => setResultFilter(e.target.value)} style={{ width: 'auto' }}>
+          <option value="">All results</option>
+          <option value="Success">Success</option>
+          <option value="Failure">Failure</option>
+          <option value="Interrupted">Interrupted</option>
+        </select>
+        <input placeholder="Search output…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('csv')} title="Export CSV"><FileText /></button>
+        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('txt')} title="Export TXT"><FileText /></button>
       </div>
 
+      {error && <p className="text-secondary">{error}</p>}
+      {sessions.length === 0 && !error && <p className="text-secondary">No sessions found.</p>}
+
+      {sessions.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Job</th>
+              <th>Trigger</th>
+              <th>Start</th>
+              <th>Result</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessions.map((s) => (
+              <tr key={s.sessionId}>
+                <td>{s.jobId?.slice(0, 8)}</td>
+                <td>{s.triggerType}</td>
+                <td>{new Date(s.startTime).toLocaleString()}</td>
+                <td>{s.result || 'Running'}</td>
+                <td style={{ textAlign: 'right' }}>
+                  <button className="btn btn-ghost btn-icon" onClick={() => viewDetail(s.sessionId)} title={selected === s.sessionId ? 'Hide details' : 'Show details'}>
+                    {selected === s.sessionId ? <ChevronUp /> : <ChevronDown />}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
       {detail && (
-        <div className="card mt-16">
-          <div className="card-header">
-            Session Detail
-            <button className="btn btn-outline btn-sm" onClick={() => { setSelected(null); setDetail(null) }}>Close</button>
-          </div>
+        <div className="section">
+          <h2 className="section-title">Session {selected?.slice(0, 8)}</h2>
           <div className="text-secondary mb-16">
-            Job: {detail.jobName} / Trigger: {detail.triggerType} / Result: {resultBadge(detail.result)}
+            {detail.jobName} · {detail.triggerType} · {detail.result || 'Running'}
+            {detail.startTime ? ` · Start: ${new Date(detail.startTime).toLocaleString()}` : ''}
+            {detail.endTime ? ` · End: ${new Date(detail.endTime).toLocaleString()}` : ''}
           </div>
-          <div className="text-secondary mb-16">
-            {detail.startTime && `Start: ${new Date(detail.startTime).toLocaleString()}`}
-            {detail.endTime && ` / End: ${new Date(detail.endTime).toLocaleString()}`}
-          </div>
-          {detail.tasks && detail.tasks.length > 0 && (
+          {detail.tasks?.length > 0 && (
             <table>
               <thead>
                 <tr>
@@ -144,13 +112,13 @@ export default function Sessions() {
                 </tr>
               </thead>
               <tbody>
-                {detail.tasks.map(t => (
+                {detail.tasks.map((t) => (
                   <tr key={t.orderInSession}>
                     <td>{t.orderInSession}</td>
                     <td>{t.taskName}</td>
-                    <td>{resultBadge(t.result)}</td>
+                    <td>{t.result}</td>
                     <td>{t.exitCode ?? '-'}</td>
-                    <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {t.stdOut || t.stdErr || '-'}
                     </td>
                   </tr>
@@ -160,6 +128,6 @@ export default function Sessions() {
           )}
         </div>
       )}
-    </>
+    </div>
   )
 }

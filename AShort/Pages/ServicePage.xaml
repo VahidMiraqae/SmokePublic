@@ -29,7 +29,7 @@
                    TextWrapping="Wrap"
                    Foreground="#555" />
 
-        <!-- Buttons -->
+        <!-- Privileged actions (elevation required; desktop only) -->
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
             <WrapPanel.Resources>
                 <Style TargetType="Button">
@@ -47,16 +47,7 @@
             <Button Content="Update" Command="{Binding UpdateServiceCommand}" />
             <Button Content="Uninstall" Command="{Binding UninstallCommand}" />
             <Button Content="Delete Data" Command="{Binding DeleteDataCommand}" />
-            <Button Content="Start" Command="{Binding StartCommand}" />
-            <Button Content="Stop" Command="{Binding StopCommand}" />
-            <Button Content="Restart" Command="{Binding RestartCommand}" />
         </WrapPanel>
-
-        <!-- Run at Windows startup -->
-        <CheckBox Grid.Row="3"
-                  Margin="0,4,0,0"
-                  Content="Run AShort when I sign in to Windows"
-                  IsChecked="{Binding RunAtStartup}" />
 
         <!-- Last message -->
         <TextBlock Grid.Row="4"
@@ -72,6 +63,6 @@
                    VerticalAlignment="Top"
                    TextWrapping="Wrap"
                    Foreground="#666"
-                   Text="Install/Update/Uninstall relaunch AShort elevated (a UAC prompt appears). Start/Stop/Restart control the existing service. Install copies the service binaries from the AutomationService subfolder next to AShort into %ProgramData%\AShort\AutomationService." />
+                   Text="Install/Update/Uninstall/Delete Data relaunch AShort elevated (a UAC prompt appears) and are only available here in the desktop app. Install copies the service binaries from the AutomationService subfolder next to AShort into %ProgramData%\AShort\AutomationService. Start/Stop/Restart and the startup toggle are available in the web UI." />
     </Grid>
 </UserControl>

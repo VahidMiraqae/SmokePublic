@@ -8,8 +8,5 @@ namespace AShort.Hoster.Models
 
         public string? ProjectDirectory { get; set; }
         public List<string> RecentProjectDirectories { get; set; } = new List<string>();
-
-        public string? UiSourceDirectory { get; set; }
-        public List<string> RecentUiSourceDirectories { get; set; } = new List<string>();
     }
 }

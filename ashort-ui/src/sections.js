@@ -1,23 +1,12 @@
-// Single source of truth for navigation sections.
-// Each section is just a group of links; nothing is special-cased.
-// The Automation Manager is simply one section among others.
+import { Home as HomeIcon, Server, Workflow, Bell, Cpu } from 'lucide-react'
 
-export const sections = [
-  {
-    id: 'ashort',
-    title: 'AShort',
-    links: [
-      { to: '/', label: 'Home', end: true },
-      { to: '/toast', label: 'Toast Tester' },
-    ],
-  },
-  {
-    id: 'automation',
-    title: 'Automation',
-    links: [
-      { to: '/automation', label: 'Jobs', end: true },
-      { to: '/automation/sessions', label: 'Sessions' },
-      { to: '/automation/settings', label: 'Settings' },
-    ],
-  },
+// Flat, persistent navigation. No groups, no nesting; every destination
+// is one click from anywhere.
+
+export const navLinks = [
+  { to: '/', label: 'Home', end: true, icon: HomeIcon },
+  { to: '/hoster', label: 'Hoster', icon: Server },
+  { to: '/automation', label: 'Automation', end: true, icon: Workflow },
+  { to: '/service', label: 'Service', icon: Cpu },
+  { to: '/toast', label: 'Toast', icon: Bell },
 ]

@@ -101,6 +101,42 @@ export const ashortApi = {
   getToastMessage: (messageId) => request(backends.ashort, `/api/toast/messages/${messageId}`),
 }
 
+// --- Hoster client (runs on the AShort backend) ---
+export const hosterApi = {
+  getState: () => request(backends.ashort, '/api/hoster/state'),
+  setHostRoot: (path) =>
+    request(backends.ashort, '/api/hoster/host-root', { method: 'PUT', body: JSON.stringify({ path }) }),
+  setProjectDirectory: (path) =>
+    request(backends.ashort, '/api/hoster/project-directory', { method: 'PUT', body: JSON.stringify({ path }) }),
+  addPort: (port, projectDirectory = '') =>
+    request(backends.ashort, '/api/hoster/ports', { method: 'POST', body: JSON.stringify({ port, projectDirectory }) }),
+  setPortProjectDirectory: (port, projectDirectory) =>
+    request(backends.ashort, `/api/hoster/ports/${port}/project-directory`, { method: 'PUT', body: JSON.stringify({ projectDirectory }) }),
+  start: (port, { publish = false } = {}) =>
+    request(backends.ashort, `/api/hoster/ports/${port}/start?publish=${publish}`, { method: 'POST' }),
+  stop: (port) => request(backends.ashort, `/api/hoster/ports/${port}/stop`, { method: 'POST' }),
+  deletePort: (port) => request(backends.ashort, `/api/hoster/ports/${port}`, { method: 'DELETE' }),
+  getLog: (port) => request(backends.ashort, `/api/hoster/ports/${port}/log`),
+  browse: (path) =>
+    request(backends.ashort, `/api/hoster/fs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+}
+
+// --- Service client (AutomationService Windows service) ---
+export const serviceApi = {
+  getStatus: () => request(backends.ashort, '/api/service/status'),
+  start: () => request(backends.ashort, '/api/service/start', { method: 'POST' }),
+  stop: () => request(backends.ashort, '/api/service/stop', { method: 'POST' }),
+  restart: () => request(backends.ashort, '/api/service/restart', { method: 'POST' }),
+  getStartup: () => request(backends.ashort, '/api/service/startup'),
+  setStartup: (enabled) =>
+    request(backends.ashort, '/api/service/startup', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+}
+
+// SSE endpoint for live hoster output. Returns the path the UI should open.
+export function hosterStreamPath() {
+  return `${backends.ashort.base}/api/hoster/stream`
+}
+
 // Convenience: probe both backends.
 export async function probeBackends() {
   const [manager, ashort] = await Promise.allSettled([
