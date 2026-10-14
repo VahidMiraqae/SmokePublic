@@ -1,4 +1,4 @@
-﻿using Svm.Common;
+using Svm.Common;
 using Svm.Common.JiraInCSharp.ApiReqRes;
 using System.Net.Mime;
 using System.Reflection;
@@ -31,6 +31,37 @@ public class JiraApiCaller
     private static JiraApiRepository _repo = new();
     private string _auth;
     public string BaseUrl { get; }
+
+    /// <summary>
+    /// Posts a worklog entry to an issue. Unlike <see cref="Call"/> the URL is issue-scoped
+    /// (issue/{key}/worklog), so it cannot go through the fixed-address repository. Jira requires
+    /// the "started" timestamp in "yyyy-MM-ddTHH:mm:ss.fff+0000" form.
+    /// </summary>
+    public async Task<WorklogResponse> AddWorklogAsync(string issueKey, int timeSpentSeconds, string comment, DateTime started)
+    {
+        var body = new AddWorklogRequest
+        {
+            Comment = comment,
+            TimeSpentSeconds = timeSpentSeconds,
+            Started = started.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz")
+        };
+
+        var json = body.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = HttpMethod.Post;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.Headers.Add("Accept", "application/json");
+        hreqm.Content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json);
+        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/issue/{issueKey}/worklog");
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        var result = await res.FromJsonToObject<WorklogResponse>(options: new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
+        result.HttpStatusCode = res.StatusCode;
+        return result;
+    }
+
 
     public async Task<U> Call<T, U>(Func<JiraApiRepository, JiraApiBase<T, U>> selector, T request)
         where U : JiranResponseBase

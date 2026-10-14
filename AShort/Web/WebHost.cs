@@ -1,5 +1,7 @@
 using AShort.Hoster.Core;
+using AShort.Jira.Core;
 using AShort.Web.Controllers;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,11 +34,13 @@ public sealed class WebHost : IAsyncDisposable
         builder.WebHost.UseUrls(BaseUrl);
 
         builder.Services.AddSingleton<HosterManager>();
+        builder.Services.AddSingleton<JiraManager>();
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
         builder.Services.AddEndpointsApiExplorer();
 
         _app = builder.Build();
+
 
         _app.UseDefaultFiles();
         _app.UseStaticFiles();
@@ -46,7 +50,17 @@ public sealed class WebHost : IAsyncDisposable
         _app.MapFallbackToFile("index.html");
 
         await _app.StartAsync();
+
+        // Best-effort background login with any saved Jira credentials, so the Jira section is
+        // ready when the UI opens. Failures are silent -- the UI prompts to log in.
+        var jira = _app.Services.GetRequiredService<JiraManager>();
+        _ = Task.Run(async () =>
+        {
+            try { await jira.TryAutoLoginAsync(); }
+            catch { }
+        });
     }
+
 
     public async ValueTask DisposeAsync()
     {

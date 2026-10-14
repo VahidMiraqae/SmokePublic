@@ -132,7 +132,29 @@ export const serviceApi = {
     request(backends.ashort, '/api/service/startup', { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
+// --- Jira client (runs on the AShort backend) ---
+export const jiraApi = {
+  getState: () => request(backends.ashort, '/api/jira/state'),
+  login: (host, username, password) =>
+    request(backends.ashort, '/api/jira/login', { method: 'POST', body: JSON.stringify({ host, username, password }) }),
+  logout: () => request(backends.ashort, '/api/jira/logout', { method: 'POST' }),
+  setJql: (jql) =>
+    request(backends.ashort, '/api/jira/jql', { method: 'PUT', body: JSON.stringify({ jql }) }),
+  refresh: () => request(backends.ashort, '/api/jira/refresh', { method: 'POST' }),
+  saveQuery: (name, jql) =>
+    request(backends.ashort, '/api/jira/queries', { method: 'POST', body: JSON.stringify({ name, jql }) }),
+  deleteQuery: (name) =>
+    request(backends.ashort, '/api/jira/queries/delete', { method: 'POST', body: JSON.stringify({ name }) }),
+  setColumn: (key, visible) =>
+    request(backends.ashort, '/api/jira/columns', { method: 'PUT', body: JSON.stringify({ key, visible }) }),
+  toggleTimer: (taskId) =>
+    request(backends.ashort, '/api/jira/timer/toggle', { method: 'POST', body: JSON.stringify({ taskId }) }),
+  logTime: (taskId, description) =>
+    request(backends.ashort, '/api/jira/logtime', { method: 'POST', body: JSON.stringify({ taskId, description }) }),
+}
+
 // SSE endpoint for live hoster output. Returns the path the UI should open.
+
 export function hosterStreamPath() {
   return `${backends.ashort.base}/api/hoster/stream`
 }

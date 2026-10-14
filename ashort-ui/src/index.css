@@ -97,7 +97,7 @@ body {
 .sidebar a:hover { background: #f3f4f6; color: var(--text); }
 .sidebar a.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 
-.content { flex: 1; padding: 32px 40px; max-width: 900px; margin: 0 auto; width: 100%; }
+.content { flex: 1; padding: 32px 40px; width: 100%; }
 
 /* --- Page header: one primary action per screen --- */
 .page-header {
@@ -345,3 +345,24 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 }
 .folder-row:hover { background: var(--row-hover); }
 .folder-icon { flex: 0 0 auto; opacity: 0.7; }
+
+/* --- Jira page --- */
+.jira-toolbar { flex-wrap: wrap; }
+.jira-toolbar input { flex: 1 1 260px; min-width: 200px; }
+
+/* The grid is wide and scrolls horizontally within the page, not the window. */
+.jira-scroll { overflow-x: auto; }
+.jira-scroll table { border-spacing: 0 2px; }
+.jira-scroll th, .jira-scroll td { white-space: nowrap; padding: 6px 10px; font-size: 13px; }
+.jira-scroll td:first-child { white-space: normal; }
+
+/* A running timer tints its whole row, matching the desktop app. */
+tbody tr.running { background: #fdf6d8; }
+[data-theme='dark'] tbody tr.running { background: #2c2a1c; }
+
+.jira-key { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-family: Consolas, 'Courier New', monospace; font-size: 12px; }
+.jira-key svg { width: 12px; height: 12px; }
+.jira-key:hover { text-decoration: underline; }
+
+.jql-help { margin: 0; font-family: Consolas, 'Courier New', monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; color: var(--text); }
+

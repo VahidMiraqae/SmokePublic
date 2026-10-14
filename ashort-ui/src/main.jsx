@@ -8,7 +8,9 @@ import ToastTester from './pages/ToastTester.jsx'
 import Automation from './pages/automation/Automation.jsx'
 import JobEditor from './pages/automation/JobEditor.jsx'
 import Hoster from './pages/Hoster.jsx'
+import Jira from './pages/Jira.jsx'
 import Service from './pages/Service.jsx'
+
 import { initTheme } from './theme.js'
 import './index.css'
 
@@ -30,6 +32,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 
             {/* Hoster section */}
             <Route path="hoster" element={<Hoster />} />
+
+            {/* Jira section */}
+            <Route path="jira" element={<Jira />} />
+
 
             {/* Service section */}
             <Route path="service" element={<Service />} />
