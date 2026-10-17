@@ -168,10 +168,14 @@ export const gitApi = {
   refresh: (id) => gitPost('/api/git/refresh', { id }),
   setFilter: (id, filter) => gitPut('/api/git/filter', { id, filter }),
   setExpanded: (id, path, expanded) => gitPut('/api/git/expanded', { id, path, expanded }),
+  setAllExpanded: (id, expanded) => gitPut('/api/git/expanded-all', { id, expanded }),
+  openDirectory: (id) => gitPost('/api/git/open-directory', { id }),
+  lastCommitMessage: (id, branch) => gitPost('/api/git/last-commit-message', { id, branch }),
+  createMergeRequest: (id, branch, target) => gitPost('/api/git/merge-request', { id, branch, target }),
 
   checkout: (id, branch) => gitPost('/api/git/checkout', { id, branch }),
   createBranch: (id, name, startPoint) => gitPost('/api/git/branch/create', { id, name, startPoint }),
-  renameBranch: (id, oldName, newName) => gitPost('/api/git/branch/rename', { id, oldName, newName }),
+  renameBranch: (id, oldName, newName, renameRemote = false) => gitPost('/api/git/branch/rename', { id, oldName, newName, renameRemote }),
   pinBranch: (id, branch, pinned) => gitPost('/api/git/branch/pin', { id, branch, pinned }),
 
   fetch: (id) => gitPost('/api/git/fetch', { id }),
@@ -211,6 +215,7 @@ export const gitApi = {
   resetHard: (id, commitId) => gitPost('/api/git/reset-hard', { id, commitId }),
 
   deleteBranch: (id, branch, force, local, remote, remoteName) => gitPost('/api/git/branch/delete', { id, branch, force, local, remote, remoteName }),
+  deleteBranches: (id, branches, force, local, remote) => gitPost('/api/git/branch/delete-many', { id, branches, force, local, remote }),
   deleteRemoteOnly: (id, name) => gitPost('/api/git/branch/delete-remote-only', { id, name }),
   checkoutRemote: (id, name) => gitPost('/api/git/branch/checkout-remote', { id, name }),
 

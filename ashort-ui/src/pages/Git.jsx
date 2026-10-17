@@ -19,13 +19,26 @@ export default function Git() {
   const toast = useToast()
 
   const apply = useCallback((s) => {
-    if (!s) return
+    if (!s || !Array.isArray(s.repos)) return
     setState(s)
     setActiveId((cur) => {
       if (cur && s.repos.some((r) => r.id === cur)) return cur
       return s.repos[0]?.id ?? null
     })
   }, [])
+
+  // A repo command returns { failures, state: <repo dto> }; a tab command returns { repos }
+  // (sometimes wrapped as { id, state: { repos } }). Normalise all three shapes here so no
+  // caller can hand apply() the wrong one.
+  const applyResponse = useCallback((r) => {
+    if (!r) return
+    if (Array.isArray(r.repos)) { apply(r); return }
+    if (r.state && Array.isArray(r.state.repos)) { apply(r.state); return }
+    if (r.state) {
+      const repoState = r.state
+      setState((s) => s ? { repos: s.repos.map((x) => x.id === repoState.id ? repoState : x) } : s)
+    }
+  }, [apply])
 
   const refresh = useCallback(async () => {
     try {
@@ -44,22 +57,18 @@ export default function Git() {
   // Refresh the active repo on window focus, mirroring the desktop app's Activated refresh.
   useEffect(() => {
     function onFocus() {
-      if (activeId) gitApi.refresh(activeId).then(apply).catch(() => {})
+      if (activeId) gitApi.refresh(activeId).then(applyResponse).catch(() => {})
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [activeId, apply])
+  }, [activeId, applyResponse])
 
   async function run(fn, successMessage) {
     if (busy) return
     setBusy(true)
     try {
       const r = await fn()
-      // A repo command returns { failures, state: <repo dto> }; a tab command returns the
-      // full { repos } state (possibly wrapped as { id, state: { repos } }).
-      if (r?.repos) apply(r)
-      else if (r?.state?.repos) apply(r.state)
-      else if (r?.state) applyRepoState(r.state)
+      applyResponse(r)
 
       if (r?.failures?.length) r.failures.forEach((f) => toast(f, 'error'))
       else if (successMessage) toast(successMessage)
@@ -70,9 +79,6 @@ export default function Git() {
     }
   }
 
-  function applyRepoState(repoState) {
-    setState((s) => s ? { repos: s.repos.map((r) => r.id === repoState.id ? repoState : r) } : s)
-  }
 
   async function addRepo(directory) {
     setAddOpen(false)
@@ -108,7 +114,7 @@ export default function Git() {
       )}
 
 
-      {state.repos.length > 0 ? null : (
+      {state.repos.length > 0 && (
         <>
           <div className="tabs">
             {state.repos.map((r) => (
@@ -122,8 +128,7 @@ export default function Git() {
           </div>
 
           {repo && (
-            <RepoView repo={repo} busy={busy} run={run} refresh={refresh} setDialog={setDialog}
-                      applyRepoState={applyRepoState} />
+            <RepoView repo={repo} busy={busy} run={run} setDialog={setDialog} />
           )}
         </>
       )}
@@ -138,7 +143,7 @@ export default function Git() {
   )
 }
 
-function RepoView({ repo, busy, run, refresh, setDialog, applyRepoState }) {
+function RepoView({ repo, busy, run, setDialog }) {
   const toast = useToast()
   const [filter, setFilter] = useState(repo.filter || '')
   const filterTimer = useRef(null)
@@ -186,9 +191,23 @@ function RepoView({ repo, busy, run, refresh, setDialog, applyRepoState }) {
       <div className="section">
         <div className="field">
           <label>Repository</label>
-          <input defaultValue={repo.repositoryDir} disabled={busy}
+          <input key={repo.id} defaultValue={repo.repositoryDir} disabled={busy}
                  onBlur={(e) => { if (e.target.value !== repo.repositoryDir) run(() => gitApi.setDirectory(repo.id, e.target.value)) }}
                  onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }} />
+        </div>
+        <div className="flex gap-8">
+          <button className="btn btn-secondary btn-sm" disabled={busy}
+                  onClick={() => setDialog(<PromptDialog title="Rename tab" label="Tab name" initial={repo.name}
+                    onSubmit={(v) => { setDialog(null); run(() => gitApi.renameRepo(repo.id, v)) }} onClose={() => setDialog(null)} />)}>Rename tab</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                  onClick={() => run(() => gitApi.openDirectory(repo.id))}>Open folder</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                  onClick={async () => {
+                    try {
+                      const r = await gitApi.reflog(repo.id)
+                      setDialog(<ReflogDialog repo={repo} entries={r.entries || []} run={run} onClose={() => setDialog(null)} />)
+                    } catch (e) { toast(e.message, 'error') }
+                  }}>Reflog</button>
         </div>
         {!repo.isValid && <p className="text-error">This path is not a git repository.</p>}
       </div>
@@ -201,6 +220,10 @@ function RepoView({ repo, busy, run, refresh, setDialog, applyRepoState }) {
               <div className="flex gap-8 items-center">
                 <input className="git-filter" value={filter} placeholder="Filter…"
                        onChange={(e) => onFilterChange(e.target.value)} />
+                <button className="btn btn-secondary btn-sm" disabled={busy} title="Expand all"
+                        onClick={() => run(() => gitApi.setAllExpanded(repo.id, true))}>Expand</button>
+                <button className="btn btn-secondary btn-sm" disabled={busy} title="Collapse all"
+                        onClick={() => run(() => gitApi.setAllExpanded(repo.id, false))}>Collapse</button>
                 <button className="btn btn-secondary btn-sm" disabled={busy}
                         onClick={() => setDialog(<NewBranchDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><Plus /> Branch</button>
               </div>
@@ -244,12 +267,23 @@ function RepoView({ repo, busy, run, refresh, setDialog, applyRepoState }) {
 
 function TreeNode({ node, repo, busy, run, setDialog, toggleFolder }) {
   if (node.kind === 'folder') {
+    // Only the real branch tree (not Stashes/Tags/Remote) offers bulk delete.
+    const branchNames = collectBranchNames(node)
+    const showDelete = branchNames.length > 0 && node.fullPath && !node.fullPath.startsWith('\u0001') && node.fullPath !== 'Remote'
+
     return (
       <div className="tree-node">
         <div className="tree-row folder" onClick={() => toggleFolder(node)}>
           {node.isExpanded ? <ChevronDown /> : <ChevronRight />}
           {node.isExpanded ? <FolderOpen /> : <Folder />}
           <span>{node.name}</span>
+          {showDelete && (
+            <div className="row-actions always" onClick={(e) => e.stopPropagation()}>
+              <button className="btn btn-ghost btn-icon btn-sm btn-danger" disabled={busy} title="Delete branches in this folder"
+                      onClick={() => setDialog(<DeleteFolderDialog repo={repo} folder={node} branches={branchNames}
+                        run={run} onClose={() => setDialog(null)} />)}><Trash2 /></button>
+            </div>
+          )}
         </div>
         {node.isExpanded && (
           <div className="tree-children">
@@ -362,6 +396,13 @@ function BranchMenu({ repo, branch, busy, run, setDialog, onClose }) {
   items.push(['New branch from here…', () => setDialog(<NewBranchDialog repo={repo} run={run} startPoint={branch.name} onClose={() => { setDialog(null); onClose() }} />)])
   items.push(['Rename…', () => setDialog(<PromptDialog title="Rename branch" label={`New name for '${branch.name}'`} initial={branch.name}
     onSubmit={(v) => { setDialog(null); onClose(); run(() => gitApi.renameBranch(repo.id, branch.name, v)) }} onClose={() => setDialog(null)} />)])
+  if (branch.hasRemote) {
+    items.push(['Rename (and remote)…', () => setDialog(<PromptDialog title="Rename branch" label={`New name for '${branch.name}' (also renames the remote branch)`} initial={branch.name}
+      onSubmit={(v) => { setDialog(null); onClose(); run(() => gitApi.renameBranch(repo.id, branch.name, v, true)) }} onClose={() => setDialog(null)} />)])
+  }
+  if (repo.canCreateMergeRequest && !isCheckedout) {
+    items.push(['Create merge request…', () => setDialog(<CreateMergeRequestDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
+  }
 
   if (isCheckedout) {
     items.push(['Fetch', () => run(() => gitApi.fetch(repo.id))])
@@ -382,6 +423,7 @@ function BranchMenu({ repo, branch, busy, run, setDialog, onClose }) {
     }
   } else {
     items.push(['Merge into current', () => confirmThen(`Merge '${branch.name}' into the current branch?`, 'Merge', () => run(() => gitApi.merge(repo.id, branch.name)))])
+    items.push(['Squash merge into current…', () => setDialog(<SquashMergeDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
     items.push(['Rebase current onto this', () => confirmThen(`Fetch and rebase the current branch onto '${branch.name}'?`, 'Rebase', () => run(() => gitApi.rebase(repo.id, branch.name)))])
     items.push(['Push', () => run(() => gitApi.push(repo.id, branch.name))])
     items.push(['Set upstream…', () => setDialog(<PromptDialog title="Set Upstream" label={`Upstream ref for '${branch.name}'`} initial={`origin/${branch.name}`}
@@ -528,6 +570,21 @@ function PathPickerDialog({ title, verb, paths, onSubmit, onClose }) {
 function CommitDialog({ repo, branch, run, onClose }) {
   const [message, setMessage] = useState('')
   const [amend, setAmend] = useState(false)
+  const [previousMessage, setPreviousMessage] = useState('')
+
+  useEffect(() => {
+    let live = true
+    gitApi.lastCommitMessage(repo.id, branch.name)
+      .then((r) => { if (live) setPreviousMessage(r?.message || '') })
+      .catch(() => {})
+    return () => { live = false }
+  }, [repo.id, branch.name])
+
+  function onAmendChange(checked) {
+    setAmend(checked)
+    // Prefill with the commit being folded into, without clobbering typed text.
+    if (checked && !message.trim()) setMessage(previousMessage)
+  }
   const paths = branch.changes.map((c) => c.path)
   const [selected, setSelected] = useState(() => new Set(paths))
 
@@ -552,7 +609,7 @@ function CommitDialog({ repo, branch, run, onClose }) {
         <textarea value={message} onChange={(e) => setMessage(e.target.value)} autoFocus />
       </div>
       <label className="flex gap-8 items-center mb-16">
-        <input type="checkbox" checked={amend} onChange={(e) => setAmend(e.target.checked)} /> Amend last commit
+        <input type="checkbox" checked={amend} onChange={(e) => onAmendChange(e.target.checked)} /> Amend last commit
       </label>
       <div className="section-title">Files</div>
       <div className="flex" style={{ flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
@@ -584,6 +641,78 @@ function CreateTagDialog({ repo, commit, run, onClose }) {
       <div className="field">
         <label>Message (optional, blank for a lightweight tag)</label>
         <input value={message} onChange={(e) => setMessage(e.target.value)} />
+      </div>
+    </Dialog>
+  )
+}
+
+function ReflogDialog({ repo, entries, run, onClose }) {
+  return (
+    <Dialog title="Reflog" onClose={onClose}>
+      <p className="text-secondary">Checkout looks around on a detached HEAD; Reset moves the current branch here and discards later commits and uncommitted changes.</p>
+      <div className="flex" style={{ flexDirection: 'column', gap: 6, maxHeight: 360, overflowY: 'auto' }}>
+        {entries.length === 0 && <p className="text-secondary">No reflog entries.</p>}
+        {entries.map((e) => (
+          <div key={e.id + e.ref} className="flex gap-8 items-center">
+            <span className="mono text-secondary">{e.shortId}</span>
+            <span className="tree-label" style={{ flex: 1 }}>{e.message}</span>
+            <button className="btn btn-secondary btn-sm" disabled={false}
+                    onClick={() => { onClose(); run(() => gitApi.checkout(repo.id, e.id), 'Checked out (detached HEAD).') }}>Checkout</button>
+            <button className="btn btn-danger btn-sm"
+                    onClick={() => confirmThen(`Move the current branch to ${e.shortId}? This discards later commits and uncommitted changes.`, 'Reset Branch Here', () => { onClose(); run(() => gitApi.resetHard(repo.id, e.id)) })}>Reset</button>
+          </div>
+        ))}
+      </div>
+    </Dialog>
+  )
+}
+
+function CreateMergeRequestDialog({ repo, branch, run, onClose }) {
+  const [target, setTarget] = useState(repo.lastMergeRequestTargetBranch || '')
+  return (
+    <Dialog title={`Create merge request for '${branch.name}'`} onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+              <button className="btn btn-primary" disabled={!target.trim()}
+                      onClick={() => { onClose(); run(() => gitApi.createMergeRequest(repo.id, branch.name, target.trim())) }}>Create</button>
+            </>}>
+      <div className="field">
+        <label>Target branch</label>
+        <input value={target} onChange={(e) => setTarget(e.target.value)} autoFocus />
+      </div>
+    </Dialog>
+  )
+}
+
+function DeleteFolderDialog({ repo, folder, branches, run, onClose }) {
+  return (
+    <Dialog title={`Delete branches in '${folder.fullPath}'`} onClose={onClose}>
+      <p className="text-secondary">This folder contains {branches.length} branch(es). Choose what to delete.</p>
+      <div className="flex" style={{ flexDirection: 'column', gap: 8 }}>
+        <button className="btn btn-secondary"
+                onClick={() => confirmThen(`Delete ${branches.length} branches in '${folder.fullPath}' locally?`, 'Delete branches', () => { onClose(); run(() => gitApi.deleteBranches(repo.id, branches, false, true, false)) })}>Delete local</button>
+        <button className="btn btn-danger"
+                onClick={() => confirmThen(`Delete ${branches.length} branches in '${folder.fullPath}' on origin? This cannot be undone.`, 'Delete branches', () => { onClose(); run(() => gitApi.deleteBranches(repo.id, branches, false, false, true)) })}>Delete remote</button>
+        <button className="btn btn-secondary"
+                onClick={() => confirmThen(`Force-delete ${branches.length} branches in '${folder.fullPath}' locally even if unmerged?`, 'Delete branches', () => { onClose(); run(() => gitApi.deleteBranches(repo.id, branches, true, true, false)) })}>Force delete local</button>
+      </div>
+    </Dialog>
+  )
+}
+
+function SquashMergeDialog({ repo, branch, run, onClose }) {
+  const [message, setMessage] = useState('')
+  return (
+    <Dialog title={`Squash merge '${branch.name}'`} onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+              <button className="btn btn-primary" disabled={!message.trim()}
+                      onClick={() => { onClose(); run(() => gitApi.squashMerge(repo.id, branch.name, message.trim(), false, [])) }}>Squash merge</button>
+            </>}>
+      <p className="text-secondary">Stages the combined changes as a single commit, without bringing over the branch's individual history.</p>
+      <div className="field">
+        <label>Commit message</label>
+        <textarea value={message} onChange={(e) => setMessage(e.target.value)} autoFocus />
       </div>
     </Dialog>
   )
@@ -623,6 +752,15 @@ function ExportDialog({ repo, run, onClose }) {
 
 // --- helpers ---
 
+function collectBranchNames(node) {
+  const names = []
+  for (const child of node.children || []) {
+    if (child.kind === 'branch' && child.branch) names.push(child.branch.name)
+    else if (child.children?.length) names.push(...collectBranchNames(child))
+  }
+  return names
+}
+
 function findCheckedOut(tree) {
   for (const node of tree) {
     if (node.kind === 'branch' && node.branch?.isCheckedout) return node.branch
@@ -644,7 +782,10 @@ function confirmThen(message, title, action) {
 async function cleanFlow(repo, run, setDialog, onClose) {
   const r = await gitApi.cleanDryRun(repo.id)
   onClose()
-  if (!r.paths?.length) return
+  if (!r.paths?.length) {
+    run(() => Promise.resolve({ failures: ['Nothing to clean -- no untracked files or directories.'] }))
+    return
+  }
   setDialog(<PathPickerDialog title="Clean untracked" verb="Clean" paths={r.paths}
     onSubmit={(paths) => { setDialog(null); run(() => gitApi.clean(repo.id, paths)) }} onClose={() => setDialog(null)} />)
 }

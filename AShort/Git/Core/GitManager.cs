@@ -158,6 +158,32 @@ public class GitManager
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
 
+    public object SetAllExpanded(string id, bool expanded)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = Array.Empty<string>() };
+        state.SetAllExpanded(expanded);
+        return new { failures = Array.Empty<string>(), state = state.ToDto() };
+    }
+
+    public object OpenRepoDirectory(string id)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(state.Config.RepositoryDir)
+            {
+                UseShellExecute = true
+            });
+            return new { failures = Array.Empty<string>() };
+        }
+        catch (Exception ex)
+        {
+            return new { failures = new[] { ex.Message } };
+        }
+    }
+
 
     // Branch lifecycle
     public object Checkout(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Checkout(branch), $"Checkout '{branch}'", f));
@@ -166,8 +192,19 @@ public class GitManager
         Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, startPoint ?? string.Empty), $"Create branch '{name}'", f));
 
 
-    public object RenameBranch(string id, string oldName, string newName) =>
-        Run(id, (s, f) => s.Ok(s.Repo.RenameBranch(oldName, newName), $"Rename '{oldName}'", f));
+    public object RenameBranch(string id, string oldName, string newName, bool renameRemote) =>
+        Run(id, (s, f) =>
+        {
+            var remoteName = s.Branches.FirstOrDefault(b => b.Name == oldName)?.RemoteName;
+            if (!s.Ok(s.Repo.RenameBranch(oldName, newName), $"Rename '{oldName}'", f)) return;
+
+            // Same follow-up the desktop app offers: push the new name, then drop the old one.
+            if (renameRemote && !string.IsNullOrWhiteSpace(remoteName))
+            {
+                if (s.Ok(s.Repo.Push(newName), $"Push '{newName}'", f))
+                    s.Ok(s.Repo.DeleteRemoteBranch(remoteName!), $"Delete remote '{remoteName}'", f);
+            }
+        });
 
     public object PinBranch(string id, string branch, bool pinned) =>
         Run(id, (s, _) =>
@@ -333,8 +370,67 @@ public class GitManager
     public object DeleteRemoteOnlyBranch(string id, string name) =>
         Run(id, (s, f) => s.Ok(s.Repo.DeleteRemoteBranch(name), $"Delete remote branch '{name}'", f));
 
+    /// <summary>Deletes several branches in one guarded pass -- the web UI resolves a folder
+    /// right-click to the branch names underneath it and posts them here, so no tree-walking
+    /// logic needs duplicating between the backend and the client.</summary>
+    public object DeleteBranches(string id, string[] branches, bool force, bool local, bool remote) => Run(id, (s, f) =>
+    {
+        foreach (var name in branches)
+        {
+            var remoteName = s.Branches.FirstOrDefault(b => b.Name == name)?.RemoteName;
+            if (local) s.Ok(s.Repo.DeleteBranch(name, force), $"Delete local '{name}'", f);
+            if (remote && !string.IsNullOrWhiteSpace(remoteName))
+                s.Ok(s.Repo.DeleteRemoteBranch(remoteName!), $"Delete remote '{remoteName}'", f);
+        }
+    });
+
     public object CheckoutRemoteBranch(string id, string name) =>
         Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, $"origin/{name}"), $"Checkout '{name}'", f));
+
+    // ---------------------------------------------------------------------
+    // Merge / pull request link
+    // ---------------------------------------------------------------------
+
+    /// <summary>Pushes the branch (the host's create-MR page needs it to exist on the remote),
+    /// builds the provider's pre-filled URL, remembers the target for next time, and opens it.</summary>
+    public object CreateMergeRequest(string id, string branch, string target)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state.RemoteInfo is null) return new { failures = new[] { "This repository has no remote." } };
+        if (string.IsNullOrWhiteSpace(target)) return new { failures = new[] { "Target branch is required." } };
+        if (target == branch) return new { failures = new[] { "Source and target branch are the same." } };
+
+        var failures = new List<string>();
+        try
+        {
+            state.RunGuarded(() =>
+            {
+                if (!state.Ok(state.Repo.Push(branch), $"Push '{branch}'", failures)) return;
+
+                var url = state.RemoteInfo!.BuildCreateMergeRequestUrl(branch, target);
+                if (url is null)
+                {
+                    failures.Add("Could not build a merge request URL for this remote.");
+                    return;
+                }
+
+                state.Config.LastMergeRequestTargetBranch = target;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            });
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex.Message);
+        }
+
+        Persist();
+        state.Refresh();
+        return new { failures, state = state.ToDto() };
+    }
+
+    public string GetLastCommitMessage(string id, string branch) =>
+        Get(id)?.Repo.GetLastCommitMessage(branch) ?? string.Empty;
 
     // Export
     public object SaveAsZip(string id) => Run(id, (s, f) =>
@@ -461,6 +557,30 @@ public class GitManager
         {
             if (expanded) _expanded.Add(path);
             else _expanded.Remove(path);
+        }
+
+        public void SetAllExpanded(bool expanded)
+        {
+            if (!expanded)
+            {
+                _expanded.Clear();
+                return;
+            }
+
+            // Expand All must reach every folder the tree can produce -- including the
+            // Stashes/Tags/Remote containers and their nested "/" folders, which only exist
+            // after a tree build. Collect from a throwaway build rather than guessing keys.
+            CollectFolders(BuildTree());
+
+            void CollectFolders(IEnumerable<BranchTreeNodeDto> nodes)
+            {
+                foreach (var node in nodes)
+                {
+                    if (node.Kind != "folder") continue;
+                    if (!string.IsNullOrEmpty(node.FullPath)) _expanded.Add(node.FullPath!);
+                    CollectFolders(node.Children);
+                }
+            }
         }
 
         public void Refresh()

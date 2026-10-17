@@ -13,7 +13,7 @@ public class GitFilterRequest { public string Id { get; set; } = string.Empty; p
 public class GitExpandedRequest { public string Id { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; public bool Expanded { get; set; } }
 public class GitBranchRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; }
 public class GitCreateBranchRequest { public string Id { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; public string? StartPoint { get; set; } }
-public class GitRenameBranchRequest { public string Id { get; set; } = string.Empty; public string OldName { get; set; } = string.Empty; public string NewName { get; set; } = string.Empty; }
+public class GitRenameBranchRequest { public string Id { get; set; } = string.Empty; public string OldName { get; set; } = string.Empty; public string NewName { get; set; } = string.Empty; public bool RenameRemote { get; set; } }
 public class GitPinRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public bool Pinned { get; set; } }
 public class GitUpstreamRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public string UpstreamRef { get; set; } = string.Empty; }
 public class GitSquashRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; public bool Amend { get; set; } public string[] Paths { get; set; } = System.Array.Empty<string>(); }
@@ -27,6 +27,10 @@ public class GitCommitIdRequest { public string Id { get; set; } = string.Empty;
 public class GitDeleteBranchRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public bool Force { get; set; } public bool Local { get; set; } public bool Remote { get; set; } public string? RemoteName { get; set; } }
 public class GitRemoteNameRequest { public string Id { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; }
 public class GitExportRequest { public string Id { get; set; } = string.Empty; public bool KeepDirectory { get; set; } }
+public class GitAllExpandedRequest { public string Id { get; set; } = string.Empty; public bool Expanded { get; set; } }
+public class GitMergeRequestRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public string Target { get; set; } = string.Empty; }
+
+public class GitDeleteBranchesRequest { public string Id { get; set; } = string.Empty; public string[] Branches { get; set; } = System.Array.Empty<string>(); public bool Force { get; set; } public bool Local { get; set; } public bool Remote { get; set; } }
 
 [ApiController]
 public class GitController : ControllerBase
@@ -83,6 +87,18 @@ public class GitController : ControllerBase
     [HttpPut("/api/git/expanded")]
     public IActionResult SetExpanded([FromBody] GitExpandedRequest r) => Ok(_git.SetExpanded(r.Id, r.Path, r.Expanded));
 
+    [HttpPut("/api/git/expanded-all")]
+    public IActionResult SetAllExpanded([FromBody] GitAllExpandedRequest r) => Ok(_git.SetAllExpanded(r.Id, r.Expanded));
+
+    [HttpPost("/api/git/open-directory")]
+    public IActionResult OpenDirectory([FromBody] GitIdRequest r) => Ok(_git.OpenRepoDirectory(r.Id));
+
+    [HttpPost("/api/git/merge-request")]
+    public IActionResult CreateMergeRequest([FromBody] GitMergeRequestRequest r) => Ok(_git.CreateMergeRequest(r.Id, r.Branch, r.Target));
+
+    [HttpPost("/api/git/last-commit-message")]
+    public IActionResult LastCommitMessage([FromBody] GitBranchRequest r) => Ok(new { message = _git.GetLastCommitMessage(r.Id, r.Branch) });
+
     [HttpPost("/api/git/checkout")]
     public IActionResult Checkout([FromBody] GitBranchRequest r) => Ok(_git.Checkout(r.Id, r.Branch));
 
@@ -90,7 +106,7 @@ public class GitController : ControllerBase
     public IActionResult CreateBranch([FromBody] GitCreateBranchRequest r) => Ok(_git.CreateBranch(r.Id, r.Name, r.StartPoint));
 
     [HttpPost("/api/git/branch/rename")]
-    public IActionResult RenameBranch([FromBody] GitRenameBranchRequest r) => Ok(_git.RenameBranch(r.Id, r.OldName, r.NewName));
+    public IActionResult RenameBranch([FromBody] GitRenameBranchRequest r) => Ok(_git.RenameBranch(r.Id, r.OldName, r.NewName, r.RenameRemote));
 
     [HttpPost("/api/git/branch/pin")]
     public IActionResult PinBranch([FromBody] GitPinRequest r) => Ok(_git.PinBranch(r.Id, r.Branch, r.Pinned));
@@ -187,6 +203,9 @@ public class GitController : ControllerBase
 
     [HttpPost("/api/git/branch/delete-remote-only")]
     public IActionResult DeleteRemoteOnly([FromBody] GitRemoteNameRequest r) => Ok(_git.DeleteRemoteOnlyBranch(r.Id, r.Name));
+
+    [HttpPost("/api/git/branch/delete-many")]
+    public IActionResult DeleteBranches([FromBody] GitDeleteBranchesRequest r) => Ok(_git.DeleteBranches(r.Id, r.Branches, r.Force, r.Local, r.Remote));
 
     [HttpPost("/api/git/branch/checkout-remote")]
     public IActionResult CheckoutRemote([FromBody] GitRemoteNameRequest r) => Ok(_git.CheckoutRemoteBranch(r.Id, r.Name));
