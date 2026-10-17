@@ -38,6 +38,7 @@ public class FsListing
 {
     public string Path { get; set; } = string.Empty;
     public string? Parent { get; set; }
+    public bool AtDriveRoot { get; set; }
     public List<FsEntry> Directories { get; set; } = new();
     public string? Error { get; set; }
 }
@@ -158,6 +159,15 @@ public class HosterController : ControllerBase
     }
 
     /// <summary>Lists sub-directories under a path for the server-side folder browser.</summary>
+    private static string DriveLabel(DriveInfo drive)
+    {
+        var letter = drive.Name.TrimEnd('\\');
+        string label;
+        try { label = drive.VolumeLabel; } catch { label = string.Empty; }
+        return string.IsNullOrWhiteSpace(label) ? letter : $"{letter} ({label})";
+    }
+
+    /// <summary>Lists sub-directories under a path for the server-side folder browser.</summary>
     [HttpGet("/api/hoster/fs")]
     public IActionResult Browse([FromQuery] string? path)
     {
@@ -173,7 +183,7 @@ public class HosterController : ControllerBase
                     if (!drive.IsReady) continue;
                     listing.Directories.Add(new FsEntry
                     {
-                        Name = drive.Name.TrimEnd('\\'),
+                        Name = DriveLabel(drive),
                         FullPath = drive.RootDirectory.FullName
                     });
                 }
@@ -197,6 +207,7 @@ public class HosterController : ControllerBase
 
             listing.Path = dir.FullName;
             listing.Parent = dir.Parent?.FullName;
+            listing.AtDriveRoot = dir.Parent is null;
 
             foreach (var sub in dir.GetDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
             {

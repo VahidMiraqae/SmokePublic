@@ -1,4 +1,4 @@
-﻿namespace Svm.Common.GitInCSharp;
+namespace Svm.Common.GitInCSharp;
 
 public class GitStatusShort
 {
@@ -32,13 +32,25 @@ public class GitStatusShort
             char unstagedStatus = line[1];
             string path = line[3..].Trim();
 
+            // Git wraps a path containing spaces in double quotes; strip them so the
+            // path matches what is on disk and works with git's own path arguments.
+            static string Unquote(string s)
+            {
+                s = s.Trim();
+                return s.Length >= 2 && s[0] == '"' && s[^1] == '"' ? s[1..^1] : s;
+            }
+
             // Handle renamed/copied files which have " -> " in the path
             string originalPath = null;
             if (path.Contains(" -> "))
             {
                 var parts = path.Split(new[] { " -> " }, StringSplitOptions.None);
-                originalPath = parts[0];
-                path = parts[1];
+                originalPath = Unquote(parts[0]);
+                path = Unquote(parts[1]);
+            }
+            else
+            {
+                path = Unquote(path);
             }
 
             // Process staged changes (first character)

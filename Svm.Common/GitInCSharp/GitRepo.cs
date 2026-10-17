@@ -379,7 +379,8 @@ public class GitRepo
     public CommandResult Status(bool @short = false)
     {
         var sh = @short ? "-s" : "";
-        return Cmd.RunWithRetry(GIT, $"status {sh}", Directory, 5, false);
+        // A clean working tree legitimately prints nothing, so empty output is success here.
+        return Cmd.RunWithRetry(GIT, $"status {sh}", Directory, 5, outputCouldBeEmpty: true);
     }
 
     // ---------------------------------------------------------------------

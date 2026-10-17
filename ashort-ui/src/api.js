@@ -169,6 +169,7 @@ export const gitApi = {
   setFilter: (id, filter) => gitPut('/api/git/filter', { id, filter }),
   setExpanded: (id, path, expanded) => gitPut('/api/git/expanded', { id, path, expanded }),
   setAllExpanded: (id, expanded) => gitPut('/api/git/expanded-all', { id, expanded }),
+  selectBranch: (id, branch) => gitPut('/api/git/branch/select', { id, branch }),
   openDirectory: (id) => gitPost('/api/git/open-directory', { id }),
   lastCommitMessage: (id, branch) => gitPost('/api/git/last-commit-message', { id, branch }),
   createMergeRequest: (id, branch, target) => gitPost('/api/git/merge-request', { id, branch, target }),

@@ -3,6 +3,7 @@ import {
   RefreshCw, Plus, X, Folder, FolderOpen, GitBranch, Tag, Archive, Cloud,
   Pin, Check, ChevronRight, ChevronDown, Play, Trash2, Copy, Upload, Download,
   GitMerge, FileDiff, RotateCcw, Square, Save, Package, Pencil,
+  ChevronsDownUp, ChevronsUpDown, Clock,
 } from 'lucide-react'
 import { gitApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -54,13 +55,27 @@ export default function Git() {
 
   const repo = state?.repos.find((r) => r.id === activeId) ?? null
 
-  // Refresh the active repo on window focus, mirroring the desktop app's Activated refresh.
+  // Refresh the active repo when the window regains focus, the tab becomes
+  // visible again, or every few seconds while idle. The DOM focus event alone
+  // is not reliable in a hosted WebView, so visibility + polling back it up.
+  const busyRef = useRef(busy)
+  useEffect(() => { busyRef.current = busy }, [busy])
+
   useEffect(() => {
-    function onFocus() {
-      if (activeId) gitApi.refresh(activeId).then(applyResponse).catch(() => {})
+    function refreshActive() {
+      if (!activeId || busyRef.current) return
+      if (document.visibilityState === 'hidden') return
+      gitApi.refresh(activeId).then(applyResponse).catch(() => {})
     }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    function onVisibility() { if (document.visibilityState === 'visible') refreshActive() }
+    window.addEventListener('focus', refreshActive)
+    document.addEventListener('visibilitychange', onVisibility)
+    const timer = setInterval(refreshActive, 5000)
+    return () => {
+      window.removeEventListener('focus', refreshActive)
+      document.removeEventListener('visibilitychange', onVisibility)
+      clearInterval(timer)
+    }
   }, [activeId, applyResponse])
 
   async function run(fn, successMessage) {
@@ -92,7 +107,7 @@ export default function Git() {
   if (loading) return <p className="text-secondary">Loading Git…</p>
 
   return (
-    <div>
+    <div className="git-page">
       <div className="page-header">
         <div>
           <h1>Git</h1>
@@ -146,7 +161,42 @@ export default function Git() {
 function RepoView({ repo, busy, run, setDialog }) {
   const toast = useToast()
   const [filter, setFilter] = useState(repo.filter || '')
+  const [allExpanded, setAllExpanded] = useState(false)
+  const [dateMode, setDateMode] = useState(() => localStorage.getItem('gitDateMode') || 'absolute')
+
+  function toggleDateMode() {
+    setDateMode((m) => {
+      const next = m === 'absolute' ? 'relative' : 'absolute'
+      localStorage.setItem('gitDateMode', next)
+      return next
+    })
+  }
+  const [treeWidth, setTreeWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('gitTreeWidth'))
+    return Number.isFinite(saved) && saved >= 200 ? saved : 300
+  })
+  const columnsRef = useRef(null)
   const filterTimer = useRef(null)
+  const branchScrollRef = useRef(null)
+  const [pendingReveal, setPendingReveal] = useState(null)
+
+  function startResize(e) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = treeWidth
+    const maxWidth = Math.max((columnsRef.current?.offsetWidth ?? 1200) - 260, 260)
+
+    function onMove(ev) {
+      setTreeWidth(Math.min(Math.max(startWidth + ev.clientX - startX, 200), maxWidth))
+    }
+    function onUp() {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      setTreeWidth((w) => { localStorage.setItem('gitTreeWidth', String(w)); return w })
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   // Reset the filter box when switching repos.
   useEffect(() => { setFilter(repo.filter || '') }, [repo.id])
@@ -163,10 +213,58 @@ function RepoView({ repo, busy, run, setDialog }) {
     run(() => gitApi.setExpanded(repo.id, node.fullPath, !node.isExpanded))
   }
 
-  const checkedOut = repo.tree && findCheckedOut(repo.tree)
+  // Collapsed ancestor folders of a branch, or null if the branch is not in the tree.
+  function ancestorsOf(name, nodes, acc = []) {
+    for (const node of nodes || []) {
+      if (node.kind === 'branch') {
+        if (node.branch && node.branch.name === name) return acc
+      } else if (node.kind === 'folder') {
+        const found = ancestorsOf(name, node.children, [...acc, node])
+        if (found) return found
+      }
+    }
+    return null
+  }
+
+  async function revealCurrentBranch() {
+    const name = repo.checkedOutBranch
+    if (!name) return
+    setPendingReveal(name)
+
+    // If the filter hides the branch, clear it so the row can exist.
+    if (filter && !name.toLowerCase().includes(filter.toLowerCase())) {
+      setFilter('')
+      await run(() => gitApi.setFilter(repo.id, ''))
+    }
+
+    for (const folder of ancestorsOf(name, repo.tree) || []) {
+      if (!folder.isExpanded && folder.fullPath) {
+        await run(() => gitApi.setExpanded(repo.id, folder.fullPath, true))
+      }
+    }
+
+    await run(() => gitApi.selectBranch(repo.id, name))
+  }
+
+  // Scroll the revealed branch into view once it has rendered.
+  useEffect(() => {
+    if (!pendingReveal) return
+    const container = branchScrollRef.current
+    if (!container) return
+    const row = container.querySelector(`[data-branch="${CSS.escape(pendingReveal)}"]`)
+    if (!row) return
+    row.scrollIntoView({ block: 'nearest' })
+    setPendingReveal(null)
+  }, [pendingReveal, repo.tree])
 
   return (
-    <div>
+    <div className="git-repo-body">
+      <div className="current-branch-banner">
+        <GitBranch />
+        <span>On branch</span>
+        <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
+      </div>
+
       {repo.isInOperation && (
         <div className="operation-banner">
           <>
@@ -188,7 +286,7 @@ function RepoView({ repo, busy, run, setDialog }) {
         </div>
       )}
 
-      <div className="section">
+      <div className="git-repo-head">
         <div className="field">
           <label>Repository</label>
           <input key={repo.id} defaultValue={repo.repositoryDir} disabled={busy}
@@ -213,22 +311,34 @@ function RepoView({ repo, busy, run, setDialog }) {
       </div>
 
       {repo.isValid && (
-        <>
+        <div className="git-columns" ref={columnsRef}
+             style={{ gridTemplateColumns: `${treeWidth}px 8px 1fr` }}>
           <div className="section">
             <div className="section-title">
-              <span>Branches</span>
-              <div className="flex gap-8 items-center">
+              <div className="flex gap-8 items-center git-branch-toolbar">
                 <input className="git-filter" value={filter} placeholder="Filter…"
                        onChange={(e) => onFilterChange(e.target.value)} />
-                <button className="btn btn-secondary btn-sm" disabled={busy} title="Expand all"
-                        onClick={() => run(() => gitApi.setAllExpanded(repo.id, true))}>Expand</button>
-                <button className="btn btn-secondary btn-sm" disabled={busy} title="Collapse all"
-                        onClick={() => run(() => gitApi.setAllExpanded(repo.id, false))}>Collapse</button>
-                <button className="btn btn-secondary btn-sm" disabled={busy}
-                        onClick={() => setDialog(<NewBranchDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><Plus /> Branch</button>
+                <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                        title={allExpanded ? 'Collapse all' : 'Expand all'}
+                        onClick={() => {
+                          const next = !allExpanded
+                          setAllExpanded(next)
+                          run(() => gitApi.setAllExpanded(repo.id, next))
+                        }}>
+                  {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
+                </button>
+                <button className="btn btn-ghost btn-icon btn-sm"
+                        disabled={busy || !repo.checkedOutBranch}
+                        title="Select current branch"
+                        onClick={() => {
+                          if (repo.checkedOutBranch) revealCurrentBranch()
+                        }}>
+                  <GitBranch />
+                </button>
               </div>
             </div>
 
+            <div className="git-branch-scroll" ref={branchScrollRef}>
             {repo.pinned.length > 0 && (
 
               <div className="pinned-block">
@@ -247,23 +357,141 @@ function RepoView({ repo, busy, run, setDialog }) {
                             run={run} setDialog={setDialog} toggleFolder={toggleFolder} />
               ))}
             </div>
+            </div>
           </div>
 
+          <div className="git-resizer" onMouseDown={startResize} title="Drag to resize" />
+
           <div className="section">
-            <div className="section-title">Commits on {checkedOut ? checkedOut.name : '--'}</div>
+            <div className="section-title">
+              <span>Commits on {repo.selectedBranch || '--'}</span>
+              <button className="btn btn-ghost btn-icon btn-sm" title={`Dates: ${dateMode} — click to switch`}
+                      onClick={toggleDateMode}><Clock /></button>
+            </div>
             <div className="commit-list">
               {repo.commits.map((c) => (
-                <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} />
+                <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode} />
               ))}
               {repo.commits.length === 0 && <p className="text-secondary">No commits.</p>}
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   )
 }
 
+
+// Mirrors GitChangeType (Svm.Common). Accepts the name ("Modified"), the
+// staged variant ("ModifiedStaged") and the numeric enum value, so the popup
+// can never disagree with the server-computed badge text.
+const STATUS_LETTERS = {
+  modified: 'M', added: 'A', deleted: 'D', renamed: 'R', copied: 'C',
+  typechanged: 'T', unmerged: 'U', untracked: '?', ignored: '!',
+}
+const STATUS_LETTERS_BY_INDEX = ['', 'M', 'A', 'D', 'R', 'C', '?', '!', 'T', 'U', 'M', 'A', 'D', 'R', 'C', 'T']
+
+function statusLetter(status) {
+  if (typeof status === 'number') return STATUS_LETTERS_BY_INDEX[status] || '?'
+  const key = String(status).replace(/staged$/i, '').toLowerCase()
+  return STATUS_LETTERS[key] || '?'
+}
+const STATUS_LABELS = {
+  M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', C: 'Copied',
+  T: 'Type changed', U: 'Conflict', '?': 'Untracked', '!': 'Ignored',
+}
+
+function summarizeChanges(changes) {
+  const byLetter = new Map()
+  for (const c of changes) {
+    const letter = statusLetter(c.status)
+    const row = byLetter.get(letter) || { letter, staged: 0, unstaged: 0 }
+    if (c.isStaged) row.staged += 1
+    else row.unstaged += 1
+    byLetter.set(letter, row)
+  }
+  return [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter))
+}
+
+// Tooltip positioning: align to the badge's left edge, prefer sitting above it,
+// flip below when there is no room, and clamp inside the viewport. Measured from
+// the rendered popup, so it is correct for a short table (unlike useMenuPosition,
+// which assumes a tall, right-aligned menu).
+function useTooltipPosition(anchorRef, open) {
+  const popupRef = useRef(null)
+  const [pos, setPos] = useState(null)
+
+  useEffect(() => {
+    if (!open) { setPos(null); return }
+    const anchor = anchorRef.current
+    const popup = popupRef.current
+    if (!anchor || !popup) return
+    const r = anchor.getBoundingClientRect()
+    const w = popup.offsetWidth
+    const h = popup.offsetHeight
+    const margin = 8
+    const left = Math.max(margin, Math.min(r.left, window.innerWidth - w - margin))
+    const above = r.top - h - 6
+    const top = above >= margin ? above : Math.min(r.bottom + 6, window.innerHeight - h - margin)
+    setPos({ top, left })
+  }, [open, anchorRef])
+
+  return { pos, popupRef }
+}
+
+function ChangesBadge({ branch }) {
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef(null)
+  const closeTimer = useRef(null)
+  const { pos, popupRef } = useTooltipPosition(anchorRef, open)
+  const changes = branch.changes || []
+  const rows = summarizeChanges(changes)
+  const fileCount = new Set(changes.map((c) => c.path)).size
+
+  function enter() {
+    clearTimeout(closeTimer.current)
+    setOpen(true)
+  }
+
+  function leave() {
+    clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => setOpen(false), 150)
+  }
+
+  return (
+    <span className="changes-badge-wrap" onMouseEnter={enter} onMouseLeave={leave}>
+      <span ref={anchorRef} className="changes-badge">{branch.changesDescription}</span>
+      {open && (
+        <div ref={popupRef} className="menu menu-anchored changes-popup"
+             style={{ top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? 'visible' : 'hidden' }}>
+          <div className="changes-popup-title">{fileCount} changed file{fileCount === 1 ? '' : 's'}</div>
+          <table className="changes-table">
+            <thead>
+              <tr><th>Type</th><th className="num">Staged</th><th className="num">Unstaged</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.letter}>
+                  <td>{r.letter} - {STATUS_LABELS[r.letter]}</td>
+                  <td className="num">{r.staged || '-'}</td>
+                  <td className="num">{r.unstaged || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </span>
+  )
+}
+
+function containerIcon(node) {
+  if (!node) return null
+  if (node.name === 'Stashes') return <Archive />
+  if (node.name === 'Tags') return <Tag />
+  if (node.name === 'Remote') return <Cloud />
+  return null
+}
 
 function TreeNode({ node, repo, busy, run, setDialog, toggleFolder }) {
   if (node.kind === 'folder') {
@@ -275,7 +503,7 @@ function TreeNode({ node, repo, busy, run, setDialog, toggleFolder }) {
       <div className="tree-node">
         <div className="tree-row folder" onClick={() => toggleFolder(node)}>
           {node.isExpanded ? <ChevronDown /> : <ChevronRight />}
-          {node.isExpanded ? <FolderOpen /> : <Folder />}
+          {containerIcon(node) || (node.isExpanded ? <FolderOpen /> : <Folder />)}
           <span>{node.name}</span>
           {showDelete && (
             <div className="row-actions always" onClick={(e) => e.stopPropagation()}>
@@ -361,31 +589,65 @@ function TreeNode({ node, repo, busy, run, setDialog, toggleFolder }) {
   return null
 }
 
+// Anchors a popup menu to the button that opened it, flipping up/left when it would overflow.
+function useMenuPosition(anchorRef, open, width = 220) {
+  const [pos, setPos] = useState(null)
+  useEffect(() => {
+    if (!open || !anchorRef.current) { setPos(null); return }
+    const r = anchorRef.current.getBoundingClientRect()
+    const estHeight = 280
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8))
+    const below = r.bottom + 4
+    const top = below + estHeight > window.innerHeight ? Math.max(8, r.top - estHeight - 4) : below
+    setPos({ top, left, width })
+  }, [open, anchorRef, width])
+  return pos
+}
+
+function MenuPopup({ pos, onClose, children }) {
+  if (!pos) return null
+  return (
+    <>
+      <div className="menu-backdrop" onClick={onClose} />
+      <div className="menu menu-anchored" style={{ top: pos.top, left: pos.left, minWidth: pos.width }}
+           onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </>
+  )
+}
+
 function BranchRow({ repo, branch, busy, run, setDialog, onCheckout }) {
   const [open, setOpen] = useState(false)
+  const anchorRef = useRef(null)
+  const menuPos = useMenuPosition(anchorRef, open)
+  const isSelected = repo.selectedBranch === branch.name
   return (
-    <div className={`tree-row leaf${branch.isCheckedout ? ' checkedout' : ''}`}>
-      <GitBranch />
+    <div className={`tree-row leaf selectable${branch.isCheckedout ? ' checkedout' : ''}${isSelected ? ' selected' : ''}`}
+         data-branch={branch.name}
+         onClick={() => { if (!isSelected) run(() => gitApi.selectBranch(repo.id, branch.name)) }}
+         onDoubleClick={() => { if (!branch.isCheckedout) onCheckout() }}
+         title={branch.isCheckedout ? 'Current branch' : 'Double-click to check out'}>
+      <GitBranch className={branch.isCheckedout ? 'branch-current-icon' : ''} />
       <span className="tree-label" style={{ fontWeight: branch.isCheckedout ? 600 : 400 }}>{branch.name}</span>
+      {branch.isCheckedout && <span className="current-badge">current</span>}
       {branch.hasRemote && <Cloud className="icon-muted" />}
-      {branch.hasChanges && <span className="changes-badge">{branch.changesDescription}</span>}
+      {branch.hasChanges && <ChangesBadge branch={branch} />}
       <div className="row-actions always">
-        {!branch.isCheckedout && (
-          <button className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="Checkout" onClick={onCheckout}><Check /></button>
-        )}
         <button className="btn btn-ghost btn-icon btn-sm" disabled={busy} title={branch.isPinned ? 'Unpin' : 'Pin'}
-                onClick={() => run(() => gitApi.pinBranch(repo.id, branch.name, !branch.isPinned))}><Pin /></button>
-        <button className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="More" onClick={() => setOpen(true)}>⋯</button>
+                onClick={(e) => { e.stopPropagation(); run(() => gitApi.pinBranch(repo.id, branch.name, !branch.isPinned)) }}><Pin /></button>
+        <button ref={anchorRef} className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="More"
+                onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}>⋯</button>
       </div>
 
       {open && (
-        <BranchMenu repo={repo} branch={branch} busy={busy} run={run} setDialog={setDialog} onClose={() => setOpen(false)} />
+        <BranchMenu repo={repo} branch={branch} busy={busy} run={run} setDialog={setDialog} pos={menuPos} onClose={() => setOpen(false)} />
       )}
     </div>
   )
 }
 
-function BranchMenu({ repo, branch, busy, run, setDialog, onClose }) {
+function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
   const isCheckedout = branch.isCheckedout
   const canIntegrate = !isCheckedout
 
@@ -434,36 +696,36 @@ function BranchMenu({ repo, branch, busy, run, setDialog, onClose }) {
   items.push(['Delete…', () => setDialog(<DeleteBranchDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
 
   return (
-    <div className="menu-backdrop" onClick={onClose}>
-      <div className="menu" onClick={(e) => e.stopPropagation()}>
-        {items.map(([label, fn], i) => (
-          <button key={i} className={`menu-item${label.startsWith('Delete') || label.startsWith('Discard') ? ' danger' : ''}`}
-                  disabled={busy} onClick={() => { fn(); if (label !== 'New branch from here…') onClose() }}>{label}</button>
-        ))}
-      </div>
-    </div>
+    <MenuPopup pos={pos} onClose={onClose}>
+      {items.map(([label, fn], i) => (
+        <button key={i} className={`menu-item${label.startsWith('Delete') || label.startsWith('Discard') ? ' danger' : ''}`}
+                disabled={busy} onClick={() => { fn(); if (label !== 'New branch from here…') onClose() }}>{label}</button>
+      ))}
+    </MenuPopup>
   )
 }
 
-function CommitRow({ repo, commit, busy, run, setDialog, toast }) {
+function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode }) {
   const [open, setOpen] = useState(false)
+  const anchorRef = useRef(null)
+  const menuPos = useMenuPosition(anchorRef, open, 200)
   return (
-    <div className="commit-row" onClick={() => setOpen(true)}>
-      <div className="commit-line">
-        <span className="mono text-secondary">{commit.shortId}</span>
-        <span className="text-secondary">{commit.authorName}</span>
-        {commit.isLocal && <Upload className="icon-warn" title="Not pushed to origin yet" />}
-        <span className="text-secondary" style={{ marginLeft: 'auto' }}>{new Date(commit.date).toLocaleString()}</span>
-      </div>
-      <div className="commit-message">{commit.message}</div>
+    <div className="commit-row">
+      <span className="mono text-secondary commit-hash">{commit.shortId}</span>
+      {commit.isLocal && <Upload className="icon-warn" title="Not pushed to origin yet" />}
+      <span className="commit-message" title={commit.message}>{commit.message}</span>
+      <span className="text-secondary commit-author">{commit.authorName}</span>
+      <span className="text-secondary commit-date">{formatCommitDate(commit.date, dateMode)}</span>
+      <button ref={anchorRef} className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="More"
+              onClick={() => setOpen((o) => !o)}>⋯</button>
       {open && (
-        <CommitMenu repo={repo} commit={commit} busy={busy} run={run} setDialog={setDialog} toast={toast} onClose={() => setOpen(false)} />
+        <CommitMenu repo={repo} commit={commit} busy={busy} run={run} setDialog={setDialog} toast={toast} pos={menuPos} onClose={() => setOpen(false)} />
       )}
     </div>
   )
 }
 
-function CommitMenu({ repo, commit, busy, run, setDialog, toast, onClose }) {
+function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose }) {
   const canMutate = !repo.isInOperation
   const items = []
   if (canMutate) {
@@ -476,13 +738,11 @@ function CommitMenu({ repo, commit, busy, run, setDialog, toast, onClose }) {
   items.push(['Copy message', () => copyText(commit.message)])
 
   return (
-    <div className="menu-backdrop" onClick={onClose}>
-      <div className="menu" onClick={(e) => e.stopPropagation()}>
-        {items.map(([label, fn], i) => (
-          <button key={i} className="menu-item" disabled={busy} onClick={() => { fn(); onClose() }}>{label}</button>
-        ))}
-      </div>
-    </div>
+    <MenuPopup pos={pos} onClose={onClose}>
+      {items.map(([label, fn], i) => (
+        <button key={i} className="menu-item" disabled={busy} onClick={() => { fn(); onClose() }}>{label}</button>
+      ))}
+    </MenuPopup>
   )
 }
 
@@ -761,13 +1021,21 @@ function collectBranchNames(node) {
   return names
 }
 
-function findCheckedOut(tree) {
-  for (const node of tree) {
-    if (node.kind === 'branch' && node.branch?.isCheckedout) return node.branch
-    const found = node.children?.length ? findCheckedOut(node.children) : null
-    if (found) return found
-  }
-  return null
+function formatCommitDate(value, mode) {
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '--'
+  if (mode !== 'relative') return d.toLocaleString()
+  const secs = Math.round((Date.now() - d.getTime()) / 1000)
+  if (secs < 45) return 'just now'
+  const mins = Math.round(secs / 60)
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.round(hours / 24)
+  if (days < 30) return `${days}d ago`
+  const months = Math.round(days / 30)
+  if (months < 12) return `${months}mo ago`
+  return `${Math.round(months / 12)}y ago`
 }
 
 function copyText(text) {

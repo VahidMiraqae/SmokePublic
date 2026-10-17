@@ -87,6 +87,9 @@ public class GitController : ControllerBase
     [HttpPut("/api/git/expanded")]
     public IActionResult SetExpanded([FromBody] GitExpandedRequest r) => Ok(_git.SetExpanded(r.Id, r.Path, r.Expanded));
 
+    [HttpPut("/api/git/branch/select")]
+    public IActionResult SelectBranch([FromBody] GitBranchRequest r) => Ok(_git.SetSelectedBranch(r.Id, r.Branch));
+
     [HttpPut("/api/git/expanded-all")]
     public IActionResult SetAllExpanded([FromBody] GitAllExpandedRequest r) => Ok(_git.SetAllExpanded(r.Id, r.Expanded));
 

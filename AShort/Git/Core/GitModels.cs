@@ -22,9 +22,14 @@ public class GitBranch
         get
         {
             if (Changes.Count == 0) return string.Empty;
-            var grouped = Changes.GroupBy(a => a.Status).ToDictionary(a => a.Key, a => a.ToList());
-            var count = grouped.Values.SelectMany(a => a.Select(b => b.Path)).Distinct().Count();
-            var parts = grouped.Select(a => $"{a.Value.Count}{GitStatusShort.MapStatusChar(a.Key)}");
+            // A file with both staged and unstaged edits yields two entries for one path, so count
+            // distinct paths but group per (status, staged) and tag staged parts with '*'.
+            var count = Changes.Select(a => a.Path).Distinct().Count();
+            var parts = Changes
+                .GroupBy(a => new { a.Status, a.IsStaged })
+                .OrderBy(a => a.Key.Status)
+                .ThenBy(a => a.Key.IsStaged)
+                .Select(a => $"{a.Count()}{GitStatusShort.MapStatusChar(a.Key.Status)}{(a.Key.IsStaged ? "*" : "")}");
             return $"({count}) {string.Join(" ", parts)}";
         }
     }

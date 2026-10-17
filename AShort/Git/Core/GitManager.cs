@@ -158,6 +158,16 @@ public class GitManager
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
 
+    /// <summary>Picks which branch the commits column shows. Null/empty falls back to the
+    /// checked-out branch.</summary>
+    public object SetSelectedBranch(string id, string branch)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = Array.Empty<string>() };
+        state.SelectedBranch = string.IsNullOrWhiteSpace(branch) ? null : branch;
+        return new { failures = Array.Empty<string>(), state = state.ToDto() };
+    }
+
     public object SetAllExpanded(string id, bool expanded)
     {
         var state = Get(id);
@@ -186,7 +196,12 @@ public class GitManager
 
 
     // Branch lifecycle
-    public object Checkout(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Checkout(branch), $"Checkout '{branch}'", f));
+    public object Checkout(string id, string branch) => Run(id, (s, f) =>
+    {
+        if (!s.Ok(s.Repo.Checkout(branch), $"Checkout '{branch}'", f)) return;
+        // Selection follows the checkout, so the commits column shows what's now current.
+        s.SelectedBranch = null;
+    });
 
     public object CreateBranch(string id, string name, string? startPoint) =>
         Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, startPoint ?? string.Empty), $"Create branch '{name}'", f));
@@ -313,8 +328,18 @@ public class GitManager
                 c.Status is GitChangeType.Untracked or GitChangeType.AddedStaged);
             if (isNew)
             {
-                if (!s.Ok(s.Repo.UnstagePath(path), $"Unstage '{path}'", f)) continue;
-                try { File.Delete(Path.Combine(s.Repo.Directory, path)); }
+                // Only added-but-committed paths have an index entry to reset; a purely
+                // untracked path has none, so reset must not gate the deletion.
+                var wasStaged = branch.Changes.Any(c => c.Path == path && c.Status is GitChangeType.AddedStaged);
+                if (wasStaged && !s.Ok(s.Repo.UnstagePath(path), $"Unstage '{path}'", f)) continue;
+                // An untracked "path" may be a directory; File.Delete only handles files.
+                var full = Path.Combine(s.Repo.Directory, path);
+                try
+                {
+                    if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
+                    else if (File.Exists(full)) File.Delete(full);
+                    else f.Add($"Delete '{path}': path not found under '{s.Repo.Directory}'.");
+                }
                 catch (Exception ex) { f.Add($"Delete '{path}':\n{ex.Message}"); }
             }
             else
@@ -517,6 +542,10 @@ public class GitManager
         public GitRemoteInfo? RemoteInfo { get; private set; }
         public string Filter { get; set; } = string.Empty;
         public string? SelectedKey { get; set; }
+
+        /// <summary>Branch (or remote ref like "origin/x") whose commits the UI is showing.
+        /// Null means "whichever branch is checked out".</summary>
+        public string? SelectedBranch { get; set; }
 
         private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
 
@@ -779,6 +808,8 @@ public class GitManager
                     operationLabel = OperationLabel(),
                     showContinueButton = OperationState is GitOperationState.Rebasing or GitOperationState.CherryPicking or GitOperationState.Reverting,
                     showSkipButton = OperationState == GitOperationState.Rebasing,
+                    selectedBranch = SelectedBranch ?? CheckedOut()?.Name,
+                    checkedOutBranch = CheckedOut()?.Name,
                     pinned = pinned,
                     tree = BuildTree(),
                     commits = Commits(),
@@ -789,9 +820,9 @@ public class GitManager
 
         private List<object> Commits()
         {
-            var branch = CheckedOut();
+            var branch = SelectedBranch ?? CheckedOut()?.Name;
             if (branch is null) return new List<object>();
-            return GitCommitLog.Parse(Repo.GetLog(branch.Name, CommitCount)).Select(c => (object)new
+            return GitCommitLog.Parse(Repo.GetLog(branch, CommitCount)).Select(c => (object)new
             {
                 id = c.Id,
                 shortId = c.ShortId,
@@ -803,10 +834,11 @@ public class GitManager
             }).ToList();
         }
 
-        private static object BranchDto(GitBranch b) => new
+        private object BranchDto(GitBranch b) => new
         {
             name = b.Name,
             isCheckedout = b.IsCheckedout,
+            isSelected = b.Name == SelectedBranch,
             isPinned = b.IsPinned,
             remoteName = b.RemoteName,
             hasRemote = b.HasRemote,

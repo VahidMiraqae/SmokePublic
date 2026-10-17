@@ -30,14 +30,15 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }) {
   }, [])
 
   const current = listing?.path || ''
+  const canGoUp = !!listing && (!!listing.parent || !!listing.atDriveRoot)
 
   return (
     <div style={{ marginTop: 12 }}>
       <div className="flex gap-8 items-center mb-16">
         <button
           className="btn btn-secondary btn-icon"
-          disabled={!listing?.parent}
-          onClick={() => load(listing.parent)}
+          disabled={!canGoUp}
+          onClick={() => load(listing.atDriveRoot ? undefined : listing.parent)}
           title="Up one level"
         >
           <CornerLeftUp />

@@ -27,11 +27,16 @@ public static class DurationFormat
     /// as opposed to tracked/logged work time, which uses an 8-hour day instead.</summary>
     private const long HoursPerCalendarDay = 24;
 
+    /// <summary>Beyond these magnitudes the next-smaller unit is noise, so it is dropped.</summary>
+    private const long MaxDaysForHours = 30;
+    private const long MaxHoursForMinutes = 10;
+
     /// <summary>
     /// Shows at most the two highest-order non-zero units (days/hours/minutes/seconds), dropping
     /// everything below them -- "1h 5m" not "1h 5m 30s", "35s" not "0m 35s". Whichever unit is
     /// picked as the top one is always paired with the next one down even if that one is itself
-    /// zero (e.g. a value with only whole hours still reads "3h 0m", not just "3h"). Uses an
+    /// zero when the leading unit is small (e.g. "3h 0m" stays "3h"), and is dropped outright when
+    /// the leading unit is large enough that it would be noise ("342d", not "342d 11h"). Uses an
     /// 8-hour work day; see <see cref="FormatAgo"/> for the 24-hour calendar-day equivalent.
     /// </summary>
     public static string Format(TimeSpan t) => Format(t, HoursPerWorkDay);
@@ -54,9 +59,9 @@ public static class DurationFormat
         var hours = totalHours % hoursPerDay;
         var days = totalHours / hoursPerDay;
 
-        if (days != 0) return $"{days}d {hours}h";
-        if (hours != 0) return $"{hours}h {minutes}m";
-        if (minutes != 0) return $"{minutes}m {seconds}s";
+        if (days != 0) return hours != 0 && days < MaxDaysForHours ? $"{days}d {hours}h" : $"{days}d";
+        if (hours != 0) return minutes != 0 && hours < MaxHoursForMinutes ? $"{hours}h {minutes}m" : $"{hours}h";
+        if (minutes != 0) return seconds != 0 ? $"{minutes}m {seconds}s" : $"{minutes}m";
         return $"{seconds}s";
     }
 }
