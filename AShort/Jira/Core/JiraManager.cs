@@ -159,11 +159,44 @@ public class JiraManager : IDisposable
 
             if (!s.IsOk || s.Issues is null) return;
 
+            await EnrichWorklogsAsync(s.Issues);
             Merge(s.Issues);
         }
         finally
         {
             lock (_lock) _isRefreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Search results embed only the first page of an issue's worklogs (oldest
+    /// first, ~20 entries). On a busy issue today's entries fall on a later
+    /// page, so "logged today by me" read as zero and the pending amount the
+    /// Log button offered was far too large. For any issue whose embedded page
+    /// does not cover its total, refetch the recent entries and replace it.
+    /// </summary>
+    private async Task EnrichWorklogsAsync(JiraIssue[] issues)
+    {
+        var caller = _caller;
+        if (caller is null) return;
+
+        // Start from yesterday so entries just after local midnight are included.
+        var since = DateTime.Now.Date.AddDays(-1);
+
+        foreach (var issue in issues)
+        {
+            var worklog = issue.Fields.Worklog;
+            if (worklog is null || string.IsNullOrEmpty(issue.Key)) continue;
+
+            // The embedded page already covers every entry - nothing to fetch.
+            if (worklog.Worklogs is not null && worklog.Worklogs.Length >= worklog.Total) continue;
+
+            var recent = await caller.GetWorklogsStartedAfterAsync(issue.Key, since);
+            if (recent.Count == 0) continue;
+
+            worklog.Worklogs = recent.ToArray();
+            worklog.Total = recent.Count;
+            worklog.MaxResults = recent.Count;
         }
     }
 
