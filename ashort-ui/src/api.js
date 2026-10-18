@@ -40,7 +40,9 @@ function getToken(backend) {
 async function request(backend, url, options = {}) {
   const token = getToken(backend)
   const headers = {
-    'Content-Type': 'application/json',
+    // Only advertise a JSON body when there is one. Sending this header on a
+    // GET forces a CORS preflight for every cross-origin manager call.
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   }

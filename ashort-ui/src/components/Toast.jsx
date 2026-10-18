@@ -1,14 +1,35 @@
-import { useState, createContext, useContext, useCallback } from 'react'
+import { useState, createContext, useContext, useCallback, useEffect, useRef } from 'react'
 import { CheckCircle2, AlertCircle } from 'lucide-react'
 
 const ToastContext = createContext()
 
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null)
-  const show = useCallback((message, type = 'success') => {
-    setToast({ message, type })
-    setTimeout(() => setToast(null), 3500)
+  const timerRef = useRef(null)
+
+  const clear = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
   }, [])
+
+  const show = useCallback(
+    (message, type = 'success') => {
+      // Restart the dismissal timer so a new toast is not killed early by the
+      // previous toast's timer.
+      clear()
+      setToast({ message, type })
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        setToast(null)
+      }, 3500)
+    },
+    [clear],
+  )
+
+  useEffect(() => clear, [clear])
+
   return (
     <ToastContext.Provider value={show}>
       {children}

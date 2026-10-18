@@ -1,17 +1,21 @@
-import React from 'react'
+import React, { lazy } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
 import Layout from './components/Layout.jsx'
 import Home from './pages/Home.jsx'
-import ToastTester from './pages/ToastTester.jsx'
-import Automation from './pages/automation/Automation.jsx'
-import JobEditor from './pages/automation/JobEditor.jsx'
-import Hoster from './pages/Hoster.jsx'
-import Git from './pages/Git.jsx'
-import Jira from './pages/Jira.jsx'
 
-import Service from './pages/Service.jsx'
+// Routes are code-split so the initial bundle only carries the shell plus the
+// landing page. Git alone is ~34 kB built; most sessions never open it.
+// The Suspense boundary lives inside Layout, so the shell stays put while a
+// page chunk loads.
+const ToastTester = lazy(() => import('./pages/ToastTester.jsx'))
+const Automation = lazy(() => import('./pages/automation/Automation.jsx'))
+const JobEditor = lazy(() => import('./pages/automation/JobEditor.jsx'))
+const Hoster = lazy(() => import('./pages/Hoster.jsx'))
+const Git = lazy(() => import('./pages/Git.jsx'))
+const Jira = lazy(() => import('./pages/Jira.jsx'))
+const Service = lazy(() => import('./pages/Service.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -40,8 +44,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 
             {/* Jira section */}
             <Route path="jira" element={<Jira />} />
-
-
 
             {/* Service section */}
             <Route path="service" element={<Service />} />

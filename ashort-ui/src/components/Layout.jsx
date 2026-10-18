@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { Sun, Moon, Settings } from 'lucide-react'
 import { navLinks } from '../sections.js'
@@ -76,7 +76,11 @@ export default function Layout() {
         </nav>
       </aside>
       <main className="content">
-        <Outlet />
+        {/* Boundary sits inside the shell so the sidebar survives a page
+            chunk loading in. */}
+        <Suspense fallback={<p className="text-secondary">Loading…</p>}>
+          <Outlet />
+        </Suspense>
       </main>
 
       {settingsOpen && (
