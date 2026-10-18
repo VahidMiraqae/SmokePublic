@@ -43,7 +43,11 @@ public class JiraApiCaller
         {
             Comment = comment,
             TimeSpentSeconds = timeSpentSeconds,
-            Started = started.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz")
+            // Jira's worklog "started" wants the offset WITHOUT a colon
+            // (+0330, not +03:30). The zzz specifier emits the colon form,
+            // which Jira rejects with a 500. The doc comment above already
+            // documents the +0000 shape.
+            Started = started.ToString("yyyy-MM-ddTHH:mm:ss.fff") + started.ToString("zzz").Replace(":", "")
         };
 
         var json = body.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
