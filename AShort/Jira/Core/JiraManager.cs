@@ -21,6 +21,19 @@ public class JiraManager : IDisposable
     private const string DefaultJql = "Assignee = currentUser() AND status not in (Done, Closed, Cancelled)";
     private const int MaxResults = 1000;
 
+    // Bump when new columns are appended, so existing users get them hidden
+    // rather than having the grid suddenly widen.
+    private const int CurrentColumnDefaultsVersion = 1;
+
+    // Columns added after the original set start hidden on first run.
+    private static readonly HashSet<string> ColumnsAddedInV1 = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "IssueType", "Project", "Updated", "DueDate", "Resolution", "ResolutionDate",
+        "Labels", "Components", "Versions", "FixVersions", "OriginalEstimate",
+        "RemainingEstimate", "Attachments", "Comments", "Watches", "Votes", "Progress",
+        "LastViewed", "Subtasks", "IssueLinks",
+    };
+
     // Column order is fixed; the key is what gets persisted, the header is display text.
     private static readonly (string Key, string Header)[] ColumnDefs =
     {
@@ -32,11 +45,38 @@ public class JiraManager : IDisposable
         ("Status",       "Status"),
         ("Assignee",     "Assignee"),
         ("Created",      "Created"),
-        ("CreatedAgo",   "Created Ago"),
         ("Creator",      "Creator"),
         ("Priority",     "Priority"),
         ("Reporter",     "Reporter"),
+        ("IssueType",    "Type"),
+        ("Project",      "Project"),
+        ("Updated",      "Updated"),
+        ("DueDate",      "Due"),
+        ("Resolution",   "Resolution"),
+        ("ResolutionDate", "Resolved"),
+        ("Labels",       "Labels"),
+        ("Components",   "Components"),
+        ("Versions",     "Versions"),
+        ("FixVersions",  "Fix Versions"),
+        ("OriginalEstimate",  "Original Estimate"),
+        ("RemainingEstimate", "Remaining"),
+        ("Attachments",  "Attachments"),
+        ("Comments",     "Comments"),
+        ("Watches",      "Watchers"),
+        ("Votes",        "Votes"),
+        ("Progress",     "Progress"),
+        ("LastViewed",   "Last Viewed"),
+        ("Subtasks",     "Subtasks"),
+        ("IssueLinks",   "Links"),
+        // Instance-specific people pickers, addressed by their Jira field ids.
+        ("Reviewer",     "Reviewer"),
+        ("Developer",    "Developer"),
     };
+
+    // Custom field ids that are always offered as columns, independent of the
+    // discovered catalog. Jira exposes these as customfield_NNNNN.
+    private const string ReviewerFieldId = "customfield_11201";
+    private const string DeveloperFieldId = "customfield_10804";
 
     private readonly object _lock = new object();
     private readonly JiraSettingsStore _store = new();
@@ -48,6 +88,11 @@ public class JiraManager : IDisposable
     private readonly Dictionary<string, TimeEntry> _timeEntries = new();
     private readonly HashSet<string> _hiddenColumns = new(StringComparer.OrdinalIgnoreCase);
 
+    // Column key to display-variant index. Nullable-safe: an older settings file
+    // may carry an explicit null.
+    private readonly Dictionary<string, int> _columnViews =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private System.Threading.Timer? _tickTimer;
 
     private int _ticksSinceSave;
@@ -57,11 +102,26 @@ public class JiraManager : IDisposable
     public JiraManager()
     {
         _settings = _store.Load();
-        _jqlSearch = DefaultJql;
+        _jqlSearch = string.IsNullOrWhiteSpace(_settings.JqlSearch) ? DefaultJql : _settings.JqlSearch!;
 
         if (_settings.HiddenTaskColumns is not null)
         {
             foreach (var key in _settings.HiddenTaskColumns) _hiddenColumns.Add(key);
+        }
+
+        // Existing users get the newly added columns hidden rather than having
+        // the grid suddenly widen. Runs once; later choices are theirs.
+        if (_settings.ColumnDefaultsVersion < CurrentColumnDefaultsVersion)
+        {
+            foreach (var key in ColumnsAddedInV1) _hiddenColumns.Add(key);
+            _settings.ColumnDefaultsVersion = CurrentColumnDefaultsVersion;
+            _settings.HiddenTaskColumns = _hiddenColumns.ToArray();
+            _store.Save(_settings);
+        }
+
+        if (_settings.ColumnViews is not null)
+        {
+            foreach (var (key, view) in _settings.ColumnViews) _columnViews[key] = view;
         }
 
         _currentDay = TodayKey();
@@ -110,15 +170,190 @@ public class JiraManager : IDisposable
 
         _caller = caller;
 
+        // Seed the colour palette the first time this host is connected. A new
+        // host replaces the palette so statuses/priorities from another instance
+        // do not linger.
+        if (!string.Equals(_settings.ColorPaletteHost, host, StringComparison.OrdinalIgnoreCase))
+        {
+            // Drop the previous host's palette first. If seeding then fails, the
+            // new host falls back to category colours instead of inheriting
+            // colours that belong to another instance's status names.
+            lock (_lock)
+            {
+                _settings.StatusColors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                _settings.PriorityColors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            await SeedColorPaletteAsync(host);
+            await SeedCustomFieldsAsync();
+        }
+        else if ((_settings.CustomFields?.Count ?? 0) == 0)
+        {
+            // Users who were already logged in when this feature arrived never hit
+            // the host-change branch above, so backfill the catalog once. The seeder
+            // bails on an empty metadata response, keeping this idempotent and safe.
+            await SeedCustomFieldsAsync();
+        }
+
         if (persist)
         {
             _settings.Host = host;
             _settings.Username = username;
             _settings.EncryptedPassword = JiraSettingsStore.Encrypt(password);
-            _store.Save(_settings);
+            SaveSettingsLocked();
         }
 
         await RefreshAsync();
+        return true;
+    }
+
+    // Category-based defaults: a status starts at its category's colour and the
+    // user repaints individual entries. Priorities get a fixed scale by rank.
+    private static string DefaultStatusColor(string categoryKey) => categoryKey switch
+    {
+        "done" => "#16a34a",          // green
+        "indeterminate" => "#2563eb", // blue
+        "new" => "#6b7280",           // gray
+        _ => "#6b7280",
+    };
+
+    private static readonly string[] PriorityScale =
+    {
+        "#b91c1c", // highest
+        "#dc2626",
+        "#ea580c",
+        "#d97706",
+        "#ca8a04",
+        "#65a30d",
+        "#0891b2",
+        "#0284c7",
+        "#4f46e5",
+        "#7c3aed",
+        "#6b7280",
+    };
+
+    /// <summary>Fetches this host's statuses and priorities and stores a default
+    /// palette for them, replacing any palette from a different host.</summary>
+    private async Task SeedColorPaletteAsync(string host)
+    {
+        var caller = _caller;
+        if (caller is null) return;
+
+        try
+        {
+            var statuses = await caller.GetStatusesAsync();
+            var priorities = await caller.GetPrioritiesAsync();
+
+            // No data means we could not reach the metadata endpoints; leave the
+            // current palette alone so a transient failure cannot wipe it.
+            if (statuses.Count == 0 && priorities.Count == 0) return;
+
+            // Each map is replaced only when its own fetch produced data, so a
+            // partial failure cannot blank the half that did succeed.
+            var statusColors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in statuses)
+            {
+                statusColors[s.Name] = DefaultStatusColor(s.Key);
+            }
+
+            var priorityColors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < priorities.Count; i++)
+            {
+                priorityColors[priorities[i]] = PriorityScale[Math.Min(i, PriorityScale.Length - 1)];
+            }
+
+            lock (_lock)
+            {
+                if (statuses.Count > 0) _settings.StatusColors = statusColors;
+                if (priorities.Count > 0) _settings.PriorityColors = priorityColors;
+                _settings.ColorPaletteHost = host;
+            }
+
+            SaveSettingsLocked();
+        }
+        catch
+        {
+            // Best effort; the grid falls back to category colours.
+        }
+    }
+
+    /// <summary>Matches #rgb and #rrggbb with hex digits only. A length check alone
+    /// would let "#gggggg" through, and the browser then silently drops it.</summary>
+    private static readonly System.Text.RegularExpressions.Regex HexColor =
+        new("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Fetches this host's custom fields and stores them as optional columns.
+    /// Kept separate from the colour palette so a metadata failure here leaves the
+    /// previously discovered fields intact.</summary>
+    private async Task SeedCustomFieldsAsync()
+    {
+        var caller = _caller;
+        if (caller is null) return;
+
+        try
+        {
+            var fields = await caller.GetFieldsAsync();
+            if (fields.Count == 0) return;
+
+            lock (_lock)
+            {
+                _settings.CustomFields = fields
+                    .Select(f => new CustomField { Id = f.Id, Name = f.Name, Type = f.Type })
+                    .ToList();
+            }
+
+            SaveSettingsLocked();
+        }
+        catch
+        {
+            // Best effort; the previously cached catalog stays in place.
+        }
+    }
+
+    /// <summary>Fetches an avatar through the authenticated caller. The browser cannot
+    /// supply our Jira credentials, so images are proxied server-side.</summary>
+    public async Task<(byte[] Bytes, string ContentType)> GetAvatarAsync(string url)
+    {
+        var caller = _caller;
+        if (caller is null || string.IsNullOrWhiteSpace(url)) return (Array.Empty<byte>(), string.Empty);
+
+        // Only allow URLs on the connected host, so this cannot be used as an
+        // open proxy for arbitrary addresses.
+        var baseUrl = caller.BaseUrl?.TrimEnd('/');
+        if (string.IsNullOrEmpty(baseUrl) || !url.StartsWith(baseUrl, StringComparison.OrdinalIgnoreCase))
+            return (Array.Empty<byte>(), string.Empty);
+
+        return await caller.GetBinaryAsync(url);
+    }
+
+    /// <summary>Sets one colour. <paramref name="kind"/> is "status" or "priority".</summary>
+    public bool SetColor(string kind, string name, string color)
+    {
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(color)) return false;
+        if (!HexColor.IsMatch(color)) return false;
+
+        // An unknown kind must not silently fall through to the status map.
+        bool isPriority;
+        if (string.Equals(kind, "priority", StringComparison.OrdinalIgnoreCase)) isPriority = true;
+        else if (string.Equals(kind, "status", StringComparison.OrdinalIgnoreCase)) isPriority = false;
+        else return false;
+
+        lock (_lock)
+        {
+            // An older settings file may carry an explicit null map.
+            if (isPriority)
+            {
+                _settings.PriorityColors ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                _settings.PriorityColors[name] = color;
+            }
+            else
+            {
+                _settings.StatusColors ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                _settings.StatusColors[name] = color;
+            }
+        }
+
+        SaveSettingsLocked();
         return true;
     }
 
@@ -134,7 +369,60 @@ public class JiraManager : IDisposable
     public string JqlSearch
     {
         get => _jqlSearch;
-        set => _jqlSearch = value ?? string.Empty;
+        set
+        {
+            lock (_lock)
+            {
+                _jqlSearch = value ?? string.Empty;
+                _settings.JqlSearch = _jqlSearch;
+
+                // Typing a query by hand drops the saved-query association, so a
+                // restart restores what was actually shown, not a stale name.
+                if (!_settings.SavedQueries.Any(q => q.Jql == _jqlSearch))
+                    _settings.SavedQueryName = null;
+            }
+
+            SaveSettingsLocked();
+        }
+    }
+
+    /// <summary>The saved query currently selected in the UI, if any.</summary>
+    public string? SavedQueryName
+    {
+        get => _settings.SavedQueryName;
+        set
+        {
+            lock (_lock) _settings.SavedQueryName = string.IsNullOrWhiteSpace(value) ? null : value;
+            SaveSettingsLocked();
+        }
+    }
+
+    /// <summary>Built-in fields plus only those custom fields the user has enabled.
+    /// Asking for every custom field makes the search slow and, on some instances,
+    /// rejected outright, so hidden ones are omitted.</summary>
+    private string[] BuildFieldList()
+    {
+        var fields = new List<string>
+        {
+            "status", "assignee", "summary", "creator", "created", "priority", "reporter",
+            "timespent", "worklog",
+            // Added for the extra columns; Jira omits fields not listed here.
+            "issuetype", "project", "updated", "duedate", "resolution", "resolutiondate",
+            "labels", "components", "versions", "fixVersions", "timeoriginalestimate",
+            "timeestimate", "attachment", "comment", "watches", "votes", "progress",
+            "lastViewed", "subtasks", "issuelinks",
+            // People pickers offered as first-class columns.
+            ReviewerFieldId, DeveloperFieldId
+        };
+
+        foreach (var cf in _settings.CustomFields ?? new List<CustomField>())
+        {
+            if (string.IsNullOrWhiteSpace(cf.Id)) continue;
+            if (_hiddenColumns.Contains(cf.Id)) continue;
+            fields.Add(cf.Id);
+        }
+
+        return fields.ToArray();
     }
 
     public async Task RefreshAsync()
@@ -153,7 +441,7 @@ public class JiraManager : IDisposable
             var s = await _caller.Call(a => a.Search, new SearchRequest
             {
                 Jql = _jqlSearch,
-                Fields = new[] { "status", "assignee", "summary", "creator", "created", "priority", "reporter", "timespent", "worklog" },
+                Fields = BuildFieldList(),
                 MaxResults = MaxResults
             });
 
@@ -249,6 +537,73 @@ public class JiraManager : IDisposable
         }
     }
 
+    /// <summary>Picks one avatar URL from Jira's size map, preferring 32px and
+    /// falling back through the other sizes. Returns null when there is none.</summary>
+    private static string? PickAvatar(Dictionary<string, string>? urls)
+    {
+        if (urls is null || urls.Count == 0) return null;
+        foreach (var size in new[] { "32x32", "48x48", "24x24", "16x16" })
+        {
+            if (urls.TryGetValue(size, out var url) && !string.IsNullOrWhiteSpace(url)) return url;
+        }
+        return urls.Values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+    }
+
+    /// <summary>Flattens a custom field's JSON value to display text. User pickers
+    /// carry displayName, arrays carry items, everything else falls back to the raw
+    /// scalar so an unanticipated shape still shows something useful.</summary>
+    private static string CustomValueText(System.Text.Json.JsonElement el, string type)
+    {
+        try
+        {
+            switch (el.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Null:
+                case System.Text.Json.JsonValueKind.Undefined:
+                    return string.Empty;
+
+                case System.Text.Json.JsonValueKind.String:
+                    return el.GetString() ?? string.Empty;
+
+                case System.Text.Json.JsonValueKind.Number:
+                    return el.ToString();
+
+                case System.Text.Json.JsonValueKind.True:
+                    return "Yes";
+                case System.Text.Json.JsonValueKind.False:
+                    return "No";
+
+                case System.Text.Json.JsonValueKind.Array:
+                {
+                    var parts = el.EnumerateArray()
+                        .Select(item => CustomValueText(item, type))
+                        .Where(s => !string.IsNullOrWhiteSpace(s));
+
+                    // A user picker joins with "; " so a display name containing a
+                    // comma ("Smith, John") is not mistaken for two people by the
+                    // UI's single-vs-multi detection.
+                    var sep = type == "userarray" ? "; " : ", ";
+                    return string.Join(sep, parts);
+                }
+
+                case System.Text.Json.JsonValueKind.Object:
+                    // User, priority, version and similar objects all carry a name or
+                    // displayName; prefer the human-readable one.
+                    if (el.TryGetProperty("displayName", out var dn)) return dn.GetString() ?? string.Empty;
+                    if (el.TryGetProperty("name", out var n)) return n.GetString() ?? string.Empty;
+                    if (el.TryGetProperty("value", out var v)) return v.GetString() ?? string.Empty;
+                    return string.Empty;
+
+                default:
+                    return string.Empty;
+            }
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     private void Apply(DisplayTask task, JiraIssue issue)
     {
         task.Id = issue.Id;
@@ -257,12 +612,74 @@ public class JiraManager : IDisposable
         task.Status = issue.Fields.Status?.Name;
         task.Summary = issue.Fields.Summary;
         task.Assignee = issue.Fields.Assignee?.DisplayName;
+        task.AssigneeAvatar = PickAvatar(issue.Fields.Assignee?.AvatarUrls);
         task.Created = issue.Fields.Created;
         task.Creator = issue.Fields.Creator?.DisplayName;
+        task.CreatorAvatar = PickAvatar(issue.Fields.Creator?.AvatarUrls);
         task.Priority = issue.Fields.Priority?.Name;
         task.Reporter = issue.Fields.Reporter?.DisplayName;
+        task.ReporterAvatar = PickAvatar(issue.Fields.Reporter?.AvatarUrls);
         task.LoggedInJira = TimeSpan.FromSeconds(issue.Fields.Timespent ?? 0);
         task.LoggedTodayByMe = ComputeLoggedTodayByMe(issue);
+
+        // Fields added for the optional extra columns. Jira only returns what the
+        // search request asked for; anything absent stays at its default.
+        var f = issue.Fields;
+        task.IssueType = f.Issuetype?.Name;
+        task.Project = f.Project is null ? null : $"{f.Project.Key} - {f.Project.Name}";
+        task.Updated = f.Updated;
+        task.DueDate = f.Duedate;
+        task.Resolution = f.Resolution?.Name;
+        task.ResolutionDate = f.Resolutiondate;
+        task.Labels = f.Labels is { Length: > 0 } ? string.Join(", ", f.Labels) : null;
+        task.Components = f.Components is { Length: > 0 }
+            ? string.Join(", ", f.Components.Select(c => c.Name))
+            : null;
+        task.Versions = f.Versions is { Length: > 0 }
+            ? string.Join(", ", f.Versions.Select(v => v.Name))
+            : null;
+        task.FixVersions = f.FixVersions is { Length: > 0 }
+            ? string.Join(", ", f.FixVersions.Select(v => v.Name))
+            : null;
+        task.OriginalEstimate = f.Timeoriginalestimate is int oe ? TimeSpan.FromSeconds(oe) : null;
+        task.RemainingEstimate = f.Timeestimate is int re ? TimeSpan.FromSeconds(re) : null;
+        task.AttachmentCount = f.Attachment?.Length ?? 0;
+        task.CommentCount = f.Comment?.Total ?? 0;
+        task.WatchCount = f.Watches?.WatchCount ?? 0;
+        task.VoteCount = f.Votes?.Votes ?? 0;
+        task.ProgressPercent = f.Progress?.Percent ?? 0;
+        task.LastViewed = f.LastViewed;
+        task.SubtaskCount = f.Subtasks?.Length ?? 0;
+        task.IssueLinkCount = f.Issuelinks?.Length ?? 0;
+
+        // Custom fields: the extension-data bag holds everything the POCO does not
+        // name, keyed by the field id Jira uses in the request.
+        task.CustomValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (f.ExtraFields is { Count: > 0 })
+        {
+            foreach (var cf in _settings.CustomFields ?? new List<CustomField>())
+            {
+                if (!f.ExtraFields.TryGetValue(cf.Id, out var el)) continue;
+                var text = CustomValueText(el, cf.Type);
+                if (!string.IsNullOrEmpty(text)) task.CustomValues[cf.Id] = text;
+            }
+        }
+
+        // Reviewer and Developer are declared on the POCO, so they bind to typed
+        // properties rather than the extension bag. Read them directly, including
+        // the avatar so these columns can render one like Assignee does.
+        if (!string.IsNullOrWhiteSpace(f.Customfield_11201?.DisplayName))
+        {
+            task.CustomValues["Reviewer"] = f.Customfield_11201!.DisplayName;
+            var avatar = PickAvatar(f.Customfield_11201.AvatarUrls);
+            if (avatar is not null) task.CustomAvatars["Reviewer"] = avatar;
+        }
+        if (!string.IsNullOrWhiteSpace(f.Customfield_10804?.DisplayName))
+        {
+            task.CustomValues["Developer"] = f.Customfield_10804!.DisplayName;
+            var avatar = PickAvatar(f.Customfield_10804.AvatarUrls);
+            if (avatar is not null) task.CustomAvatars["Developer"] = avatar;
+        }
     }
 
     /// <summary>
@@ -493,7 +910,7 @@ public class JiraManager : IDisposable
             else _settings.SavedQueries.Add(new SavedQuery { Name = name, Jql = jql });
         }
 
-        _store.Save(_settings);
+        SaveSettingsLocked();
     }
 
     public void DeleteQuery(string name)
@@ -503,9 +920,13 @@ public class JiraManager : IDisposable
         lock (_lock)
         {
             _settings.SavedQueries.RemoveAll(q => q.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+            // The deleted query can no longer be selected on the next start.
+            if (string.Equals(_settings.SavedQueryName, name, StringComparison.OrdinalIgnoreCase))
+                _settings.SavedQueryName = null;
         }
 
-        _store.Save(_settings);
+        SaveSettingsLocked();
     }
 
     // --- Column visibility ---
@@ -520,10 +941,34 @@ public class JiraManager : IDisposable
             _settings.HiddenTaskColumns = _hiddenColumns.ToArray();
         }
 
-        _store.Save(_settings);
+        SaveSettingsLocked();
+    }
+
+    /// <summary>Records which display variant a cycling column is showing.</summary>
+    public void SetColumnView(string key, int view)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+
+        lock (_lock)
+        {
+            _columnViews[key] = view;
+            _settings.ColumnViews = new Dictionary<string, int>(_columnViews, StringComparer.OrdinalIgnoreCase);
+        }
+
+        SaveSettingsLocked();
     }
 
     // --- Persistence & state ---
+
+    /// <summary>Serialises and writes settings while holding the settings lock.
+    /// Newtonsoft enumerates the colour dictionaries during serialisation; if the
+    /// 1 Hz tick or a request mutated one concurrently, the enumeration would throw
+    /// and <see cref="JiraSettingsStore.Save"/> would swallow it, losing the write.
+    /// The lock is re-entrant, so callers that already hold it are unaffected.</summary>
+    private void SaveSettingsLocked()
+    {
+        lock (_lock) _store.Save(_settings);
+    }
 
     private void PersistNow()
     {
@@ -533,7 +978,7 @@ public class JiraManager : IDisposable
             _settings.TaskTimeEntries = _timeEntries.Values.Where(e => e.Date == today).ToList();
         }
 
-        _store.Save(_settings);
+        SaveSettingsLocked();
     }
 
     private static string TodayKey() => DateTime.Now.ToString("yyyy-MM-dd");
@@ -559,12 +1004,37 @@ public class JiraManager : IDisposable
                     summary = t.Summary,
                     status = t.Status,
                     assignee = t.Assignee,
+                    assigneeAvatar = t.AssigneeAvatar,
                     created = t.Created,
                     // createdAgo is derived client-side: it changes every second and
                     // would otherwise make this payload differ on every poll.
                     creator = t.Creator,
+                    creatorAvatar = t.CreatorAvatar,
                     priority = t.Priority,
                     reporter = t.Reporter,
+                    reporterAvatar = t.ReporterAvatar,
+                    issueType = t.IssueType,
+                    project = t.Project,
+                    updated = t.Updated,
+                    dueDate = t.DueDate,
+                    resolution = t.Resolution,
+                    resolutionDate = t.ResolutionDate,
+                    labels = t.Labels,
+                    components = t.Components,
+                    versions = t.Versions,
+                    fixVersions = t.FixVersions,
+                    originalEstimate = t.OriginalEstimate is null ? null : DurationFormat.Format(t.OriginalEstimate.Value),
+                    remainingEstimate = t.RemainingEstimate is null ? null : DurationFormat.Format(t.RemainingEstimate.Value),
+                    attachmentCount = t.AttachmentCount,
+                    commentCount = t.CommentCount,
+                    watchCount = t.WatchCount,
+                    voteCount = t.VoteCount,
+                    progressPercent = t.ProgressPercent,
+                    lastViewed = t.LastViewed,
+                    subtaskCount = t.SubtaskCount,
+                    issueLinkCount = t.IssueLinkCount,
+                    customValues = new Dictionary<string, string>(t.CustomValues, StringComparer.OrdinalIgnoreCase),
+                    customAvatars = new Dictionary<string, string>(t.CustomAvatars, StringComparer.OrdinalIgnoreCase),
                     isTimerRunning = t.IsTimerRunning,
                     timedSeconds = (long)t.Timed.TotalSeconds,
                     timedLabel = DurationFormat.Format(t.Timed),
@@ -577,12 +1047,27 @@ public class JiraManager : IDisposable
                 };
             }).ToList();
 
+            // Built-in columns first, then the instance's custom fields. Both use the
+            // same key/header/visible shape so the UI treats them identically.
             var columns = ColumnDefs.Select(c => new
             {
                 key = c.Key,
                 header = c.Header,
-                visible = !_hiddenColumns.Contains(c.Key)
-            }).ToList();
+                visible = !_hiddenColumns.Contains(c.Key),
+                custom = false,
+                // The two people pickers render like Assignee, so they get the
+                // user type and its name-format cycling.
+                type = (string?)(c.Key == "Reviewer" || c.Key == "Developer" ? "user" : null)
+            })
+            .Concat((_settings.CustomFields ?? new List<CustomField>()).Select(f => new
+            {
+                key = f.Id,
+                header = f.Name,
+                visible = !_hiddenColumns.Contains(f.Id),
+                custom = true,
+                type = (string?)f.Type
+            }))
+            .ToList();
 
             var totalElapsed = TimeSpan.FromSeconds(_timeEntries.Values.Sum(ComputeElapsedSeconds));
             var totalLogged = TimeSpan.FromSeconds(_tasks.Sum(t => t.LoggedTodayByMe.TotalSeconds));
@@ -595,8 +1080,12 @@ public class JiraManager : IDisposable
                 username = _settings.Username,
                 hasSavedPassword = !string.IsNullOrEmpty(_settings.EncryptedPassword),
                 jqlSearch = _jqlSearch,
+                savedQueryName = _settings.SavedQueryName,
                 tasks,
                 columns,
+                columnViews = new Dictionary<string, int>(_columnViews, StringComparer.OrdinalIgnoreCase),
+                statusColors = new Dictionary<string, string>(_settings.StatusColors ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase),
+                priorityColors = new Dictionary<string, string>(_settings.PriorityColors ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase),
                 savedQueries = _settings.SavedQueries.Select(q => new { name = q.Name, jql = q.Jql }).ToList(),
                 // Numeric forms let the UI keep the totals ticking locally;
                 // the formatted strings remain for first paint.
@@ -622,10 +1111,36 @@ public class JiraManager : IDisposable
         public string? Summary;
         public string? Status;
         public string? Assignee;
+        public string? AssigneeAvatar;
         public DateTime? Created;
         public string? Creator;
+        public string? CreatorAvatar;
         public string? Priority;
         public string? Reporter;
+        public string? ReporterAvatar;
+        public string? IssueType;
+        public string? Project;
+        public DateTime? Updated;
+        public DateTime? DueDate;
+        public string? Resolution;
+        public DateTime? ResolutionDate;
+        public string? Labels;
+        public string? Components;
+        public string? Versions;
+        public string? FixVersions;
+        public TimeSpan? OriginalEstimate;
+        public TimeSpan? RemainingEstimate;
+        public int AttachmentCount;
+        public int CommentCount;
+        public int WatchCount;
+        public int VoteCount;
+        public int ProgressPercent;
+        public DateTime? LastViewed;
+        public int SubtaskCount;
+        public int IssueLinkCount;
+        public Dictionary<string, string> CustomValues = new(StringComparer.OrdinalIgnoreCase);
+        // Avatar URL per custom people picker, keyed by column key (Reviewer/Developer).
+        public Dictionary<string, string> CustomAvatars = new(StringComparer.OrdinalIgnoreCase);
         public TimeSpan Timed;
         public TimeSpan LoggedInJira;
         public TimeSpan LoggedTodayByMe;

@@ -14,6 +14,9 @@ public class JiraLoginRequest
 public class JiraJqlRequest
 {
     public string Jql { get; set; } = string.Empty;
+
+    /// <summary>Name of the saved query this JQL came from, if the user picked one.</summary>
+    public string? SavedQueryName { get; set; }
 }
 
 public class JiraSaveQueryRequest
@@ -31,6 +34,21 @@ public class JiraColumnRequest
 {
     public string Key { get; set; } = string.Empty;
     public bool Visible { get; set; }
+}
+
+public class JiraColumnViewRequest
+{
+    public string Key { get; set; } = string.Empty;
+    public int View { get; set; }
+}
+
+public class JiraColorRequest
+{
+    /// <summary>"status" or "priority".</summary>
+    public string Kind { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    /// <summary>Hex colour, e.g. #2563eb.</summary>
+    public string Color { get; set; } = string.Empty;
 }
 
 public class JiraTimerRequest
@@ -75,6 +93,7 @@ public class JiraController : ControllerBase
     public async Task<IActionResult> SetJql([FromBody] JiraJqlRequest request)
     {
         _jira.JqlSearch = request.Jql;
+        _jira.SavedQueryName = request.SavedQueryName;
         await _jira.RefreshAsync();
         return Ok(_jira.GetState());
     }
@@ -101,9 +120,43 @@ public class JiraController : ControllerBase
     }
 
     [HttpPut("/api/jira/columns")]
-    public IActionResult SetColumn([FromBody] JiraColumnRequest request)
+    public async Task<IActionResult> SetColumn([FromBody] JiraColumnRequest request)
     {
         _jira.SetColumnVisible(request.Key, request.Visible);
+
+        // BuildFieldList only requests enabled custom fields, so a column that was
+        // hidden has no data yet. Refetch so it renders immediately instead of
+        // staying blank until the next focus refresh.
+        if (request.Visible)
+            await _jira.RefreshAsync();
+
+        return Ok(_jira.GetState());
+    }
+
+    /// <summary>Proxies a Jira avatar image. The browser cannot authenticate against
+    /// the Jira host, so the request is made server-side with the stored credentials.</summary>
+    [HttpGet("/api/jira/avatar")]
+    public async Task<IActionResult> Avatar([FromQuery] string url)
+    {
+        var (bytes, contentType) = await _jira.GetAvatarAsync(url ?? string.Empty);
+        if (bytes.Length == 0 || string.IsNullOrEmpty(contentType)) return NotFound();
+
+        return File(bytes, contentType);
+    }
+
+    [HttpPut("/api/jira/column-view")]
+    public IActionResult SetColumnView([FromBody] JiraColumnViewRequest request)
+    {
+        _jira.SetColumnView(request.Key, request.View);
+        return Ok(_jira.GetState());
+    }
+
+    [HttpPut("/api/jira/colors")]
+    public IActionResult SetColor([FromBody] JiraColorRequest request)
+    {
+        if (!_jira.SetColor(request.Kind, request.Name, request.Color))
+            return BadRequest(new { error = new { code = "ERR_JIRA_COLOR", message = "Invalid colour request." } });
+
         return Ok(_jira.GetState());
     }
 

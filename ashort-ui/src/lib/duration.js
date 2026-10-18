@@ -30,10 +30,11 @@ export function formatDuration(seconds) {
   return format(seconds, HOURS_PER_WORK_DAY)
 }
 
-// Real 24-hour days, used for "how long ago was this created".
+// Real 24-hour days, used for elapsed time since creation/update.
+// The bare duration is shown; no "ago" suffix.
 export function formatAgo(isoString) {
   if (!isoString) return ''
   const then = new Date(isoString).getTime()
   if (Number.isNaN(then)) return ''
-  return `${format((Date.now() - then) / 1000, HOURS_PER_CALENDAR_DAY)} ago`
+  return format((Date.now() - then) / 1000, HOURS_PER_CALENDAR_DAY)
 }

@@ -1,4 +1,7 @@
-﻿namespace Svm.Common.JiraInCSharp.ApiObjects;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Svm.Common.JiraInCSharp.ApiObjects;
 
 
 
@@ -43,8 +46,8 @@ public class JiraIssueFields
     public Project? Project { get; set; }
     public JiraVersion[]? FixVersions { get; set; }
     public int? Aggregatetimespent { get; set; }
-    public object? Resolution { get; set; }
-    public object? Resolutiondate { get; set; }
+    public ResolutionField? Resolution { get; set; }
+    public DateTime? Resolutiondate { get; set; }
     public int Workratio { get; set; }
     public DateTime? LastViewed { get; set; }
     public Watches? Watches { get; set; }
@@ -70,7 +73,7 @@ public class JiraIssueFields
     public JiraUser? Reporter { get; set; }
     public IssueProgress? Aggregateprogress { get; set; }
     public object? Environment { get; set; }
-    public object? Duedate { get; set; }
+    public DateTime? Duedate { get; set; }
     public IssueProgress? Progress { get; set; }
     public CommentField? Comment { get; set; }
     public VotesClass? Votes { get; set; }
@@ -116,6 +119,12 @@ public class JiraIssueFields
     public object Customfield_11600 { get; set; }
     public object Customfield_11602 { get; set; }
     public object[] Customfield_11902 { get; set; }
+
+    /// <summary>Every field the POCO does not name explicitly, including all
+    /// customfield_* entries. Lets callers read instance-specific fields such as
+    /// a "Reviewer" picker without a code change per field.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtraFields { get; set; } = new();
 
 }
 
@@ -288,6 +297,14 @@ public class Issuetype
     public string Name { get; set; }
     public bool Subtask { get; set; }
     public int AvatarId { get; set; }
+}
+
+public class ResolutionField
+{
+    public string Self { get; set; }
+    public string Id { get; set; }
+    public string Name { get; set; }
+    public string Description { get; set; }
 }
 
 public class Statuscategory

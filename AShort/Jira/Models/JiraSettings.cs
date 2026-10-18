@@ -18,10 +18,48 @@ public class JiraSettings
     /// <summary>Keys of hidden grid columns. Null means the user never chose (defaults apply).</summary>
     public string[]? HiddenTaskColumns { get; set; }
 
+    /// <summary>Version of the column set this file was written against. Used to
+    /// hide newly added columns once, without overriding later user choices.</summary>
+    public int ColumnDefaultsVersion { get; set; }
+
+    /// <summary>Custom fields discovered on this host, offered as optional columns.
+    /// Seeded once per host alongside the colour palette.</summary>
+    public List<CustomField> CustomFields { get; set; } = new();
+
+    /// <summary>Column key to display-variant index, chosen by clicking a header.</summary>
+    public Dictionary<string, int> ColumnViews { get; set; } = new();
+
     public List<SavedQuery> SavedQueries { get; set; } = new();
+
+    /// <summary>The JQL currently in effect, so a restart resumes the same view.</summary>
+    public string? JqlSearch { get; set; }
+
+    /// <summary>Name of the saved query the user last picked, or null when the JQL
+    /// was typed by hand.</summary>
+    public string? SavedQueryName { get; set; }
 
     /// <summary>Per-task time tracking, always for today only; older entries are dropped.</summary>
     public List<TimeEntry> TaskTimeEntries { get; set; } = new();
+
+    /// <summary>Status name → hex colour (#rrggbb). Seeded from the host's statuses
+    /// the first time that host is connected, then user-editable.</summary>
+    public Dictionary<string, string> StatusColors { get; set; } = new();
+
+    /// <summary>Priority name → hex colour (#rrggbb). Seeded per host, user-editable.</summary>
+    public Dictionary<string, string> PriorityColors { get; set; } = new();
+
+    /// <summary>The host the palettes above were seeded from. When the user connects
+    /// to a different host, both maps are re-seeded from that host's values.</summary>
+    public string? ColorPaletteHost { get; set; }
+}
+
+public class CustomField
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Normalised schema type: user, userarray, array, date, number, string.</summary>
+    public string Type { get; set; } = string.Empty;
 }
 
 public class SavedQuery

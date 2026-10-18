@@ -8,6 +8,14 @@ using System.Text.Json;
 
 namespace Svm.Common.JiraInCSharp;
 
+/// <summary>A Jira status: display name plus its category. Key is the locale-stable
+/// identifier ("new", "indeterminate", "done"); Name is the localised label.</summary>
+public sealed record JiraStatusInfo(string Name, string Key);
+
+/// <summary>A custom field: stable id (customfield_NNNNN), display name, and the
+/// normalised schema type used to pick a renderer.</summary>
+public sealed record JiraFieldInfo(string Id, string Name, string Type);
+
 public class JiraApiCaller
 {
     public JiraApiCaller(string baseUrl, string username, string password)
@@ -32,6 +40,136 @@ public class JiraApiCaller
     private static JiraApiRepository _repo = new();
     private string _auth;
     public string BaseUrl { get; }
+
+    /// <summary>Every status defined on the instance, with its name and category.
+    /// Used once per host to seed the colour palette.</summary>
+    public async Task<List<JiraStatusInfo>> GetStatusesAsync()
+    {
+        var result = new List<JiraStatusInfo>();
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = HttpMethod.Get;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.Headers.Add("Accept", "application/json");
+        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/status");
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        if (!res.IsSuccessStatusCode) return result;
+
+        var json = await res.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+
+        foreach (var s in doc.RootElement.EnumerateArray())
+        {
+            var name = s.TryGetProperty("name", out var n) ? n.GetString() : null;
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            // The key ("new"/"indeterminate"/"done") is locale-stable; the name is
+            // translated on non-English instances, so it cannot drive colour defaults.
+            var key = s.TryGetProperty("statusCategory", out var c) && c.TryGetProperty("key", out var ck)
+                ? ck.GetString() ?? string.Empty
+                : string.Empty;
+            result.Add(new JiraStatusInfo(name!, key));
+        }
+
+        return result;
+    }
+
+    /// <summary>Every priority defined on the instance. Used once per host to seed
+    /// the colour palette.</summary>
+    public async Task<List<string>> GetPrioritiesAsync()
+    {
+        var result = new List<string>();
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = HttpMethod.Get;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.Headers.Add("Accept", "application/json");
+        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/priority");
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        if (!res.IsSuccessStatusCode) return result;
+
+        var json = await res.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+
+        foreach (var p in doc.RootElement.EnumerateArray())
+        {
+            var name = p.TryGetProperty("name", out var n) ? n.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(name)) result.Add(name!);
+        }
+
+        return result;
+    }
+
+    /// <summary>Every custom field on the instance, with its display name and the
+    /// JSON schema type Jira reports ("user", "array", "date", "number", "string").
+    /// Used to build columns for instance-specific fields without naming them in code.</summary>
+    public async Task<List<JiraFieldInfo>> GetFieldsAsync()
+    {
+        var result = new List<JiraFieldInfo>();
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = HttpMethod.Get;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.Headers.Add("Accept", "application/json");
+        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/field");
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        if (!res.IsSuccessStatusCode) return result;
+
+        var json = await res.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+
+        foreach (var f in doc.RootElement.EnumerateArray())
+        {
+            var id = f.TryGetProperty("id", out var i) ? i.GetString() : null;
+            var name = f.TryGetProperty("name", out var n) ? n.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) continue;
+
+            // Only custom fields are offered as columns; the built-ins are handled explicitly.
+            if (!id!.StartsWith("customfield_", StringComparison.OrdinalIgnoreCase)) continue;
+
+            var type = string.Empty;
+            if (f.TryGetProperty("schema", out var schema))
+            {
+                if (schema.TryGetProperty("type", out var t)) type = t.GetString() ?? string.Empty;
+
+                // A user picker's schema type is "user"; a multi-user picker reports
+                // "array" with items = "user", which is what the renderer keys on.
+                if (type == "array" && schema.TryGetProperty("items", out var items)
+                    && items.TryGetProperty("type", out var it) && it.GetString() == "user")
+                {
+                    type = "userarray";
+                }
+            }
+
+            result.Add(new JiraFieldInfo(id!, name!, type));
+        }
+
+        return result;
+    }
+
+    /// <summary>Fetches an instance URL with the stored credentials and returns the raw
+    /// bytes plus content type. Used to proxy avatars, which a browser cannot
+    /// authenticate for on a private instance.</summary>
+    public async Task<(byte[] Bytes, string ContentType)> GetBinaryAsync(string url)
+    {
+        using var hreqm = new HttpRequestMessage();
+        hreqm.Method = HttpMethod.Get;
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        hreqm.RequestUri = new Uri(url);
+
+        using var hc = new HttpClient();
+        var res = await hc.SendAsync(hreqm);
+        if (!res.IsSuccessStatusCode) return (Array.Empty<byte>(), string.Empty);
+
+        var bytes = await res.Content.ReadAsByteArrayAsync();
+        var contentType = res.Content.Headers.ContentType?.MediaType ?? "image/png";
+        return (bytes, contentType);
+    }
 
     /// <summary>
     /// Posts a worklog entry to an issue. Unlike <see cref="Call"/> the URL is issue-scoped

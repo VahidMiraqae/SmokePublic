@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
-  LogOut, Clock, CheckCircle2, ExternalLink, Columns3,
+  LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -19,6 +19,7 @@ export default function Jira() {
   const [selectedQuery, setSelectedQuery] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
+  const [colorsOpen, setColorsOpen] = useState(false)
   const [saveQueryOpen, setSaveQueryOpen] = useState(false)
   const [logTimeTask, setLogTimeTask] = useState(null)
   const toast = useToast()
@@ -43,6 +44,7 @@ export default function Jira() {
     receivedAtRef.current = Date.now()
     setState(s)
     setJql(s.jqlSearch ?? DEFAULT_JQL)
+    setSelectedQuery(s.savedQueryName ?? '')
     setHost((prev) => (s.host && !prev ? s.host : prev))
     setUsername((prev) => (s.username && !prev ? s.username : prev))
   }, [])
@@ -104,7 +106,8 @@ export default function Jira() {
   }
 
   async function runQuery() {
-    await run(() => jiraApi.setJql(jql))
+    // Running by hand disowns the saved query, so the dropdown reflects reality.
+    await run(() => jiraApi.setJql(jql, null))
   }
 
   function pickQuery(name) {
@@ -112,7 +115,7 @@ export default function Jira() {
     const q = state.savedQueries.find((x) => x.name === name)
     if (!q) return
     setJql(q.jql)
-    run(() => jiraApi.setJql(q.jql))
+    run(() => jiraApi.setJql(q.jql, q.name))
   }
 
   async function deleteQuery() {
@@ -143,6 +146,16 @@ export default function Jira() {
 
   async function toggleColumn(key, visible) {
     await run(() => jiraApi.setColumn(key, visible))
+  }
+
+  async function setColor(kind, name, color) {
+    await run(() => jiraApi.setColor(kind, name, color))
+  }
+
+  // The chosen variant is persisted server-side so it survives a restart.
+  async function cycleColumn(key, count) {
+    const next = ((columnViews[key] ?? 0) + 1) % count
+    await run(() => jiraApi.setColumnView(key, next))
   }
 
   // These hooks must run on every render, including the logged-out and
@@ -218,8 +231,21 @@ export default function Jira() {
     )
   }
 
+  const columnViews = state.columnViews ?? {}
   const visibleColumns = state.columns.filter((c) => c.visible).map((c) => c.key)
   const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
+  // Schema type per column, used to pick a renderer and a cycle length.
+  const typeByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.type]))
+
+  // Built-in columns declare a fixed cycle; a custom field's cycle comes from its
+  // schema type, so a user picker rotates through name formats like Assignee.
+  const cycleCountFor = (key) => {
+    if (VIEW_COUNTS[key]) return VIEW_COUNTS[key]
+    const type = typeByKey[key]
+    if (type === 'user' || type === 'userarray') return 8
+    if (type === 'date' || type === 'datetime') return 2
+    return 0
+  }
 
   return (
     <div>
@@ -259,6 +285,7 @@ export default function Jira() {
           </select>
           <button className="btn btn-ghost btn-icon" onClick={deleteQuery} disabled={!selectedQuery || busy} title="Delete selected saved query"><Trash2 /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => setColumnsOpen(true)} title="Choose columns"><Columns3 /></button>
+          <button className="btn btn-ghost btn-icon" onClick={() => setColorsOpen(true)} title="Status and priority colours"><Palette /></button>
         </div>
       </div>
 
@@ -277,11 +304,19 @@ export default function Jira() {
             <thead>
               <tr>
                 <th className="jira-col-TimerAction" />
-                {visibleColumns.map((key) => (
-                  <th key={key} className={`jira-col-${key}`}>
-                    {headerByKey[key]}
-                  </th>
-                ))}
+                {visibleColumns.map((key) => {
+                  const cycle = cycleCountFor(key)
+                  return (
+                    <th
+                      key={key}
+                      className={`jira-col-${key}${cycle ? ' jira-th-cycle' : ''}`}
+                      onClick={cycle ? () => cycleColumn(key, cycle) : undefined}
+                      title={cycle ? 'Click to change how this column is displayed' : undefined}
+                    >
+                      {headerByKey[key]}
+                    </th>
+                  )
+                })}
               </tr>
             </thead>
             <tbody>
@@ -297,7 +332,11 @@ export default function Jira() {
                     </button>
                   </td>
                   {visibleColumns.map((key) => <JiraCell key={key} col={key} t={t} busy={busy}
-                                                   onLogTime={setLogTimeTask} />)}
+                                                   onLogTime={setLogTimeTask}
+                                                   statusColors={state.statusColors}
+                                                   priorityColors={state.priorityColors}
+                                                   view={columnViews[key] ?? 0}
+                                                   colType={typeByKey[key]} />)}
                 </tr>
               ))}
               {tasks.length === 0 && (
@@ -341,6 +380,16 @@ Examples:
         </Dialog>
       )}
 
+      {colorsOpen && (
+        <ColorsDialog
+          statusColors={state.statusColors}
+          priorityColors={state.priorityColors}
+          busy={busy}
+          onClose={() => setColorsOpen(false)}
+          onChange={setColor}
+        />
+      )}
+
       {saveQueryOpen && (
         <SaveQueryDialog
           initialName={selectedQuery}
@@ -348,6 +397,8 @@ Examples:
           onSave={async (name) => {
             setSaveQueryOpen(false)
             await run(() => jiraApi.saveQuery(name, jql), 'Query saved.')
+            // Saving under a name also selects it, so the choice survives a restart.
+            await run(() => jiraApi.setJql(jql, name))
             setSelectedQuery(name)
           }}
         />
@@ -364,7 +415,89 @@ Examples:
   )
 }
 
-function JiraCell({ col, t, busy, onLogTime }) {
+// How many display variants each cycling column offers. Clicking a header
+// advances to the next one, wrapping at the end.
+const VIEW_COUNTS = {
+  Created: 2,      // absolute date <-> relative age
+  Updated: 2,      // same treatment as Created
+  Assignee: 8,     // six text formats, then avatar, then avatar + first name
+  Creator: 8,
+  Reporter: 8,
+}
+
+const isPersonColumn = (col) => col === 'Assignee' || col === 'Creator' || col === 'Reporter'
+
+// A blank date means Jira had no value; render nothing rather than "Invalid Date".
+const formatDate = (value) => {
+  if (!value) return ''
+  const d = new Date(value)
+  // A malformed value must not render "Invalid Date"; show nothing instead.
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+}
+
+// Counts of zero are noise in an otherwise empty column, so show a dash.
+const countOrDash = (n) => (n > 0 ? String(n) : '\u2014')
+
+// Splits "Vahid Mir" into parts. Anything not two or more words is returned
+// whole by every variant, so single-word names never render as blanks.
+function splitName(name) {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return null
+  const first = parts[0]
+  const last = parts.length > 1 ? parts[parts.length - 1] : ''
+  return { first, last, initials: parts.map((p) => p[0].toUpperCase()).join('') }
+}
+
+// The avatar views sit at the end, so the default rendering stays a name:
+// the avatar alone, then the avatar together with the first name.
+const AVATAR_VIEW = 6
+const AVATAR_NAME_VIEW = 7
+
+// Avatar images are proxied through AShort: the browser has no Jira credentials.
+const avatarSrc = (url) => `/api/jira/avatar?url=${encodeURIComponent(url)}`
+
+// Renders a person column: an avatar on the last two views (when one exists),
+// otherwise the name in the requested format.
+function renderPerson(name, avatarUrl, view) {
+  if ((view === AVATAR_VIEW || view === AVATAR_NAME_VIEW) && avatarUrl) {
+    const img = (
+      <img
+        className="jira-avatar"
+        src={avatarSrc(avatarUrl)}
+        alt={name ?? ''}
+        title={name ?? ''}
+        loading="lazy"
+      />
+    )
+    if (view === AVATAR_VIEW) return img
+    const p = splitName(name)
+    return (
+      <span className="jira-person">
+        {img}
+        <span>{p ? p.first : (name ?? '')}</span>
+      </span>
+    )
+  }
+  return formatPerson(name, view)
+}
+
+// Index 0 is the plain name, so the default rendering is unchanged.
+function formatPerson(name, view) {
+  const p = splitName(name)
+  if (!p) return name ?? ''
+  if (!p.last) return name
+  const i = ((view % 6) + 6) % 6
+  switch (i) {
+    case 1: return p.initials
+    case 2: return `${p.first[0]}. ${p.last}`
+    case 3: return `${p.first} ${p.last[0]}.`
+    case 4: return p.last
+    case 5: return p.first
+    default: return name
+  }
+}
+
+function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view, colType }) {
   switch (col) {
     case 'Timer':
       // The start/stop button lives in the headerless leading column, so this
@@ -397,7 +530,14 @@ function JiraCell({ col, t, busy, onLogTime }) {
         </td>
       )
     case 'Summary':
-      return <td className="jira-col-Summary">{t.summary}</td>
+      // The span is what actually overflows and ellipsizes; the cell's own
+      // max-width: 0 (in CSS) removes the min-content floor that nowrap text
+      // would otherwise impose on the column.
+      return (
+        <td className="jira-col-Summary">
+          <span className="jira-summary-text">{t.summary}</span>
+        </td>
+      )
     case 'Key':
       return (
         <td>
@@ -407,22 +547,152 @@ function JiraCell({ col, t, busy, onLogTime }) {
         </td>
       )
     case 'Status':
-      return <td>{t.status}</td>
+      return (
+        <td>
+          <ColorChip name={t.status} colors={statusColors} />
+        </td>
+      )
     case 'Assignee':
-      return <td>{t.assignee}</td>
+      return <td>{renderPerson(t.assignee, t.assigneeAvatar, view)}</td>
     case 'Created':
-      return <td>{t.created ? new Date(t.created).toLocaleString() : ''}</td>
-    case 'CreatedAgo':
-      return <td>{t.createdAgo}</td>
+      // View 0 is the absolute timestamp, view 1 the relative age.
+      return <td>{view === 1 ? t.createdAgo : (t.created ? new Date(t.created).toLocaleString() : '')}</td>
     case 'Creator':
-      return <td>{t.creator}</td>
+      return <td>{renderPerson(t.creator, t.creatorAvatar, view)}</td>
     case 'Priority':
-      return <td>{t.priority}</td>
+      return (
+        <td>
+          <ColorChip name={t.priority} colors={priorityColors} />
+        </td>
+      )
     case 'Reporter':
-      return <td>{t.reporter}</td>
-    default:
-      return <td />
+      return <td>{renderPerson(t.reporter, t.reporterAvatar, view)}</td>
+    case 'IssueType':
+      return <td>{t.issueType}</td>
+    case 'Project':
+      return <td>{t.project}</td>
+    case 'Updated':
+      // View 0 is the absolute timestamp, view 1 the relative age.
+      return <td>{view === 1 ? formatAgo(t.updated) : formatDate(t.updated)}</td>
+    case 'DueDate':
+      return <td>{formatDate(t.dueDate)}</td>
+    case 'Resolution':
+      return <td>{t.resolution}</td>
+    case 'ResolutionDate':
+      return <td>{formatDate(t.resolutionDate)}</td>
+    case 'Labels':
+      return <td>{t.labels}</td>
+    case 'Components':
+      return <td>{t.components}</td>
+    case 'Versions':
+      return <td>{t.versions}</td>
+    case 'FixVersions':
+      return <td>{t.fixVersions}</td>
+    case 'OriginalEstimate':
+      return <td className="jira-num">{t.originalEstimate}</td>
+    case 'RemainingEstimate':
+      return <td className="jira-num">{t.remainingEstimate}</td>
+    // Counts read better as a single number; zero shows as a dash so an empty
+    // column does not look like a row of zeros.
+    case 'Attachments':
+      return <td className="jira-num">{countOrDash(t.attachmentCount)}</td>
+    case 'Comments':
+      return <td className="jira-num">{countOrDash(t.commentCount)}</td>
+    case 'Watches':
+      return <td className="jira-num">{countOrDash(t.watchCount)}</td>
+    case 'Votes':
+      return <td className="jira-num">{countOrDash(t.voteCount)}</td>
+    case 'Progress':
+      return <td className="jira-num">{t.progressPercent ? `${t.progressPercent}%` : ''}</td>
+    case 'LastViewed':
+      return <td>{formatDate(t.lastViewed)}</td>
+    case 'Subtasks':
+      return <td className="jira-num">{countOrDash(t.subtaskCount)}</td>
+    case 'IssueLinks':
+      return <td className="jira-num">{countOrDash(t.issueLinkCount)}</td>
+    default: {
+      // Anything not handled above is a custom field, keyed by its Jira field id.
+      const raw = t.customValues?.[col] ?? ''
+      if (!raw) return <td />
+
+      if (colType === 'user' || colType === 'userarray') {
+        // A multi-user picker arrives as a joined list; cycling formats (and the
+        // avatar) only make sense for a single name, so those are left alone.
+        // Custom user arrays are joined with "; " server-side, so a comma inside a
+        // single person's name does not look like two people.
+        const names = raw.split('; ')
+        if (names.length > 1) return <td>{raw}</td>
+        return <td>{renderPerson(raw, t.customAvatars?.[col], view)}</td>
+      }
+
+      if (colType === 'date' || colType === 'datetime') {
+        return <td>{view === 1 ? formatAgo(raw) : formatDate(raw)}</td>
+      }
+
+      return <td>{raw}</td>
+    }
   }
+}
+
+// A tinted chip for status/priority. The colour is a solid hex from the
+// server's palette; the background is the same colour at low alpha so the
+// text stays readable in both themes. Unknown names fall back to neutral gray.
+function ColorChip({ name, colors }) {
+  if (!name) return <span className="text-secondary">—</span>
+  const color = colors?.[name] ?? '#6b7280'
+  return (
+    <span className="jira-chip" style={{ borderColor: color, color }}>
+      {name}
+    </span>
+  )
+}
+
+function ColorsDialog({ statusColors, priorityColors, busy, onClose, onChange }) {
+  // A pick is applied optimistically: while one PUT is in flight the shared
+  // busy guard drops further calls, which without this made the swatch snap
+  // back to the old colour and lost the edit.
+  const [draft, setDraft] = useState({})
+
+  const colorOf = (kind, name, colors) => draft[`${kind}:${name}`] ?? colors[name] ?? '#6b7280'
+
+  const pick = (kind, name, color) => {
+    setDraft((prev) => ({ ...prev, [`${kind}:${name}`]: color }))
+    onChange(kind, name, color)
+  }
+
+  // Sorted so the list order does not shuffle when a colour is saved.
+  const statuses = Object.keys(statusColors ?? {}).sort((a, b) => a.localeCompare(b))
+  const priorities = Object.keys(priorityColors ?? {}).sort((a, b) => a.localeCompare(b))
+
+  const section = (title, kind, names, colors) => (
+    <div className="field">
+      <label>{title}</label>
+      {names.length === 0 && <div className="text-secondary">None found for this host.</div>}
+      <div className="jira-color-list">
+        {names.map((name) => (
+          <div key={name} className="jira-color-row">
+            <input
+              type="color"
+              value={colorOf(kind, name, colors)}
+              onChange={(e) => pick(kind, name, e.target.value)}
+            />
+            <span>{name}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+
+  return (
+    <Dialog title="Colours" onClose={onClose}
+            footer={<button className="btn btn-secondary" onClick={onClose}>Close</button>}>
+      <div className="text-secondary" style={{ marginBottom: 12 }}>
+        Click a swatch to repaint a status or priority.
+      </div>
+      {section('Statuses', 'status', statuses, statusColors ?? {})}
+      {section('Priorities', 'priority', priorities, priorityColors ?? {})}
+    </Dialog>
+  )
 }
 
 function SaveQueryDialog({ initialName, onCancel, onSave }) {

@@ -364,6 +364,8 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .jira-scroll td:not(.jira-col-Summary) { width: 1%; }
 /* Jira tickets are flat rows; no fill, but keep the hover/running-timer tint. */
 .jira-scroll tbody tr { background: transparent; }
+/* The base rule above outranks the generic tbody:hover, so restate it here. */
+.jira-scroll tbody tr:hover { background: var(--row-hover); }
 .jira-scroll td:first-child, .jira-scroll td:last-child { border-radius: 0; }
 .jira-scroll th, .jira-scroll td {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -373,20 +375,47 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
    itself still fits the cell's natural width. */
 .jira-timer-value { display: inline-block; min-width: 72px; text-align: right; }
 .jira-logtime-btn { min-width: 104px; justify-content: flex-start; }
-/* Summary takes whatever is left and truncates. No max-width here: capping
-   it would push the leftover width back onto the other columns. */
+/* Summary absorbs the leftover width (width: 100%) but is allowed to shrink
+   below its text (max-width: 0). Without the latter, nowrap text makes the
+   column's min-content the full summary, so it can never shrink and the table
+   scrolls instead of the text ellipsizing. */
+.jira-scroll td.jira-col-Summary { width: 100%; max-width: 0; }
+.jira-summary-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Digit-only cells keep a constant width while a timer ticks. */
 .jira-num { font-variant-numeric: tabular-nums; }
 
 /* A running timer tints its whole row, matching the desktop app. */
-tbody tr.running { background: #fdf6d8; }
-[data-theme='dark'] tbody tr.running { background: #2c2a1c; }
+tbody tr.running,
+.jira-scroll tbody tr.running:hover { background: #fdf6d8; }
+[data-theme='dark'] tbody tr.running,
+[data-theme='dark'] .jira-scroll tbody tr.running:hover { background: #2c2a1c; }
+
+/* Jira avatars, proxied through AShort. Sized to the row so the table height
+   does not jump when a person column cycles to this view. */
+.jira-avatar { width: 20px; height: 20px; border-radius: 50%; display: block; object-fit: cover; }
+/* Avatar + first name, kept on one row so the cell height matches the others. */
+.jira-person { display: inline-flex; align-items: center; gap: 6px; }
 
 .jira-key { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-family: Consolas, 'Courier New', monospace; font-size: 12px; }
 .jira-key svg { width: 12px; height: 12px; }
 .jira-key:hover { text-decoration: underline; }
 
 .jql-help { margin: 0; font-family: Consolas, 'Courier New', monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; color: var(--text); }
+
+/* Status/priority chips. The border and text take the palette colour; the
+   fill is a low-alpha tint of the same colour, so one hex works in both
+   themes without a second dark-mode value. */
+.jira-chip { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid; border-radius: 999px; font-size: 12px; line-height: 1.5; white-space: nowrap; background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* Cycling headers: clickable, but only a subtle cue so the table stays calm. */
+.jira-th-cycle { cursor: pointer; user-select: none; }
+.jira-th-cycle:hover { color: var(--accent); }
+.jira-th-cycle::after { content: '\21C4'; margin-left: 4px; opacity: 0.35; font-size: 10px; }
+.jira-th-cycle:hover::after { opacity: 0.8; }
+
+.jira-color-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+.jira-color-row { display: flex; align-items: center; gap: 10px; }
+.jira-color-row input[type='color'] { width: 32px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; cursor: pointer; }
 
 
 /* --- Git page --- */

@@ -140,8 +140,8 @@ export const jiraApi = {
   login: (host, username, password) =>
     request(backends.ashort, '/api/jira/login', { method: 'POST', body: JSON.stringify({ host, username, password }) }),
   logout: () => request(backends.ashort, '/api/jira/logout', { method: 'POST' }),
-  setJql: (jql) =>
-    request(backends.ashort, '/api/jira/jql', { method: 'PUT', body: JSON.stringify({ jql }) }),
+  setJql: (jql, savedQueryName) =>
+    request(backends.ashort, '/api/jira/jql', { method: 'PUT', body: JSON.stringify({ jql, savedQueryName }) }),
   refresh: () => request(backends.ashort, '/api/jira/refresh', { method: 'POST' }),
   saveQuery: (name, jql) =>
     request(backends.ashort, '/api/jira/queries', { method: 'POST', body: JSON.stringify({ name, jql }) }),
@@ -149,6 +149,10 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/queries/delete', { method: 'POST', body: JSON.stringify({ name }) }),
   setColumn: (key, visible) =>
     request(backends.ashort, '/api/jira/columns', { method: 'PUT', body: JSON.stringify({ key, visible }) }),
+  setColumnView: (key, view) =>
+    request(backends.ashort, '/api/jira/column-view', { method: 'PUT', body: JSON.stringify({ key, view }) }),
+  setColor: (kind, name, color) =>
+    request(backends.ashort, '/api/jira/colors', { method: 'PUT', body: JSON.stringify({ kind, name, color }) }),
   toggleTimer: (taskId) =>
     request(backends.ashort, '/api/jira/timer/toggle', { method: 'POST', body: JSON.stringify({ taskId }) }),
   logTime: (taskId, description) =>
