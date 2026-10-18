@@ -521,7 +521,8 @@ public class JiraManager : IDisposable
                     status = t.Status,
                     assignee = t.Assignee,
                     created = t.Created,
-                    createdAgo = t.Created is DateTime c ? DurationFormat.FormatAgo(c) : "",
+                    // createdAgo is derived client-side: it changes every second and
+                    // would otherwise make this payload differ on every poll.
                     creator = t.Creator,
                     priority = t.Priority,
                     reporter = t.Reporter,
@@ -558,6 +559,10 @@ public class JiraManager : IDisposable
                 tasks,
                 columns,
                 savedQueries = _settings.SavedQueries.Select(q => new { name = q.Name, jql = q.Jql }).ToList(),
+                // Numeric forms let the UI keep the totals ticking locally;
+                // the formatted strings remain for first paint.
+                todayTotalElapsedSeconds = (long)totalElapsed.TotalSeconds,
+                todayTotalLoggedSeconds = (long)totalLogged.TotalSeconds,
                 todayTotalElapsed = DurationFormat.Format(totalElapsed),
                 todayTotalLogged = DurationFormat.Format(totalLogged)
             };

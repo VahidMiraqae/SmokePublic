@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
   LogOut, Clock, CheckCircle2, ExternalLink, Columns3,
@@ -7,6 +7,7 @@ import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
+import { formatDuration, formatAgo } from '../lib/duration.js'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -32,8 +33,14 @@ export default function Jira() {
   // closing over `host`/`username`. A dependency on those made `refresh`
   // (and therefore the mount effect) change on every keystroke in the login
   // form, re-fetching state per character typed.
+  // When the last server snapshot arrived. Elapsed timers are derived from
+  // this instead of re-fetching the whole table every second.
+  const receivedAtRef = useRef(Date.now())
+  const [now, setNow] = useState(() => Date.now())
+
   const apply = useCallback((s) => {
     if (!s) return
+    receivedAtRef.current = Date.now()
     setState(s)
     setJql(s.jqlSearch ?? DEFAULT_JQL)
     setHost((prev) => (s.host && !prev ? s.host : prev))
@@ -52,26 +59,29 @@ export default function Jira() {
 
   useEffect(() => { refresh() }, [refresh])
 
-  // Poll while any timer is running so the elapsed time ticks live.
+  // Tick the elapsed time locally while any timer runs. This replaced a 1 Hz
+  // getState() poll that rebuilt and re-sent every row once a second.
   const anyRunning = !!state?.tasks?.some((t) => t.isTimerRunning)
-  const pollBusy = useRef(false)
   useEffect(() => {
     if (!anyRunning) return
-    pollRef.current = setInterval(() => {
-      // Skip a tick while the previous poll is still in flight, so a slow
-      // backend cannot pile up overlapping getState requests.
-      if (pollBusy.current) return
-      pollBusy.current = true
-      jiraApi.getState()
-        .then(apply)
-        .catch(() => {})
-        .finally(() => { pollBusy.current = false })
-    }, 1000)
-    return () => {
-      clearInterval(pollRef.current)
-      pollBusy.current = false
+    pollRef.current = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(pollRef.current)
+  }, [anyRunning])
+
+  // Reconcile with the server on focus/visibility rather than continuously.
+  useEffect(() => {
+    function reconcile() {
+      if (document.visibilityState === 'hidden') return
+      jiraApi.getState().then(apply).catch(() => {})
     }
-  }, [anyRunning, apply])
+    function onVisibility() { if (document.visibilityState === 'visible') reconcile() }
+    window.addEventListener('focus', reconcile)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('focus', reconcile)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [apply])
 
   async function run(fn, successMessage) {
     if (busy) return
@@ -171,6 +181,44 @@ export default function Jira() {
   const visibleColumns = state.columns.filter((c) => c.visible).map((c) => c.key)
   const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
 
+  // The server value is authoritative as of the snapshot; a running timer then
+  // advances locally, so no request is needed to keep the row ticking.
+  const drift = Math.max(0, Math.floor((now - receivedAtRef.current) / 1000))
+
+  // Header totals advance with the same local clock as the rows.
+  const totals = useMemo(() => {
+    const running = state?.tasks?.some((t) => t.isTimerRunning)
+    const extra = running ? drift : 0
+    return {
+      elapsed: state?.todayTotalElapsedSeconds != null
+        ? formatDuration(state.todayTotalElapsedSeconds + extra)
+        : (state?.todayTotalElapsed ?? ''),
+      logged: state?.todayTotalLoggedSeconds != null
+        ? formatDuration(state.todayTotalLoggedSeconds)
+        : (state?.todayTotalLogged ?? ''),
+    }
+  }, [state, drift])
+
+  const tasks = useMemo(() => {
+    const list = state?.tasks ?? []
+    return list.map((t) => {
+      const createdAgo = formatAgo(t.created)
+      if (!t.isTimerRunning) return { ...t, createdAgo }
+
+      const pendingSeconds = t.pendingSeconds + drift
+      const timedSeconds = t.timedSeconds + drift
+      return {
+        ...t,
+        createdAgo,
+        timedSeconds,
+        timedLabel: formatDuration(timedSeconds),
+        pendingSeconds,
+        logButtonLabel: formatDuration(pendingSeconds),
+        canLogTime: pendingSeconds > 0,
+      }
+    })
+  }, [state, drift])
+
   return (
     <div>
       <div className="page-header">
@@ -182,10 +230,10 @@ export default function Jira() {
         </div>
         <div className="flex gap-8 items-center">
           <span className="text-secondary" title="Total time tracked today across all tasks">
-            <Clock /> {state.todayTotalElapsed}
+            <Clock /> {totals.elapsed}
           </span>
           <span className="text-secondary" title="Total logged in Jira today, summed across the tasks currently shown">
-            <CheckCircle2 /> {state.todayTotalLogged}
+            <CheckCircle2 /> {totals.logged}
           </span>
           <button className="btn btn-secondary btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy} title="Refresh"><RefreshCw /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.logout())} title="Logout"><LogOut /></button>
@@ -237,7 +285,7 @@ export default function Jira() {
               </tr>
             </thead>
             <tbody>
-              {state.tasks.map((t) => (
+              {tasks.map((t) => (
                 <tr key={t.id} className={t.isTimerRunning ? 'running' : ''}
                     onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
                   {/* Headerless leading cell: start/stop only, so the time
@@ -252,7 +300,7 @@ export default function Jira() {
                                                    onLogTime={setLogTimeTask} />)}
                 </tr>
               ))}
-              {state.tasks.length === 0 && (
+              {tasks.length === 0 && (
                 <tr><td colSpan={visibleColumns.length + 1}>
                   <span className="text-secondary">No issues. Adjust the JQL and refresh.</span>
                 </td></tr>
