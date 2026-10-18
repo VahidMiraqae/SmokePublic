@@ -19,23 +19,27 @@ export default function ListRow({
     className,
   ].filter(Boolean).join(' ')
 
-  const hasRight = trailing || actions
+  const actionsNode = actions ? (
+    <div
+      className={`row-actions${actionsAlways ? ' always' : ''}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {actions}
+    </div>
+  ) : null
 
+  // Without `trailing`, render actions directly so the DOM matches the
+  // hand-written `.list-row > content + .row-actions` shape exactly.
   return (
     <div className={classes} style={style} onClick={onClick}>
       {leading}
-      {hasRight && (
+      {trailing ? (
         <div className="flex gap-6 items-center">
           {trailing}
-          {actions && (
-            <div
-              className={`row-actions${actionsAlways ? ' always' : ''}`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {actions}
-            </div>
-          )}
+          {actionsNode}
         </div>
+      ) : (
+        actionsNode
       )}
     </div>
   )

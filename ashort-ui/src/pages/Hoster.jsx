@@ -1,19 +1,37 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Rocket, ExternalLink, Play, Square, Plus, Trash2, Settings, Terminal, Folder } from 'lucide-react'
 import { hosterApi, hosterStreamPath } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
+import { useThrottledLog } from '../lib/useThrottledLog.js'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Dialog from '../components/Dialog.jsx'
 import HostDialog from '../components/HostDialog.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import StatusDot from '../components/StatusDot.jsx'
+import ListRow from '../components/ListRow.jsx'
+import ActionButtons from '../components/ActionButtons.jsx'
 
 function dash(v) {
-  return v && String(v).trim() ? v : '\u2014'
+  return v && String(v).trim() ? v : '—'
 }
+
+// Owns the console buffer so SSE output never re-renders the host list or
+// details. Hoster forwards lines through the imperative `append`/`replace`.
+const HosterConsole = forwardRef(function HosterConsole(_props, ref) {
+  const { text, append, replace } = useThrottledLog()
+  useImperativeHandle(ref, () => ({ append, replace }), [append, replace])
+  const taRef = useRef(null)
+
+  useEffect(() => {
+    if (taRef.current) taRef.current.scrollTop = taRef.current.scrollHeight
+  }, [text])
+
+  return <textarea ref={taRef} className="console" readOnly value={text} wrap="off" />
+})
 
 export default function Hoster() {
   const [state, setState] = useState(null)
   const [selectedPort, setSelectedPort] = useState(null)
-  const [logText, setLogText] = useState('')
   const [statusByPort, setStatusByPort] = useState({})
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState(null) // null | { mode: 'new' } | { mode: 'edit', host }
@@ -38,9 +56,11 @@ export default function Hoster() {
   useEffect(() => { refresh() }, [refresh])
 
   useEffect(() => {
-    if (selectedPort == null) { setLogText(''); return }
+    if (selectedPort == null) { consoleRef.current?.replace(''); return }
     let active = true
-    hosterApi.getLog(selectedPort).then((d) => { if (active) setLogText(d.log || '') }).catch(() => {})
+    hosterApi.getLog(selectedPort)
+      .then((d) => { if (active) consoleRef.current?.replace(d.log || '') })
+      .catch(() => {})
     return () => { active = false }
   }, [selectedPort])
 
@@ -49,17 +69,13 @@ export default function Hoster() {
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data)
-        if (msg.type === 'output') setLogText((prev) => (prev + msg.line + '\n').slice(-200000))
+        if (msg.type === 'output') consoleRef.current?.append(msg.line)
         else if (msg.type === 'state') refresh()
       } catch { /* ignore malformed frames */ }
     }
     es.onerror = () => { /* auto-reconnects */ }
     return () => es.close()
   }, [refresh])
-
-  useEffect(() => {
-    if (consoleRef.current) consoleRef.current.scrollTop = consoleRef.current.scrollHeight
-  }, [logText])
 
   // Per-host status shown on the row. Success messages fade after a few seconds;
   // errors stay until the next action on that host.
@@ -77,15 +93,15 @@ export default function Hoster() {
   async function run(port, action, fn) {
     if (busy) return
     setBusy(true)
-    if (port != null) setPortStatus(port, `${action}\u2026`)
+    if (port != null) setPortStatus(port, `${action}…`)
     try {
       const data = await fn()
       if (data && data.ports) setState(data)
       else await refresh()
-      if (port != null) setPortStatus(port, `${action} \u2014 done.`)
-      else toast(`${action} \u2014 done.`)
+      if (port != null) setPortStatus(port, `${action} — done.`)
+      else toast(`${action} — done.`)
     } catch (e) {
-      if (port != null) setPortStatus(port, `${action} \u2014 ${e.message}`, false)
+      if (port != null) setPortStatus(port, `${action} — ${e.message}`, false)
       toast(e.message, 'error')
       throw e
     } finally {
@@ -140,59 +156,62 @@ export default function Hoster() {
     if (isRunning) window.open(`http://localhost:${port}`, '_blank')
   }
 
-  function Actions({ host }) {
-    return (
-      <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-        <button className="btn btn-ghost btn-icon" onClick={() => handlePublishStart(host.port)} disabled={busy} title="Publish & Start"><Rocket /></button>
-        {host.isRunning
-          ? <button className="btn btn-ghost btn-icon" onClick={() => handleStop(host.port)} disabled={busy} title="Stop"><Square /></button>
-          : <button className="btn btn-ghost btn-icon" onClick={() => handleStart(host.port)} disabled={busy} title="Start"><Play /></button>}
-        <button className="btn btn-ghost btn-icon" onClick={() => openInBrowser(host.port, host.isRunning)} disabled={!host.isRunning} title="Open in browser"><ExternalLink /></button>
-        <button className="btn btn-ghost btn-icon" onClick={() => setDialog({ mode: 'edit', host })} disabled={busy} title="Settings"><Settings /></button>
-        <button className="btn btn-danger btn-icon" onClick={() => handleDelete(host.port)} disabled={busy} title="Delete"><Trash2 /></button>
-      </div>
-    )
+  // Shared button set for a host row and the matching details header.
+  function hostActions(host) {
+    return [
+      { key: 'publish', icon: Rocket, title: 'Publish & Start', onClick: () => handlePublishStart(host.port), disabled: busy },
+      host.isRunning
+        ? { key: 'stop', icon: Square, title: 'Stop', onClick: () => handleStop(host.port), disabled: busy }
+        : { key: 'start', icon: Play, title: 'Start', onClick: () => handleStart(host.port), disabled: busy },
+      { key: 'open', icon: ExternalLink, title: 'Open in browser', onClick: () => openInBrowser(host.port, host.isRunning), disabled: !host.isRunning },
+      { key: 'settings', icon: Settings, title: 'Settings', onClick: () => setDialog({ mode: 'edit', host }), disabled: busy },
+      { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(host.port), disabled: busy, variant: 'danger' },
+    ]
   }
 
-  if (!state) return <p className="text-secondary mt-16">Loading hoster\u2026</p>
+  if (!state) return <p className="text-secondary mt-16">Loading hoster…</p>
 
   return (
     <div className="hoster-page">
-      <div className="page-header">
-        <div>
-          <h1>Hoster</h1>
-          <div className="subtitle">Publish and run app instances on local ports.</div>
-        </div>
-        <div className="flex gap-6">
-          <button className="btn btn-secondary btn-icon" onClick={openHostsFolder} title="Hosts folder"><Settings /></button>
-          <button className="btn btn-primary btn-icon" onClick={() => setDialog({ mode: 'new' })} disabled={busy} title="Add host"><Plus /></button>
-        </div>
-      </div>
+      <PageHeader
+        title="Hoster"
+        subtitle="Publish and run app instances on local ports."
+        actionsClassName="flex gap-6"
+        actions={
+          <>
+            <button className="btn btn-secondary btn-icon" onClick={openHostsFolder} title="Hosts folder"><Settings /></button>
+            <button className="btn btn-primary btn-icon" onClick={() => setDialog({ mode: 'new' })} disabled={busy} title="Add host"><Plus /></button>
+          </>
+        }
+      />
 
       <div className="hoster-list">
         <h2 className="pane-title">Hosts</h2>
         <div className="host-scroll">
           <div className="list">
-            {ports.length === 0 && <div className="list-row"><span className="text-secondary">No hosts yet. Add one to get started.</span></div>}
+            {ports.length === 0 && (
+              <div className="list-row"><span className="text-secondary">No hosts yet. Add one to get started.</span></div>
+            )}
             {ports.map((p) => (
-              <div
+              <ListRow
                 key={p.port}
-                className={`list-row${p.port === selectedPort ? ' selected' : ''}`}
-                style={{ cursor: 'pointer', background: p.port === selectedPort ? 'var(--accent-soft)' : undefined }}
+                selected={p.port === selectedPort}
                 onClick={() => setSelectedPort(p.port)}
-              >
-                <div className="flex gap-8 items-center">
-                  <span className={`dot${p.isRunning ? ' running' : ''}`} />
-                  <span>Port {p.port}</span>
-                  <span className="text-secondary">{p.isRunning ? 'running' : 'stopped'}</span>
-                  {statusByPort[p.port] && (
-                    <span className={`row-status${statusByPort[p.port].ok ? '' : ' error'}`}>
-                      {statusByPort[p.port].text}
-                    </span>
-                  )}
-                </div>
-                <Actions host={p} />
-              </div>
+                style={{ cursor: 'pointer', background: p.port === selectedPort ? 'var(--accent-soft)' : undefined }}
+                leading={
+                  <div className="flex gap-8 items-center">
+                    <StatusDot running={p.isRunning} />
+                    <span>Port {p.port}</span>
+                    <span className="text-secondary">{p.isRunning ? 'running' : 'stopped'}</span>
+                    {statusByPort[p.port] && (
+                      <span className={`row-status${statusByPort[p.port].ok ? '' : ' error'}`}>
+                        {statusByPort[p.port].text}
+                      </span>
+                    )}
+                  </div>
+                }
+                actions={<ActionButtons bare items={hostActions(p)} />}
+              />
             ))}
           </div>
         </div>
@@ -203,17 +222,7 @@ export default function Hoster() {
           <h2 className="pane-title" style={{ margin: 0 }}>
             {selected ? `Port ${selected.port}` : 'Details'}
           </h2>
-          {selected && (
-            <div className="row-actions always">
-              <button className="btn btn-ghost btn-icon" onClick={() => handlePublishStart(selected.port)} disabled={busy} title="Publish & Start"><Rocket /></button>
-              {selected.isRunning
-                ? <button className="btn btn-ghost btn-icon" onClick={() => handleStop(selected.port)} disabled={busy} title="Stop"><Square /></button>
-                : <button className="btn btn-ghost btn-icon" onClick={() => handleStart(selected.port)} disabled={busy} title="Start"><Play /></button>}
-              <button className="btn btn-ghost btn-icon" onClick={() => openInBrowser(selected.port, selected.isRunning)} disabled={!selected.isRunning} title="Open in browser"><ExternalLink /></button>
-              <button className="btn btn-ghost btn-icon" onClick={() => setDialog({ mode: 'edit', host: selected })} disabled={busy} title="Settings"><Settings /></button>
-              <button className="btn btn-danger btn-icon" onClick={() => handleDelete(selected.port)} disabled={busy} title="Delete"><Trash2 /></button>
-            </div>
-          )}
+          {selected && <ActionButtons always items={hostActions(selected)} />}
         </div>
 
         {selected ? (
@@ -231,7 +240,7 @@ export default function Hoster() {
             </div>
 
             <div className="flex gap-6 items-center mb-8"><Terminal className="icon-muted" /><span className="text-secondary">Console</span></div>
-            <textarea ref={consoleRef} className="console" readOnly value={logText} wrap="off" />
+            <HosterConsole ref={consoleRef} />
           </div>
         ) : (
           <p className="text-secondary">Select a host to see its details.</p>
@@ -239,20 +248,10 @@ export default function Hoster() {
       </div>
 
       {dialog?.mode === 'new' && (
-        <HostDialog
-          host={null}
-          onSave={handleCreate}
-          onClose={() => setDialog(null)}
-          busy={busy}
-        />
+        <HostDialog host={null} onSave={handleCreate} onClose={() => setDialog(null)} busy={busy} />
       )}
       {dialog?.mode === 'edit' && (
-        <HostDialog
-          host={dialog.host}
-          onSave={handleEdit}
-          onClose={() => setDialog(null)}
-          busy={busy}
-        />
+        <HostDialog host={dialog.host} onSave={handleEdit} onClose={() => setDialog(null)} busy={busy} />
       )}
 
       {hostsFolderOpen && (
