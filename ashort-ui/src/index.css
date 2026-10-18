@@ -350,9 +350,9 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .jira-toolbar { flex-wrap: wrap; }
 .jira-toolbar input { flex: 1 1 260px; min-width: 200px; }
 
-/* Natural (auto) layout: columns size to their content, so only the timing
-   columns need help staying put. Their inner content gets a fixed width
-   below, which keeps those columns constant without freezing the rest. */
+/* Auto layout: every column fits its own content. Summary is the only one
+   that absorbs the leftover width and ellipsizes. The timing cells get a
+   min-width so a ticking clock cannot grow its column. */
 .jira-scroll { overflow-x: auto; }
 .jira-scroll table { border-spacing: 0 2px; width: 100%; }
 /* Jira tickets are flat rows; no fill, but keep the hover/running-timer tint. */
@@ -362,12 +362,11 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   padding: 6px 10px; font-size: 13px;
 }
-/* The only two columns that must not move. Sizing the *content* rather
-   than the column keeps them stable under auto layout. */
+/* Only the timing columns are pinned, and only their content: the column
+   itself still fits the cell's natural width. */
 .jira-timer-value { display: inline-block; min-width: 72px; text-align: right; }
 .jira-logtime-btn { min-width: 104px; justify-content: flex-start; }
-/* Long summaries truncate instead of widening the table. Under auto
-   layout the cap has to sit on the cells, not the <col>. */
+/* Long summaries truncate instead of widening the table. */
 .jira-scroll th.jira-col-Summary,
 .jira-scroll td.jira-col-Summary { max-width: 380px; }
 /* Digit-only cells keep a constant width while a timer ticks. */
