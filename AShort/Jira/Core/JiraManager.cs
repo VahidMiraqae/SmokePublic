@@ -389,18 +389,21 @@ public class JiraManager : IDisposable
             pending = task.Timed - task.LoggedTodayByMe;
         }
 
-        if (pending <= TimeSpan.Zero)
-            return (false, "There is no unlogged time for this task yet.");
+        // Jira records time in whole minutes; anything below a minute is not
+        // representable there, so drop the remainder instead of posting it.
+        var minutes = (int)Math.Floor(pending.TotalMinutes);
+        if (minutes <= 0)
+            return (false, "Less than a minute of unlogged time - nothing to log yet.");
 
-        var seconds = (int)pending.TotalSeconds;
-        var res = await _caller.AddWorklogAsync(task.Key, seconds, description ?? string.Empty, DateTime.Now);
+        var logged = TimeSpan.FromMinutes(minutes);
+        var res = await _caller.AddWorklogAsync(task.Key, minutes * 60, description ?? string.Empty, DateTime.Now);
 
         if (!res.IsOk)
             return (false, $"Jira rejected the worklog ({res.HttpStatusCode}).");
 
         // Read it back so LoggedTodayByMe (and therefore the pending amount) reflects reality.
         await RefreshAsync();
-        return (true, $"Logged {DurationFormat.Format(pending)} to {task.Key}.");
+        return (true, $"Logged {DurationFormat.Format(logged)} to {task.Key}.");
     }
 
     private void OnTick()
@@ -542,8 +545,11 @@ public class JiraManager : IDisposable
         {
             var tasks = _tasks.Select(t =>
             {
+                // Jira only accepts whole minutes, so the offerable amount is
+                // floored to a minute. Leftover seconds stay local and are never
+                // shown as something the button can log.
                 var pending = t.Timed - t.LoggedTodayByMe;
-                var pendingClamped = pending > TimeSpan.Zero ? pending : TimeSpan.Zero;
+                var pendingClamped = TimeSpan.FromMinutes(Math.Floor(Math.Max(0, pending.TotalMinutes)));
 
                 return new
                 {
@@ -565,9 +571,9 @@ public class JiraManager : IDisposable
                     loggedTodayByMeSeconds = (long)t.LoggedTodayByMe.TotalSeconds,
                     loggedInJiraSeconds = (long)t.LoggedInJira.TotalSeconds,
                     jiraLoggedSummary = $"{DurationFormat.Format(t.LoggedTodayByMe)} / {DurationFormat.Format(t.LoggedInJira)}",
-                    pendingSeconds = (long)pending.TotalSeconds,
+                    pendingSeconds = (long)pendingClamped.TotalSeconds,
                     logButtonLabel = DurationFormat.Format(pendingClamped),
-                    canLogTime = pending > TimeSpan.Zero
+                    canLogTime = pendingClamped >= TimeSpan.FromMinutes(1)
                 };
             }).ToList();
 

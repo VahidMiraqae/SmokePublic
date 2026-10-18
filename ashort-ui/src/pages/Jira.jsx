@@ -169,8 +169,10 @@ export default function Jira() {
       const createdAgo = formatAgo(t.created)
       if (!t.isTimerRunning) return { ...t, createdAgo }
 
-      const pendingSeconds = t.pendingSeconds + drift
+      // The Log button offer is whole minutes, matching what the server
+      // posts; leftover seconds are not something Jira can record.
       const timedSeconds = t.timedSeconds + drift
+      const pendingSeconds = Math.floor(Math.max(0, t.pendingSeconds + drift) / 60) * 60
       return {
         ...t,
         createdAgo,
@@ -178,7 +180,7 @@ export default function Jira() {
         timedLabel: formatDuration(timedSeconds),
         pendingSeconds,
         logButtonLabel: formatDuration(pendingSeconds),
-        canLogTime: pendingSeconds > 0,
+        canLogTime: pendingSeconds >= 60,
       }
     })
   }, [state, drift])
