@@ -375,10 +375,21 @@ function JiraCell({ col, t, busy, onLogTime }) {
     case 'LoggedInJira':
       return <td className="jira-num">{t.jiraLoggedSummary}</td>
     case 'LogTime':
+      // Say why there is nothing to log, instead of leaving a dead button.
+      if (!t.canLogTime) {
+        return (
+          <td>
+            <span className="text-secondary" title="No unlogged time on this task today.">
+              Nothing to log
+            </span>
+          </td>
+        )
+      }
       return (
         <td>
-          <button className="btn btn-ghost btn-sm jira-logtime-btn" disabled={busy || !t.canLogTime}
-                  onClick={() => onLogTime(t)} title="Log this time to Jira">
+          <button className="btn btn-ghost btn-sm jira-logtime-btn" disabled={busy}
+                  onClick={() => onLogTime(t)}
+                  title={busy ? 'Another action is running - wait for it to finish.' : `Log ${t.logButtonLabel} to Jira`}>
             <Save />{t.logButtonLabel}
           </button>
         </td>
