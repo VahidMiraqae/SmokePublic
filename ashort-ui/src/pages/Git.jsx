@@ -11,9 +11,20 @@ import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
 
+// Last repo tab the user viewed, restored across navigation and restarts.
+const ACTIVE_REPO_KEY = 'ashort-git-active-repo'
+
+function readActiveRepoId() {
+  try {
+    return localStorage.getItem(ACTIVE_REPO_KEY) || null
+  } catch {
+    return null
+  }
+}
+
 export default function Git() {
   const [state, setState] = useState(null)
-  const [activeId, setActiveId] = useState(null)
+  const [activeId, setActiveId] = useState(readActiveRepoId)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -53,6 +64,16 @@ export default function Git() {
   }, [apply, toast])
 
   useEffect(() => { refresh() }, [refresh])
+
+  // Remember the selected repo tab so returning to Git reopens the same one.
+  useEffect(() => {
+    try {
+      if (activeId) localStorage.setItem(ACTIVE_REPO_KEY, activeId)
+      else localStorage.removeItem(ACTIVE_REPO_KEY)
+    } catch {
+      // storage may be unavailable; selection still works for this session
+    }
+  }, [activeId])
 
   const repo = state?.repos.find((r) => r.id === activeId) ?? null
 
