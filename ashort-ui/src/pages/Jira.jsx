@@ -263,12 +263,10 @@ export default function Jira() {
       <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
         <div className="jira-scroll">
           <table>
-            {/* Fixed widths per column so a ticking timer cannot resize its
-                column; the unspecified one (Summary) takes the remaining
-                space and ellipsizes. */}
+            {/* Headerless leading column holds each row's start/stop button,
+                so the time values to its right line up. Columns size to
+                their content; only the timing cells are pinned. */}
             <colgroup>
-              {/* Headerless leading column holding each row's start/stop
-                  button, so the time values to its right line up. */}
               <col className="jira-col-TimerAction" />
               {visibleColumns.map((key) => (
                 <col key={key} className={`jira-col-${key}`} />
@@ -371,7 +369,7 @@ function JiraCell({ col, t, busy, onLogTime }) {
       // cell holds only the elapsed value and stays vertically aligned.
       return (
         <td>
-          <span className="jira-num">{t.timedLabel}</span>
+          <span className="jira-num jira-timer-value">{t.timedLabel}</span>
         </td>
       )
     case 'LoggedInJira':
@@ -379,14 +377,14 @@ function JiraCell({ col, t, busy, onLogTime }) {
     case 'LogTime':
       return (
         <td>
-          <button className="btn btn-ghost btn-sm" disabled={busy || !t.canLogTime}
+          <button className="btn btn-ghost btn-sm jira-logtime-btn" disabled={busy || !t.canLogTime}
                   onClick={() => onLogTime(t)} title="Log this time to Jira">
             <Save />{t.logButtonLabel}
           </button>
         </td>
       )
     case 'Summary':
-      return <td>{t.summary}</td>
+      return <td className="jira-col-Summary">{t.summary}</td>
     case 'Key':
       return (
         <td>
