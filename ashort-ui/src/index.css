@@ -355,6 +355,13 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
    min-width so a ticking clock cannot grow its column. */
 .jira-scroll { overflow-x: auto; }
 .jira-scroll table { border-spacing: 0 2px; width: 100%; }
+/* Only Summary may absorb the table's spare width. Under auto layout a
+   specified width of 1% collapses a column to its content width, so all
+   the remaining space lands on the one column left unspecified. Without
+   this, spare width is shared out proportionally and every column grows
+   together. */
+.jira-scroll th:not(.jira-col-Summary),
+.jira-scroll td:not(.jira-col-Summary) { width: 1%; }
 /* Jira tickets are flat rows; no fill, but keep the hover/running-timer tint. */
 .jira-scroll tbody tr { background: transparent; }
 .jira-scroll td:first-child, .jira-scroll td:last-child { border-radius: 0; }
@@ -366,9 +373,8 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
    itself still fits the cell's natural width. */
 .jira-timer-value { display: inline-block; min-width: 72px; text-align: right; }
 .jira-logtime-btn { min-width: 104px; justify-content: flex-start; }
-/* Long summaries truncate instead of widening the table. */
-.jira-scroll th.jira-col-Summary,
-.jira-scroll td.jira-col-Summary { max-width: 380px; }
+/* Summary takes whatever is left and truncates. No max-width here: capping
+   it would push the leftover width back onto the other columns. */
 /* Digit-only cells keep a constant width while a timer ticks. */
 .jira-num { font-variant-numeric: tabular-nums; }
 
