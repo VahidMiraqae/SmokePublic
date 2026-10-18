@@ -27,13 +27,17 @@ export default function Jira() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
 
+  // Stable identity: functional updates read the previous value instead of
+  // closing over `host`/`username`. A dependency on those made `refresh`
+  // (and therefore the mount effect) change on every keystroke in the login
+  // form, re-fetching state per character typed.
   const apply = useCallback((s) => {
     if (!s) return
     setState(s)
     setJql(s.jqlSearch ?? DEFAULT_JQL)
-    if (s.host && !host) setHost(s.host)
-    if (s.username && !username) setUsername(s.username)
-  }, [host, username])
+    setHost((prev) => (s.host && !prev ? s.host : prev))
+    setUsername((prev) => (s.username && !prev ? s.username : prev))
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -49,12 +53,23 @@ export default function Jira() {
 
   // Poll while any timer is running so the elapsed time ticks live.
   const anyRunning = !!state?.tasks?.some((t) => t.isTimerRunning)
+  const pollBusy = useRef(false)
   useEffect(() => {
     if (!anyRunning) return
     pollRef.current = setInterval(() => {
-      jiraApi.getState().then(apply).catch(() => {})
+      // Skip a tick while the previous poll is still in flight, so a slow
+      // backend cannot pile up overlapping getState requests.
+      if (pollBusy.current) return
+      pollBusy.current = true
+      jiraApi.getState()
+        .then(apply)
+        .catch(() => {})
+        .finally(() => { pollBusy.current = false })
     }, 1000)
-    return () => clearInterval(pollRef.current)
+    return () => {
+      clearInterval(pollRef.current)
+      pollBusy.current = false
+    }
   }, [anyRunning, apply])
 
   async function run(fn, successMessage) {
