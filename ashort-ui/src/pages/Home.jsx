@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Copy, Check, Workflow } from 'lucide-react'
 import { probeBackends } from '../api.js'
+import PageHeader from '../components/PageHeader.jsx'
+import StatusDot from '../components/StatusDot.jsx'
+import ListRow from '../components/ListRow.jsx'
 
 const MANAGER_OPENAPI = 'http://127.0.0.1:5252/swagger/v1/swagger.json'
 
@@ -29,20 +32,24 @@ function CopyPath({ path }) {
 
 function ServiceRow({ icon: Icon, name, detail, spec, online }) {
   return (
-    <div className="list-row">
-      <div className="flex gap-12 items-center">
-        <Icon className="icon-muted" />
-        <div>
-          <div>{name}</div>
-          <div className="text-secondary">{detail}</div>
-          <div className="mt-8"><CopyPath path={spec} /></div>
+    <ListRow
+      leading={
+        <div className="flex gap-12 items-center">
+          <Icon className="icon-muted" />
+          <div>
+            <div>{name}</div>
+            <div className="text-secondary">{detail}</div>
+            <div className="mt-8"><CopyPath path={spec} /></div>
+          </div>
         </div>
-      </div>
-      <span className="flex gap-6 items-center text-secondary">
-        <span className={`dot${online ? ' running' : ''}`} />
-        {online === null ? '\u2026' : online ? 'online' : 'offline'}
-      </span>
-    </div>
+      }
+      trailing={
+        <span className="flex gap-6 items-center text-secondary">
+          <StatusDot running={!!online} />
+          {online === null ? '…' : online ? 'online' : 'offline'}
+        </span>
+      }
+    />
   )
 }
 
@@ -55,12 +62,7 @@ export default function Home() {
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1>Home</h1>
-          <div className="subtitle">Services available in this app.</div>
-        </div>
-      </div>
+      <PageHeader title="Home" subtitle="Services available in this app." />
 
       <div className="section">
         <div className="list">

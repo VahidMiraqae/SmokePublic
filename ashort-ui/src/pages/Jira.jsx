@@ -6,6 +6,7 @@ import {
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
+import Loading from '../components/Loading.jsx'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -134,7 +135,7 @@ export default function Jira() {
     await run(() => jiraApi.setColumn(key, visible))
   }
 
-  if (loading) return <p className="text-secondary">Loading Jira…</p>
+  if (loading) return <Loading label="Jira" />
 
   if (!state?.loggedIn) {
     return (
@@ -168,6 +169,7 @@ export default function Jira() {
   }
 
   const visibleColumns = state.columns.filter((c) => c.visible).map((c) => c.key)
+  const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
 
   return (
     <div>
@@ -229,7 +231,7 @@ export default function Jira() {
                 <th className="jira-col-TimerAction" />
                 {visibleColumns.map((key) => (
                   <th key={key} className={`jira-col-${key}`}>
-                    {state.columns.find((c) => c.key === key)?.header}
+                    {headerByKey[key]}
                   </th>
                 ))}
               </tr>

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { Save, Plus, Trash2, X } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
+import Loading from '../../components/Loading.jsx'
 import cronstrue from 'cronstrue'
 
 function describeCron(expr) {
@@ -167,7 +168,7 @@ export default function JobEditor() {
     }
   }
 
-  if (loading) return <p className="text-secondary mt-16">Loading job…</p>
+  if (loading) return <Loading label="job" className="mt-16" />
 
   return (
     <>

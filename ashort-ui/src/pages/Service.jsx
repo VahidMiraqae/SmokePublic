@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw, Play, Square, RotateCw } from 'lucide-react'
 import { serviceApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
+import Loading from '../components/Loading.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import StatusDot from '../components/StatusDot.jsx'
+import ActionButtons from '../components/ActionButtons.jsx'
 
 export default function Service() {
   const [status, setStatus] = useState(null)
@@ -36,25 +40,25 @@ export default function Service() {
     }
   }
 
-  if (loading) return <p className="text-secondary">Loading service…</p>
+  if (loading) return <Loading label="service" />
 
   const installed = status?.installed
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1>Service</h1>
-          <div className="subtitle">The AutomationService Windows service.</div>
-        </div>
-        <button className="btn btn-secondary btn-icon" onClick={refresh} disabled={busy} title="Refresh"><RefreshCw /></button>
-      </div>
+      <PageHeader
+        title="Service"
+        subtitle="The AutomationService Windows service."
+        actions={
+          <button className="btn btn-secondary btn-icon" onClick={refresh} disabled={busy} title="Refresh"><RefreshCw /></button>
+        }
+      />
 
       <div className="section">
         <div className="list">
           <div className="list-row">
             <div className="flex gap-8 items-center">
-              <span className={`dot${status?.status === 'Running' ? ' running' : ''}`} />
+              <StatusDot running={status?.status === 'Running'} />
               <div>
                 <div>{status?.status ?? 'Unknown'}</div>
                 <div className="text-secondary">
@@ -65,11 +69,14 @@ export default function Service() {
               </div>
             </div>
             {installed && (
-              <div className="row-actions always">
-                <button className="btn btn-ghost btn-icon" onClick={() => run('Start', serviceApi.start)} disabled={busy} title="Start"><Play /></button>
-                <button className="btn btn-ghost btn-icon" onClick={() => run('Stop', serviceApi.stop)} disabled={busy} title="Stop"><Square /></button>
-                <button className="btn btn-ghost btn-icon" onClick={() => run('Restart', serviceApi.restart)} disabled={busy} title="Restart"><RotateCw /></button>
-              </div>
+              <ActionButtons
+                always
+                items={[
+                  { key: 'start', icon: Play, title: 'Start', onClick: () => run('Start', serviceApi.start), disabled: busy },
+                  { key: 'stop', icon: Square, title: 'Stop', onClick: () => run('Stop', serviceApi.stop), disabled: busy },
+                  { key: 'restart', icon: RotateCw, title: 'Restart', onClick: () => run('Restart', serviceApi.restart), disabled: busy },
+                ]}
+              />
             )}
           </div>
         </div>

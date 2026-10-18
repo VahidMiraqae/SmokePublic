@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { FileSpreadsheet, FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
+import Loading from '../../components/Loading.jsx'
+import ErrorText from '../../components/ErrorText.jsx'
 import { useDebouncedValue } from '../../lib/debounce.js'
 import { useStaleGuard } from '../../lib/useStaleGuard.js'
 
@@ -60,7 +62,7 @@ export default function Sessions() {
     window.open(absoluteUrl(backends.manager, `/sessions/export?format=${format}`), '_blank')
   }
 
-  if (loading) return <p className="text-secondary">Loading sessions…</p>
+  if (loading) return <Loading label="sessions" />
 
   return (
     <div>
@@ -76,7 +78,7 @@ export default function Sessions() {
         <button className="btn btn-secondary btn-icon" onClick={() => handleExport('txt')} title="Export TXT"><FileText /></button>
       </div>
 
-      {error && <p className="text-error">{error}</p>}
+      <ErrorText message={error} />
       {sessions.length === 0 && !error && <p className="text-secondary">No sessions found.</p>}
 
       {sessions.length > 0 && (

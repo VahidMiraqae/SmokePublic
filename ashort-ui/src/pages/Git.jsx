@@ -9,6 +9,7 @@ import { gitApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
+import Loading from '../components/Loading.jsx'
 
 export default function Git() {
   const [state, setState] = useState(null)
@@ -104,7 +105,7 @@ export default function Git() {
     await run(() => gitApi.closeRepo(id))
   }
 
-  if (loading) return <p className="text-secondary">Loading Git…</p>
+  if (loading) return <Loading label="Git" />
 
   return (
     <div className="git-page">

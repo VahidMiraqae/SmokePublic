@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Save, ChevronRight, ChevronDown } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
+import Loading from '../../components/Loading.jsx'
 
 export default function Settings() {
   const [settings, setSettings] = useState({})
@@ -31,7 +32,7 @@ export default function Settings() {
     }
   }
 
-  if (loading) return <p className="text-secondary">Loading settings…</p>
+  if (loading) return <Loading label="settings" />
 
   return (
     <div>

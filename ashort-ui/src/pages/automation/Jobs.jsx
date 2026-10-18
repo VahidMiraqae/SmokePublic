@@ -3,6 +3,11 @@ import { Link } from 'react-router-dom'
 import { Plus, Play, Power, PowerOff, Download, Upload, Trash2 } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
+import Loading from '../../components/Loading.jsx'
+import ErrorText from '../../components/ErrorText.jsx'
+import ListRow from '../../components/ListRow.jsx'
+import StatusDot from '../../components/StatusDot.jsx'
+import ActionButtons from '../../components/ActionButtons.jsx'
 
 export default function Jobs() {
   const [jobs, setJobs] = useState([])
@@ -77,8 +82,8 @@ export default function Jobs() {
     }
   }
 
-  if (loading) return <p className="text-secondary">Loading jobs…</p>
-  if (error) return <p className="text-error">Failed to load: {error}</p>
+  if (loading) return <Loading label="jobs" />
+  if (error) return <ErrorText message={error} prefix="Failed to load: " />
 
   return (
     <div>
@@ -95,28 +100,34 @@ export default function Jobs() {
       ) : (
         <div className="list">
           {jobs.map((job) => (
-            <div className={`list-row${job.enabled ? '' : ' inactive'}`} key={job.id}>
-              <div>
-                <div className="flex gap-8 items-center">
-                  <span
-                    className={`dot${job.enabled ? ' running' : ''}`}
-                    title={job.enabled ? 'Enabled' : 'Disabled'}
-                  />
-                  <Link to={`/automation/job/${job.id}`} style={{ fontWeight: 500, color: 'inherit' }}>{job.name}</Link>
+            <ListRow
+              key={job.id}
+              inactive={!job.enabled}
+              leading={
+                <div>
+                  <div className="flex gap-8 items-center">
+                    <StatusDot running={job.enabled} title={job.enabled ? 'Enabled' : 'Disabled'} />
+                    <Link to={`/automation/job/${job.id}`} style={{ fontWeight: 500, color: 'inherit' }}>{job.name}</Link>
+                  </div>
+                  <div className="text-secondary">
+                    Last: {job.lastRunTime ? new Date(job.lastRunTime).toLocaleString() : 'never'}
+                    {job.lastRunStatus ? ` · ${job.lastRunStatus}` : ''}
+                    {job.nextRunTime ? ` · Next: ${new Date(job.nextRunTime).toLocaleString()}` : ''}
+                  </div>
                 </div>
-                <div className="text-secondary">
-                  Last: {job.lastRunTime ? new Date(job.lastRunTime).toLocaleString() : 'never'}
-                  {job.lastRunStatus ? ` · ${job.lastRunStatus}` : ''}
-                  {job.nextRunTime ? ` · Next: ${new Date(job.nextRunTime).toLocaleString()}` : ''}
-                </div>
-              </div>
-              <div className="row-actions">
-                <button className="btn btn-ghost btn-icon" onClick={() => handleRun(job.id)} title="Run"><Play /></button>
-                <button className="btn btn-ghost btn-icon" onClick={() => handleToggle(job)} title={job.enabled ? 'Disable' : 'Enable'}>{job.enabled ? <PowerOff /> : <Power />}</button>
-                <button className="btn btn-ghost btn-icon" onClick={() => handleExportJob(job.id)} title="Export"><Upload /></button>
-                <button className="btn btn-danger btn-icon" onClick={() => handleDelete(job.id, job.name)} title="Delete"><Trash2 /></button>
-              </div>
-            </div>
+              }
+              actions={
+                <ActionButtons
+                  bare
+                  items={[
+                    { key: 'run', icon: Play, title: 'Run', onClick: () => handleRun(job.id) },
+                    { key: 'toggle', icon: job.enabled ? PowerOff : Power, title: job.enabled ? 'Disable' : 'Enable', onClick: () => handleToggle(job) },
+                    { key: 'export', icon: Upload, title: 'Export', onClick: () => handleExportJob(job.id) },
+                    { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(job.id, job.name), variant: 'danger' },
+                  ]}
+                />
+              }
+            />
           ))}
         </div>
       )}

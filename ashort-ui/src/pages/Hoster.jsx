@@ -10,6 +10,7 @@ import PageHeader from '../components/PageHeader.jsx'
 import StatusDot from '../components/StatusDot.jsx'
 import ListRow from '../components/ListRow.jsx'
 import ActionButtons from '../components/ActionButtons.jsx'
+import Loading from '../components/Loading.jsx'
 
 function dash(v) {
   return v && String(v).trim() ? v : '—'
@@ -169,7 +170,7 @@ export default function Hoster() {
     ]
   }
 
-  if (!state) return <p className="text-secondary mt-16">Loading hoster…</p>
+  if (!state) return <Loading label="hoster" className="mt-16" />
 
   return (
     <div className="hoster-page">
