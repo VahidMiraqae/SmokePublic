@@ -350,14 +350,37 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .jira-toolbar { flex-wrap: wrap; }
 .jira-toolbar input { flex: 1 1 260px; min-width: 200px; }
 
-/* The grid is wide and scrolls horizontally within the page, not the window. */
+/* Fixed layout: column widths come from the colgroup, never from cell
+   content, so a ticking timer cannot reflow the rest of the row. The Summary
+   column is left unsized, so it absorbs the leftover width and ellipsizes
+   instead of forcing a horizontal scroll. */
 .jira-scroll { overflow-x: auto; }
-.jira-scroll table { border-spacing: 0 2px; }
+.jira-scroll table { border-spacing: 0 2px; table-layout: fixed; width: 100%; }
 /* Jira tickets are flat rows; no fill, but keep the hover/running-timer tint. */
 .jira-scroll tbody tr { background: transparent; }
 .jira-scroll td:first-child, .jira-scroll td:last-child { border-radius: 0; }
-.jira-scroll th, .jira-scroll td { white-space: nowrap; padding: 6px 10px; font-size: 13px; }
-.jira-scroll td:first-child { white-space: normal; }
+.jira-scroll th, .jira-scroll td {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 6px 10px; font-size: 13px;
+}
+/* Must fit a 28px btn-sm plus this column's padding, or the cell clips
+   and draws an ellipsis next to the button. */
+.jira-col-TimerAction { width: 56px; }
+.jira-scroll td.jira-col-TimerAction,
+.jira-scroll th.jira-col-TimerAction { padding-left: 8px; padding-right: 8px; overflow: visible; }
+/* Kept deliberately tight: every fixed pixel here raises the width below
+   which the table stops fitting and .jira-scroll starts scrolling. */
+.jira-col-Timer { width: 80px; }
+.jira-col-LoggedInJira { width: 88px; }
+.jira-col-LogTime { width: 128px; }
+.jira-col-Key { width: 104px; }
+.jira-col-Status { width: 90px; }
+.jira-col-Priority { width: 80px; }
+.jira-col-Assignee, .jira-col-Reporter, .jira-col-Creator { width: 108px; }
+.jira-col-Created { width: 150px; }
+.jira-col-CreatedAgo { width: 92px; }
+/* Digit-only cells keep a constant width while a timer ticks. */
+.jira-num { font-variant-numeric: tabular-nums; }
 
 /* A running timer tints its whole row, matching the desktop app. */
 tbody tr.running { background: #fdf6d8; }

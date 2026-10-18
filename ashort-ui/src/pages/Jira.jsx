@@ -213,10 +213,24 @@ export default function Jira() {
       <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
         <div className="jira-scroll">
           <table>
+            {/* Fixed widths per column so a ticking timer cannot resize its
+                column; the unspecified one (Summary) takes the remaining
+                space and ellipsizes. */}
+            <colgroup>
+              {/* Headerless leading column holding each row's start/stop
+                  button, so the time values to its right line up. */}
+              <col className="jira-col-TimerAction" />
+              {visibleColumns.map((key) => (
+                <col key={key} className={`jira-col-${key}`} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
+                <th className="jira-col-TimerAction" />
                 {visibleColumns.map((key) => (
-                  <th key={key}>{state.columns.find((c) => c.key === key)?.header}</th>
+                  <th key={key} className={`jira-col-${key}`}>
+                    {state.columns.find((c) => c.key === key)?.header}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -224,12 +238,20 @@ export default function Jira() {
               {state.tasks.map((t) => (
                 <tr key={t.id} className={t.isTimerRunning ? 'running' : ''}
                     onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
+                  {/* Headerless leading cell: start/stop only, so the time
+                      column beside it stays vertically aligned. */}
+                  <td className="jira-col-TimerAction">
+                    <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                            onClick={() => toggleTimer(t.id)} title={t.isTimerRunning ? 'Stop' : 'Start'}>
+                      {t.isTimerRunning ? <Square /> : <Play />}
+                    </button>
+                  </td>
                   {visibleColumns.map((key) => <JiraCell key={key} col={key} t={t} busy={busy}
-                                                   onToggleTimer={toggleTimer} onLogTime={setLogTimeTask} />)}
+                                                   onLogTime={setLogTimeTask} />)}
                 </tr>
               ))}
               {state.tasks.length === 0 && (
-                <tr><td colSpan={visibleColumns.length}>
+                <tr><td colSpan={visibleColumns.length + 1}>
                   <span className="text-secondary">No issues. Adjust the JQL and refresh.</span>
                 </td></tr>
               )}
@@ -292,22 +314,18 @@ Examples:
   )
 }
 
-function JiraCell({ col, t, busy, onToggleTimer, onLogTime }) {
+function JiraCell({ col, t, busy, onLogTime }) {
   switch (col) {
     case 'Timer':
+      // The start/stop button lives in the headerless leading column, so this
+      // cell holds only the elapsed value and stays vertically aligned.
       return (
         <td>
-          <div className="flex gap-8 items-center">
-            <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
-                    onClick={() => onToggleTimer(t.id)} title={t.isTimerRunning ? 'Stop' : 'Start'}>
-              {t.isTimerRunning ? <Square /> : <Play />}
-            </button>
-            <span>{t.timedLabel}</span>
-          </div>
+          <span className="jira-num">{t.timedLabel}</span>
         </td>
       )
     case 'LoggedInJira':
-      return <td>{t.jiraLoggedSummary}</td>
+      return <td className="jira-num">{t.jiraLoggedSummary}</td>
     case 'LogTime':
       return (
         <td>
