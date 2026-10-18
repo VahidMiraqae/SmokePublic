@@ -145,6 +145,44 @@ export default function Jira() {
     await run(() => jiraApi.setColumn(key, visible))
   }
 
+  // These hooks must run on every render, including the logged-out and
+  // loading ones, so they sit above the early returns. Their bodies already
+  // tolerate a null `state`.
+  const drift = state ? Math.max(0, Math.floor((now - receivedAtRef.current) / 1000)) : 0
+
+  const totals = useMemo(() => {
+    const running = state?.tasks?.some((t) => t.isTimerRunning)
+    const extra = running ? drift : 0
+    return {
+      elapsed: state?.todayTotalElapsedSeconds != null
+        ? formatDuration(state.todayTotalElapsedSeconds + extra)
+        : (state?.todayTotalElapsed ?? ''),
+      logged: state?.todayTotalLoggedSeconds != null
+        ? formatDuration(state.todayTotalLoggedSeconds)
+        : (state?.todayTotalLogged ?? ''),
+    }
+  }, [state, drift])
+
+  const tasks = useMemo(() => {
+    const list = state?.tasks ?? []
+    return list.map((t) => {
+      const createdAgo = formatAgo(t.created)
+      if (!t.isTimerRunning) return { ...t, createdAgo }
+
+      const pendingSeconds = t.pendingSeconds + drift
+      const timedSeconds = t.timedSeconds + drift
+      return {
+        ...t,
+        createdAgo,
+        timedSeconds,
+        timedLabel: formatDuration(timedSeconds),
+        pendingSeconds,
+        logButtonLabel: formatDuration(pendingSeconds),
+        canLogTime: pendingSeconds > 0,
+      }
+    })
+  }, [state, drift])
+
   if (loading) return <Loading label="Jira" />
 
   if (!state?.loggedIn) {
@@ -180,44 +218,6 @@ export default function Jira() {
 
   const visibleColumns = state.columns.filter((c) => c.visible).map((c) => c.key)
   const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
-
-  // The server value is authoritative as of the snapshot; a running timer then
-  // advances locally, so no request is needed to keep the row ticking.
-  const drift = Math.max(0, Math.floor((now - receivedAtRef.current) / 1000))
-
-  // Header totals advance with the same local clock as the rows.
-  const totals = useMemo(() => {
-    const running = state?.tasks?.some((t) => t.isTimerRunning)
-    const extra = running ? drift : 0
-    return {
-      elapsed: state?.todayTotalElapsedSeconds != null
-        ? formatDuration(state.todayTotalElapsedSeconds + extra)
-        : (state?.todayTotalElapsed ?? ''),
-      logged: state?.todayTotalLoggedSeconds != null
-        ? formatDuration(state.todayTotalLoggedSeconds)
-        : (state?.todayTotalLogged ?? ''),
-    }
-  }, [state, drift])
-
-  const tasks = useMemo(() => {
-    const list = state?.tasks ?? []
-    return list.map((t) => {
-      const createdAgo = formatAgo(t.created)
-      if (!t.isTimerRunning) return { ...t, createdAgo }
-
-      const pendingSeconds = t.pendingSeconds + drift
-      const timedSeconds = t.timedSeconds + drift
-      return {
-        ...t,
-        createdAgo,
-        timedSeconds,
-        timedLabel: formatDuration(timedSeconds),
-        pendingSeconds,
-        logButtonLabel: formatDuration(pendingSeconds),
-        canLogTime: pendingSeconds > 0,
-      }
-    })
-  }, [state, drift])
 
   return (
     <div>
