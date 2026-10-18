@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 // Discards responses that are no longer the newest request.
 //
@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef } from 'react'
 //   setState(data)
 //
 // `isStale` also reports true after unmount, so the same check covers
-// setState-after-unmount warnings.
+// setState-after-unmount warnings. The returned object is referentially
+// stable, so it can safely appear in effect dependency lists.
 export function useStaleGuard() {
   const seq = useRef(0)
   const mounted = useRef(true)
@@ -22,5 +23,5 @@ export function useStaleGuard() {
   const next = useCallback(() => ++seq.current, [])
   const isStale = useCallback((token) => !mounted.current || token !== seq.current, [])
 
-  return { next, isStale }
+  return useMemo(() => ({ next, isStale }), [next, isStale])
 }

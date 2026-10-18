@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { FileSpreadsheet, FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
+import { useDebouncedValue } from '../../lib/debounce.js'
+import { useStaleGuard } from '../../lib/useStaleGuard.js'
 
 export default function Sessions() {
   const [sessions, setSessions] = useState([])
@@ -12,30 +14,44 @@ export default function Sessions() {
   const [selected, setSelected] = useState(null)
   const [detail, setDetail] = useState(null)
   const toast = useToast()
+  const guard = useStaleGuard()
+  // Separate guard so a list refetch cannot invalidate an in-flight detail load.
+  const detailGuard = useStaleGuard()
+  const debouncedSearch = useDebouncedValue(search, 300)
 
-  useEffect(() => { loadSessions() }, [resultFilter, search])
-
-  async function loadSessions() {
-    try {
-      setError(null)
-      const params = { pageSize: 50 }
-      if (resultFilter) params.result = resultFilter
-      if (search) params.q = search
-      const data = await managerApi.getSessions(params)
-      setSessions(data.items || [])
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setLoading(false)
-    }
-  }
+  useEffect(() => {
+    // Discard responses that arrive after a newer filter/search request.
+    const token = guard.next()
+    ;(async () => {
+      try {
+        setError(null)
+        const params = { pageSize: 50 }
+        if (resultFilter) params.result = resultFilter
+        if (debouncedSearch) params.q = debouncedSearch
+        const data = await managerApi.getSessions(params)
+        if (guard.isStale(token)) return
+        setSessions(data.items || [])
+      } catch (e) {
+        if (guard.isStale(token)) return
+        setError(e.message)
+      } finally {
+        if (!guard.isStale(token)) setLoading(false)
+      }
+    })()
+  }, [resultFilter, debouncedSearch, guard])
 
   async function viewDetail(sessionId) {
-    if (selected === sessionId) { setSelected(null); setDetail(null); return }
+    // Bumping the token on close also discards a detail request still in
+    // flight, so the panel cannot reappear after the row was collapsed.
+    if (selected === sessionId) { setSelected(null); setDetail(null); detailGuard.next(); return }
+    const token = guard.next()
     try {
       setSelected(sessionId)
-      setDetail(await managerApi.getSession(sessionId))
+      const data = await managerApi.getSession(sessionId)
+      if (detailGuard.isStale(token)) return
+      setDetail(data)
     } catch (e) {
+      if (detailGuard.isStale(token)) return
       toast(e.message, 'error')
     }
   }
