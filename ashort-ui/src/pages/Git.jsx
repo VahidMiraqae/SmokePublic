@@ -24,6 +24,7 @@ function readActiveRepoId() {
 
 export default function Git() {
   const [state, setState] = useState(null)
+  const [activeRepo, setActiveRepo] = useState(null)
   const [activeId, setActiveId] = useState(readActiveRepoId)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -31,39 +32,72 @@ export default function Git() {
   const [dialog, setDialog] = useState(null)
   const toast = useToast()
 
-  const apply = useCallback((s) => {
-    if (!s || !Array.isArray(s.repos)) return
+  // Read the current selection synchronously from inside callbacks, so a
+  // response can be routed without waiting for a re-render.
+  const activeIdRef = useRef(activeId)
+  useEffect(() => { activeIdRef.current = activeId }, [activeId])
+
+  // Tabs come from /state and carry only { id, name }. The active repo's full
+  // detail (tree, branches, commits) is a separate request, so opening Git no
+  // longer builds every repo's tree and runs git log for each of them.
+  const reloadActive = useCallback(async () => {
+    const id = activeIdRef.current
+    if (!id) return
+    try {
+      setActiveRepo(await gitApi.getRepo(id))
+    } catch {
+      // keep the previous detail rather than blanking the page
+    }
+  }, [])
+
+  // Returns true when the selection changed (the activeId effect then loads
+  // the detail); false means the caller should reload the current one.
+  const applyTabs = useCallback((s) => {
+    if (!s || !Array.isArray(s.repos)) return false
     setState(s)
-    setActiveId((cur) => {
-      if (cur && s.repos.some((r) => r.id === cur)) return cur
-      return s.repos[0]?.id ?? null
-    })
+    const cur = activeIdRef.current
+    const next = cur && s.repos.some((r) => r.id === cur) ? cur : (s.repos[0]?.id ?? null)
+    if (next === cur) return false
+    activeIdRef.current = next
+    setActiveId(next)
+    return true
   }, [])
 
   // A repo command returns { failures, state: <repo dto> }; a tab command returns { repos }
   // (sometimes wrapped as { id, state: { repos } }). Normalise all three shapes here so no
-  // caller can hand apply() the wrong one.
+  // caller can hand applyTabs() the wrong one.
   const applyResponse = useCallback((r) => {
     if (!r) return
-    if (Array.isArray(r.repos)) { apply(r); return }
-    if (r.state && Array.isArray(r.state.repos)) { apply(r.state); return }
-    if (r.state) {
-      const repoState = r.state
-      setState((s) => s ? { repos: s.repos.map((x) => x.id === repoState.id ? repoState : x) } : s)
+    if (Array.isArray(r.repos)) { if (!applyTabs(r)) reloadActive(); return }
+    if (r.state && Array.isArray(r.state.repos)) { if (!applyTabs(r.state)) reloadActive(); return }
+    if (r.state?.id) {
+      // Only the repo the user is looking at; ignore anything else.
+      if (r.state.id === activeIdRef.current) setActiveRepo(r.state)
     }
-  }, [apply])
+  }, [applyTabs, reloadActive])
 
   const refresh = useCallback(async () => {
     try {
-      apply(await gitApi.getState())
+      applyTabs(await gitApi.getState())
     } catch (e) {
       toast(e.message, 'error')
-    } finally {
+      setState({ repos: [] })
       setLoading(false)
     }
-  }, [apply, toast])
+  }, [applyTabs, toast])
 
   useEffect(() => { refresh() }, [refresh])
+
+  // Load the selected repo's detail whenever the tab changes.
+  useEffect(() => {
+    if (!activeId) { setActiveRepo(null); setLoading(false); return }
+    let live = true
+    gitApi.getRepo(activeId)
+      .then((dto) => { if (live) setActiveRepo(dto) })
+      .catch(() => {})
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [activeId])
 
   // Remember the selected repo tab so returning to Git reopens the same one.
   useEffect(() => {
@@ -75,7 +109,8 @@ export default function Git() {
     }
   }, [activeId])
 
-  const repo = state?.repos.find((r) => r.id === activeId) ?? null
+  // Full detail for the selected tab only; loaded by the activeId effect.
+  const repo = activeRepo && activeRepo.id === activeId ? activeRepo : null
 
   // Refresh the active repo when the window regains focus, the tab becomes
   // visible again, or every few seconds while idle. The DOM focus event alone
@@ -127,6 +162,7 @@ export default function Git() {
   }
 
   if (loading) return <Loading label="Git" />
+  if (!state) return <Loading label="Git" />
 
   return (
     <div className="git-page">
@@ -156,7 +192,7 @@ export default function Git() {
           <div className="tabs">
             {state.repos.map((r) => (
               <button key={r.id} className={`tab${r.id === activeId ? ' active' : ''}`}
-                      onClick={() => setActiveId(r.id)}>
+                      onClick={() => { activeIdRef.current = r.id; setActiveRepo(null); setActiveId(r.id) }}>
                 {r.name || 'Untitled'}
                 <span className="tab-close" title="Close"
                       onClick={(e) => { e.stopPropagation(); closeRepo(r.id) }}><X /></span>
@@ -167,6 +203,7 @@ export default function Git() {
           {repo && (
             <RepoView repo={repo} busy={busy} run={run} setDialog={setDialog} />
           )}
+          {!repo && activeId && <Loading label="repository" />}
         </>
       )}
 

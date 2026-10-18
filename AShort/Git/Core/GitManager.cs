@@ -86,13 +86,17 @@ public class GitManager
     // State
     // ---------------------------------------------------------------------
 
+    /// <summary>Lightweight repo list for the tab strip: id and display name only.
+    /// Callers fetch one repo's full detail through <see cref="GetRepoState"/>,
+    /// so opening the page no longer builds every repo's tree and shells out to
+    /// git log for each of them.</summary>
     public object GetState()
     {
         lock (_lock)
         {
             return new
             {
-                repos = _order.Where(_repos.ContainsKey).Select(id => _repos[id].ToDto()).ToList()
+                repos = _order.Where(_repos.ContainsKey).Select(id => _repos[id].TabDto()).ToList()
             };
         }
     }
@@ -787,6 +791,14 @@ public class GitManager
 
         public string ExportName() =>
             Path.GetFileName(Config.RepositoryDir) + " - " + DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
+
+        /// <summary>Cheap projection for the repo tab strip: no tree, no commits,
+        /// no branch changes. <see cref="ToDto"/> builds the full detail.</summary>
+        public object TabDto() => new
+        {
+            id = Config.Id,
+            name = string.IsNullOrWhiteSpace(Config.DisplayName) ? Path.GetFileName(Config.RepositoryDir) : Config.DisplayName,
+        };
 
         public object ToDto()
         {
