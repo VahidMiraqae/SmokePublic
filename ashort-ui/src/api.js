@@ -155,6 +155,8 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/colors', { method: 'PUT', body: JSON.stringify({ kind, name, color }) }),
   toggleTimer: (taskId) =>
     request(backends.ashort, '/api/jira/timer/toggle', { method: 'POST', body: JSON.stringify({ taskId }) }),
+  correctTime: (taskId, seconds) =>
+    request(backends.ashort, '/api/jira/timer/correct', { method: 'POST', body: JSON.stringify({ taskId, seconds }) }),
   logTime: (taskId, description) =>
     request(backends.ashort, '/api/jira/logtime', { method: 'POST', body: JSON.stringify({ taskId, description }) }),
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
-  LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette,
+  LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette, Link2, MoreVertical,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -22,6 +23,10 @@ export default function Jira() {
   const [colorsOpen, setColorsOpen] = useState(false)
   const [saveQueryOpen, setSaveQueryOpen] = useState(false)
   const [logTimeTask, setLogTimeTask] = useState(null)
+  const [correctTimeTask, setCorrectTimeTask] = useState(null)
+  // The open kebab menu: which task, and the viewport coordinates to render at.
+  // Rendered in a portal so the scrolling, overflow-hidden table cannot clip it.
+  const [menu, setMenu] = useState(null)
   const toast = useToast()
   const pollRef = useRef(null)
 
@@ -63,7 +68,10 @@ export default function Jira() {
 
   // Tick the elapsed time locally while any timer runs. This replaced a 1 Hz
   // getState() poll that rebuilt and re-sent every row once a second.
+  // Include detached timers: when every running task has been filtered out of
+  // the table, the tick still has to run or the pinned bar's clock freezes.
   const anyRunning = !!state?.tasks?.some((t) => t.isTimerRunning)
+    || !!state?.detachedRunning?.some((t) => t.isTimerRunning)
   useEffect(() => {
     if (!anyRunning) return
     pollRef.current = setInterval(() => setNow(Date.now()), 1000)
@@ -106,8 +114,11 @@ export default function Jira() {
   }
 
   async function runQuery() {
-    // Running by hand disowns the saved query, so the dropdown reflects reality.
-    await run(() => jiraApi.setJql(jql, null))
+    // Re-running keeps the saved query selected when the JQL still matches it;
+    // a hand-edited query disowns the selection so the dropdown reflects reality.
+    const queries = state?.savedQueries ?? []
+    const match = queries.find((q) => q.name === selectedQuery && q.jql === jql)
+    await run(() => jiraApi.setJql(jql, match ? match.name : null))
   }
 
   function pickQuery(name) {
@@ -148,6 +159,56 @@ export default function Jira() {
     await run(() => jiraApi.setColumn(key, visible))
   }
 
+  // Copies the ticket URL. clipboard.writeText needs a secure context; a bare
+  // http://host page falls back to the legacy copy path, which still works.
+  async function copyLink(url) {
+    if (!url) return
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = url
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      toast('Link copied.')
+    } catch {
+      toast('Could not copy the link.', 'error')
+    }
+  }
+
+  // Anchors the menu under the button, right-aligned. Rendering it in a portal
+  // keeps it out of the table's overflow clip, which was cutting it off.
+  function openMenu(e, task) {
+    if (menu?.taskId === task.id) {
+      setMenu(null)
+      return
+    }
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({ taskId: task.id, task, top: r.bottom + 4, right: window.innerWidth - r.right })
+  }
+
+  async function submitCorrectTime(seconds) {
+    const task = correctTimeTask
+    setCorrectTimeTask(null)
+    if (!task) return
+    setBusy(true)
+    try {
+      const r = await jiraApi.correctTime(task.id, seconds)
+      if (r.state) apply(r.state)
+      toast(`Set tracked time on ${task.key} to ${formatDuration(seconds)}.`)
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function setColor(kind, name, color) {
     await run(() => jiraApi.setColor(kind, name, color))
   }
@@ -164,7 +225,10 @@ export default function Jira() {
   const drift = state ? Math.max(0, Math.floor((now - receivedAtRef.current) / 1000)) : 0
 
   const totals = useMemo(() => {
+    // Detached timers count too, or the header total stops advancing when the
+    // only running task is filtered out of the table.
     const running = state?.tasks?.some((t) => t.isTimerRunning)
+      || state?.detachedRunning?.some((t) => t.isTimerRunning)
     const extra = running ? drift : 0
     return {
       elapsed: state?.todayTotalElapsedSeconds != null
@@ -196,6 +260,14 @@ export default function Jira() {
         canLogTime: pendingSeconds >= 60,
       }
     })
+  }, [state, drift])
+
+  // Running tasks that dropped out of the current filter, ticking like rows do.
+  const detached = useMemo(() => {
+    return (state?.detachedRunning ?? []).map((t) => ({
+      ...t,
+      timedSeconds: t.timedSeconds + drift,
+    }))
   }, [state, drift])
 
   if (loading) return <Loading label="Jira" />
@@ -248,7 +320,8 @@ export default function Jira() {
   }
 
   return (
-    <div>
+    // When the pinned bar is shown it needs room, or it covers the last rows.
+    <div className={detached.length > 0 ? 'jira-page-pinned' : undefined}>
       <div className="page-header">
         <div>
           <h1>Jira</h1>
@@ -300,6 +373,7 @@ export default function Jira() {
               {visibleColumns.map((key) => (
                 <col key={key} className={`jira-col-${key}`} />
               ))}
+              <col className="jira-col-Copy" />
             </colgroup>
             <thead>
               <tr>
@@ -317,6 +391,7 @@ export default function Jira() {
                     </th>
                   )
                 })}
+                <th className="jira-col-Copy" />
               </tr>
             </thead>
             <tbody>
@@ -337,10 +412,24 @@ export default function Jira() {
                                                    priorityColors={state.priorityColors}
                                                    view={columnViews[key] ?? 0}
                                                    colType={typeByKey[key]} />)}
+                  <td className="jira-col-Copy">
+                    <span className="jira-row-actions">
+                      <button className="btn btn-ghost btn-icon btn-sm jira-copy-btn"
+                              onClick={() => copyLink(t.issuePageUrl)}
+                              title="Copy link to this ticket">
+                        <Link2 />
+                      </button>
+                      <button className="btn btn-ghost btn-icon btn-sm jira-menu-btn"
+                              onClick={(e) => openMenu(e, t)}
+                              title="More actions">
+                        <MoreVertical />
+                      </button>
+                    </span>
+                  </td>
                 </tr>
               ))}
               {tasks.length === 0 && (
-                <tr><td colSpan={visibleColumns.length + 1}>
+                <tr><td colSpan={visibleColumns.length + 2}>
                   <span className="text-secondary">No issues. Adjust the JQL and refresh.</span>
                 </td></tr>
               )}
@@ -348,6 +437,25 @@ export default function Jira() {
           </table>
         </div>
       </div>
+
+      {detached.length > 0 && (
+        <div className="jira-pinned-running">
+          {detached.map((t) => (
+            <div key={t.id} className="jira-pinned-row">
+              <Play className="jira-pinned-icon" />
+              <a href={t.issuePageUrl} target="_blank" rel="noreferrer" className="jira-key">
+                {t.key}
+              </a>
+              <span className="jira-pinned-summary" title={t.summary}>{t.summary}</span>
+              <span className="jira-num jira-pinned-time">{formatDuration(t.timedSeconds)}</span>
+              <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                      onClick={() => toggleTimer(t.id)} title="Stop">
+                <Square />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {helpOpen && (
         <Dialog title="Query syntax" onClose={() => setHelpOpen(false)}>
@@ -409,6 +517,30 @@ Examples:
           task={logTimeTask}
           onCancel={() => setLogTimeTask(null)}
           onLog={submitLogTime}
+        />
+      )}
+
+      {menu && createPortal(
+        <>
+          {/* Invisible full-screen catcher closes the menu on any outside click. */}
+          <div className="jira-menu-backdrop" onClick={() => setMenu(null)} />
+          <div className="jira-menu" role="menu"
+               style={{ position: 'fixed', top: menu.top, right: menu.right }}>
+            <button className="jira-menu-item" role="menuitem"
+                    onClick={() => { const task = menu.task; setMenu(null); setCorrectTimeTask(task) }}>
+              <Clock /> Correct time
+            </button>
+          </div>
+        </>,
+        document.body,
+      )}
+
+      {correctTimeTask && (
+        <CorrectTimeDialog
+          task={correctTimeTask}
+          busy={busy}
+          onCancel={() => setCorrectTimeTask(null)}
+          onSave={submitCorrectTime}
         />
       )}
     </div>
@@ -707,6 +839,53 @@ function SaveQueryDialog({ initialName, onCancel, onSave }) {
         <label>Name for this query</label>
         <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
       </div>
+    </Dialog>
+  )
+}
+
+// Corrects today's tracked total when the timer was never started. Hours and
+// minutes are separate fields because a duration input is awkward to type into.
+function CorrectTimeDialog({ task, busy, onCancel, onSave }) {
+  const current = Math.max(0, task.timedSeconds ?? 0)
+  const [hours, setHours] = useState(String(Math.floor(current / 3600)))
+  const [minutes, setMinutes] = useState(String(Math.floor((current % 3600) / 60)))
+
+  const h = Number(hours)
+  const m = Number(minutes)
+  // Blank counts as zero so the user can clear a field without it turning into NaN.
+  const valid =
+    Number.isInteger(h) && h >= 0 &&
+    Number.isInteger(m) && m >= 0 && m < 60
+
+  return (
+    <Dialog title="Correct time" onClose={onCancel}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+              <button className="btn btn-primary" disabled={!valid || busy}
+                      onClick={() => onSave(h * 3600 + m * 60)}>
+                Save
+              </button>
+            </>}>
+      <div className="text-secondary" style={{ marginBottom: 12 }}>
+        Set the total tracked today for {task.key}. Currently {formatDuration(current)}.
+      </div>
+      <div className="jira-correct-time">
+        <div className="field">
+          <label>Hours</label>
+          <input type="number" min="0" step="1" value={hours}
+                 onChange={(e) => setHours(e.target.value)} autoFocus />
+        </div>
+        <div className="field">
+          <label>Minutes</label>
+          <input type="number" min="0" max="59" step="1" value={minutes}
+                 onChange={(e) => setMinutes(e.target.value)} />
+        </div>
+      </div>
+      {!valid && (
+        <div className="text-secondary">
+          Enter whole hours and 0-59 minutes.
+        </div>
+      )}
     </Dialog>
   )
 }

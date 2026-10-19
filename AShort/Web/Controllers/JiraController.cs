@@ -56,6 +56,13 @@ public class JiraTimerRequest
     public string TaskId { get; set; } = string.Empty;
 }
 
+public class JiraCorrectTimeRequest
+{
+    public string TaskId { get; set; } = string.Empty;
+    /// <summary>Corrected total for today, in seconds.</summary>
+    public int Seconds { get; set; }
+}
+
 public class JiraLogTimeRequest
 {
     public string TaskId { get; set; } = string.Empty;
@@ -164,6 +171,15 @@ public class JiraController : ControllerBase
     public IActionResult ToggleTimer([FromBody] JiraTimerRequest request)
     {
         _jira.ToggleTimer(request.TaskId);
+        return Ok(_jira.GetState());
+    }
+
+    [HttpPost("/api/jira/timer/correct")]
+    public IActionResult CorrectTime([FromBody] JiraCorrectTimeRequest request)
+    {
+        if (!_jira.CorrectTime(request.TaskId, request.Seconds))
+            return BadRequest(new { error = new { code = "ERR_JIRA_CORRECT_TIME", message = "Invalid time correction." } });
+
         return Ok(_jira.GetState());
     }
 

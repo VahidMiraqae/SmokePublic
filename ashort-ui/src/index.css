@@ -369,8 +369,9 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .jira-scroll td:first-child, .jira-scroll td:last-child { border-radius: 0; }
 .jira-scroll th, .jira-scroll td {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  padding: 6px 10px; font-size: 13px;
+  padding: 6px 5px; font-size: 13px;
 }
+.jira-scroll td { padding: 0 5px; }
 /* Only the timing columns are pinned, and only their content: the column
    itself still fits the cell's natural width. */
 .jira-timer-value { display: inline-block; min-width: 72px; text-align: right; }
@@ -395,6 +396,59 @@ tbody tr.running,
 .jira-avatar { width: 20px; height: 20px; border-radius: 50%; display: block; object-fit: cover; }
 /* Avatar + first name, kept on one row so the cell height matches the others. */
 .jira-person { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Copy-link column sits at the far right. The button stays invisible until the
+   row is hovered or focused, so the table reads calmly at rest. */
+.jira-scroll .jira-col-Copy { width: 1%; padding-left: 0; }
+/* Copy and kebab sit side by side; the menu is positioned relative to this. */
+.jira-row-actions { display: inline-flex; align-items: center; gap: 2px; }
+.jira-copy-btn, .jira-menu-btn { opacity: 0; }
+.jira-scroll tbody tr:hover .jira-copy-btn,
+.jira-scroll tbody tr:hover .jira-menu-btn,
+.jira-copy-btn:focus-visible,
+.jira-menu-btn:focus-visible { opacity: 1; }
+
+/* Kebab dropdown. It is portalled to <body> and positioned with fixed viewport
+   coordinates so the scrolling, overflow-hidden table cannot clip it. */
+.jira-menu-backdrop { position: fixed; inset: 0; z-index: 20; }
+.jira-menu {
+  z-index: 21; min-width: 160px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.jira-menu-item {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border: none; border-radius: 6px; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.jira-menu-item:hover { background: var(--row-hover); }
+.jira-menu-item svg { width: 14px; height: 14px; }
+
+/* Pinned running timers: fixed to the bottom so a task whose row is filtered
+   out of the table still shows as running and can be stopped. */
+.jira-pinned-running {
+  position: fixed; left: 200px; right: 0; bottom: 0; z-index: 15;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 6px 12px; background: var(--bg);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12);
+}
+.jira-pinned-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.jira-pinned-icon { width: 14px; height: 14px; color: #16a34a; flex: 0 0 auto; }
+.jira-pinned-summary {
+  flex: 1 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
+}
+.jira-pinned-time { flex: 0 0 auto; }
+
+/* Reserve space at the end of the page so the fixed bar never covers content. */
+.jira-page-pinned { padding-bottom: 48px; }
+
+/* Hours and minutes side by side in the correct-time dialog. */
+.jira-correct-time { display: flex; gap: 12px; }
+.jira-correct-time .field { flex: 1; }
+.jira-correct-time input { width: 100%; }
 
 .jira-key { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-family: Consolas, 'Courier New', monospace; font-size: 12px; }
 .jira-key svg { width: 12px; height: 12px; }

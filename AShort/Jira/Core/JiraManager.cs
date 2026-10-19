@@ -86,6 +86,12 @@ public class JiraManager : IDisposable
     private string _jqlSearch = DefaultJql;
     private readonly List<DisplayTask> _tasks = new();
     private readonly Dictionary<string, TimeEntry> _timeEntries = new();
+
+    // Tasks whose timer is running but which dropped out of the current JQL
+    // results (a filter change, say). They keep ticking -- a filter must not
+    // silently end the user's work session -- and are surfaced separately so the
+    // UI can pin them at the bottom of the page.
+    private readonly Dictionary<string, DisplayTask> _detachedRunning = new();
     private readonly HashSet<string> _hiddenColumns = new(StringComparer.OrdinalIgnoreCase);
 
     // Column key to display-variant index. Nullable-safe: an older settings file
@@ -360,7 +366,11 @@ public class JiraManager : IDisposable
     public void Logout()
     {
         _caller = null;
-        lock (_lock) _tasks.Clear();
+        lock (_lock)
+        {
+            _tasks.Clear();
+            _detachedRunning.Clear();
+        }
         StopAllTimers();
     }
 
@@ -526,13 +536,31 @@ public class JiraManager : IDisposable
 
             }
 
-            // Anything past the incoming count is no longer returned. Stop its timer first, so a
-            // task that scrolls out of the JQL results doesn't keep ticking invisibly.
+            // Anything past the incoming count is no longer returned. A dropped task
+            // that is still timing keeps running and moves to _detachedRunning, so a
+            // filter change cannot silently end the user's work session. Anything
+            // else -- including a detached task that reappears in the results -- is
+            // simply forgotten.
             while (_tasks.Count > issues.Length)
             {
                 var dropped = _tasks[^1];
-                StopIfRunningAndFlush(dropped);
                 _tasks.RemoveAt(_tasks.Count - 1);
+
+                if (_timeEntries.TryGetValue(dropped.Id, out var entry) && entry.IsRunning)
+                {
+                    FlushEntry(entry);
+                    dropped.Timed = TimeSpan.FromSeconds(entry.ElapsedSeconds);
+                    _detachedRunning[dropped.Id] = dropped;
+                    // Persist now: a filter change must not leave accrued time at
+                    // risk for up to the 60-tick save interval.
+                    PersistNow();
+                }
+            }
+
+            // A task that came back into the results no longer needs its pinned copy.
+            foreach (var t in _tasks)
+            {
+                if (!string.IsNullOrEmpty(t.Id)) _detachedRunning.Remove(t.Id);
             }
         }
     }
@@ -737,6 +765,30 @@ public class JiraManager : IDisposable
         PersistNow();
     }
 
+    /// <summary>Overwrites today's tracked total for a task, e.g. after the user
+    /// forgot to start the timer but knows how long they worked. A running timer
+    /// keeps running; only its accumulated total is corrected, so elapsed time
+    /// since it was started is not lost.</summary>
+    public bool CorrectTime(string taskId, int seconds)
+    {
+        if (string.IsNullOrWhiteSpace(taskId) || seconds < 0) return false;
+
+        lock (_lock)
+        {
+            var entry = GetOrCreateEntry(taskId);
+            entry.ElapsedSeconds = seconds;
+            // A running timer restarts its segment from now, so the corrected total
+            // is not double-counted by the time already spent running.
+            if (entry.IsRunning) entry.RunningSinceUtc = DateTime.UtcNow;
+
+            var task = _tasks.FirstOrDefault(t => t.Id == taskId);
+            if (task is not null) task.Timed = TimeSpan.FromSeconds(seconds);
+        }
+
+        PersistNow();
+        return true;
+    }
+
     private void StopAllRunningExcept(string taskId)
     {
         foreach (var (otherId, entry) in _timeEntries)
@@ -841,6 +893,21 @@ public class JiraManager : IDisposable
                 {
                     anyRunning = true;
                     task.Timed = TimeSpan.FromSeconds(ComputeElapsedSeconds(entry));
+                }
+            }
+
+            // Detached running tasks keep ticking too, and any whose timer has
+            // stopped (or whose day rolled over) no longer belongs pinned.
+            foreach (var (id, task) in _detachedRunning.ToList())
+            {
+                if (_timeEntries.TryGetValue(id, out var entry) && entry.IsRunning)
+                {
+                    anyRunning = true;
+                    task.Timed = TimeSpan.FromSeconds(ComputeElapsedSeconds(entry));
+                }
+                else
+                {
+                    _detachedRunning.Remove(id);
                 }
             }
         }
@@ -988,7 +1055,7 @@ public class JiraManager : IDisposable
     {
         lock (_lock)
         {
-            var tasks = _tasks.Select(t =>
+            object Project(DisplayTask t)
             {
                 // Jira only accepts whole minutes, so the offerable amount is
                 // floored to a minute. Leftover seconds stay local and are never
@@ -1045,7 +1112,21 @@ public class JiraManager : IDisposable
                     logButtonLabel = DurationFormat.Format(pendingClamped),
                     canLogTime = pendingClamped >= TimeSpan.FromMinutes(1)
                 };
-            }).ToList();
+            }
+
+            var tasks = _tasks.Select(Project).ToList();
+
+            // Running timers whose task fell out of the current results. Sent
+            // separately so the UI can pin them at the bottom of the page.
+            var detachedRunning = _detachedRunning.Values
+                .Where(t => _timeEntries.TryGetValue(t.Id, out var e) && e.IsRunning)
+                .Select(t =>
+                {
+                    if (_timeEntries.TryGetValue(t.Id, out var e))
+                        t.Timed = TimeSpan.FromSeconds(ComputeElapsedSeconds(e));
+                    return Project(t);
+                })
+                .ToList();
 
             // Built-in columns first, then the instance's custom fields. Both use the
             // same key/header/visible shape so the UI treats them identically.
@@ -1082,6 +1163,7 @@ public class JiraManager : IDisposable
                 jqlSearch = _jqlSearch,
                 savedQueryName = _settings.SavedQueryName,
                 tasks,
+                detachedRunning,
                 columns,
                 columnViews = new Dictionary<string, int>(_columnViews, StringComparer.OrdinalIgnoreCase),
                 statusColors = new Dictionary<string, string>(_settings.StatusColors ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase),
