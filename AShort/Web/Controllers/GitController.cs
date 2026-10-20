@@ -31,6 +31,8 @@ public class GitAllExpandedRequest { public string Id { get; set; } = string.Emp
 public class GitMergeRequestRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public string Target { get; set; } = string.Empty; }
 
 public class GitDeleteBranchesRequest { public string Id { get; set; } = string.Empty; public string[] Branches { get; set; } = System.Array.Empty<string>(); public bool Force { get; set; } public bool Local { get; set; } public bool Remote { get; set; } }
+public class GitDiffFilesRequest { public string Id { get; set; } = string.Empty; public string Mode { get; set; } = "working"; public string? Commit { get; set; } }
+public class GitDiffPatchRequest { public string Id { get; set; } = string.Empty; public string Mode { get; set; } = "working"; public string? Commit { get; set; } public string Path { get; set; } = string.Empty; public string? OldPath { get; set; } }
 
 [ApiController]
 public class GitController : ControllerBase
@@ -194,6 +196,13 @@ public class GitController : ControllerBase
 
     [HttpPost("/api/git/diff-commit")]
     public IActionResult DiffCommit([FromBody] GitCommitIdRequest r) => Ok(_git.DiffCommit(r.Id, r.CommitId));
+
+    // Browser diff viewer: file list, then one file's patch on demand.
+    [HttpPost("/api/git/diff/files")]
+    public IActionResult DiffFiles([FromBody] GitDiffFilesRequest r) => Ok(_git.GetDiffFiles(r.Id, r.Mode, r.Commit));
+
+    [HttpPost("/api/git/diff/patch")]
+    public IActionResult DiffPatch([FromBody] GitDiffPatchRequest r) => Ok(_git.GetDiffPatch(r.Id, r.Mode, r.Commit, r.Path, r.OldPath));
 
     [HttpPost("/api/git/reflog")]
     public IActionResult Reflog([FromBody] GitIdRequest r) => Ok(_git.Reflog(r.Id));

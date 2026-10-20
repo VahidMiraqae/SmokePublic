@@ -1,4 +1,4 @@
-import React, { lazy } from 'react'
+import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
@@ -15,6 +15,7 @@ const JobEditor = lazy(() => import('./pages/automation/JobEditor.jsx'))
 const Hoster = lazy(() => import('./pages/Hoster.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
+const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
 
 import { initTheme } from './theme.js'
@@ -27,6 +28,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <ToastProvider>
         <Routes>
+          {/* The diff viewer opens in its own window/tab, so it renders outside the
+              shell -- full width, no sidebar. */}
+          <Route path="/diff" element={<Suspense fallback={null}><Diff /></Suspense>} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="toast" element={<ToastTester />} />

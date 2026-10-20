@@ -309,6 +309,240 @@ public class GitManager
     // Working tree
     public object DiffWorkingTree(string id) => Run(id, (s, f) => s.Ok(s.Repo.DiffWorkingTree(), "View diff", f));
 
+    // Browser diff viewer. Read-only, so deliberately NOT via Run() -- that would re-refresh
+    // the whole repo on every call, which is wasteful for a file list that never changes the repo.
+    public object GetDiffFiles(string id, string mode, string commit)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        var isCommitMode = string.Equals(mode, "commit", StringComparison.OrdinalIgnoreCase);
+        if (isCommitMode && string.IsNullOrWhiteSpace(commit))
+            return new { failures = new[] { "A commit id is required for commit mode." } };
+        var commitId = isCommitMode ? commit : null;
+        var failures = new List<string>();
+        var files = new List<DiffFileDto>();
+        try
+        {
+            state.RunGuarded(() =>
+            {
+                // A repo with no commits yet makes `git diff HEAD` fail. That must not hide the
+                // untracked list below, which does not depend on HEAD at all.
+                var ns = state.Repo.GetDiffNameStatus(commitId);
+                if (ns.Succeeded)
+                {
+                    var num = state.Repo.GetDiffNumStat(commitId);
+                    files = ParseDiffFiles(ns.Output ?? "", num.Succeeded ? num.Output ?? "" : "");
+                }
+                else
+                {
+                    failures.Add($"Read diff: {ns.Message}");
+                }
+
+                // `git diff HEAD` never reports untracked files, so add them separately -- but
+                // only for the working tree, where they are actually part of "what changed".
+                if (commitId is null)
+                {
+                    var untracked = state.Repo.GetUntrackedFiles();
+                    if (untracked.Succeeded)
+                        foreach (var path in SplitZ(untracked.Output ?? ""))
+                            files.Add(DescribeUntracked(state.Repo.Directory, path));
+                }
+            });
+        }
+        catch (Exception ex) { failures.Add(ex.Message); }
+        return new { failures, files };
+    }
+
+    public object GetDiffPatch(string id, string mode, string commit, string path, string? oldPathFromClient = null)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (string.IsNullOrWhiteSpace(path)) return new { failures = new[] { "A file path is required." } };
+
+        // The path is user-supplied, so reject anything that resolves outside the repo directory.
+        // GetFullPath alone is lexical, so reparse points are resolved before the string compare --
+        // otherwise a junction inside the repo could point the untracked `--no-index` read at
+        // any file on the machine.
+        var root = Path.GetFullPath(state.Repo.Directory);
+        if (!TryResolveInsideRepo(root, path)) return new { failures = new[] { "Invalid path." } };
+
+        var isCommitMode = string.Equals(mode, "commit", StringComparison.OrdinalIgnoreCase);
+        if (isCommitMode && string.IsNullOrWhiteSpace(commit))
+            return new { failures = new[] { "A commit id is required for commit mode." } };
+        var commitId = isCommitMode ? commit : null;
+        var oldPath = string.IsNullOrWhiteSpace(oldPathFromClient) ? null : oldPathFromClient;
+        var failures = new List<string>();
+        var patch = string.Empty;
+        var tooLarge = false;
+        // The React library builds its split view from the two full file contents, not from the
+        // hunks alone -- without them the panel renders empty. The old side is always the parent
+        // (or HEAD) revision; the new side is the commit itself, or the working tree on disk.
+        var oldContent = string.Empty;
+        var newContent = string.Empty;
+        try
+        {
+            state.RunGuarded(() =>
+            {
+                var result = commitId is null && state.Repo.IsUntracked(path)
+                    ? state.Repo.GetUntrackedPatch(path)
+                    : state.Repo.GetDiffPatch(commitId, path, oldPath);
+                if (!result.Succeeded) { failures.Add($"Read diff: {result.Message}"); return; }
+
+                // A very large patch would be megabytes of JSON handed to a renderer that cannot
+                // usefully display it; refuse instead of freezing the page.
+                if (result.Output.Length > MaxPatchChars)
+                {
+                    tooLarge = true;
+                    return;
+                }
+                patch = result.Output;
+
+                // The old side is read from the old path so a rename shows its real previous text
+                // rather than an empty file.
+                var oldRev = commitId is null ? "HEAD" : $"{commitId}~1";
+                oldContent = state.Repo.GetFileContentByRev(oldRev, oldPath ?? path).Output ?? string.Empty;
+                // Working tree = whatever is on disk right now (this is what shows unstaged edits).
+                // Commit = the file as of that commit.
+                newContent = commitId is null
+                    ? ReadWorkingFile(state.Repo.Directory, path)
+                    : (state.Repo.GetFileContent(commitId, path).Output ?? string.Empty);
+            });
+        }
+        catch (Exception ex) { failures.Add(ex.Message); }
+        return new { failures, patch, oldContent, newContent, tooLarge };
+    }
+
+    /// <summary>Patches larger than this are refused: they would be megabytes of JSON sent to a
+    /// renderer that cannot usefully show them.</summary>
+    private const int MaxPatchChars = 2_000_000;
+
+    /// <summary>Rejects a user-supplied path that is absolute, escapes the repo root, or reaches
+    /// outside it through a symlink or junction. GetFullPath is purely lexical, so the final
+    /// target has to be resolved before it can be compared.</summary>
+    private static bool TryResolveInsideRepo(string root, string path)
+    {
+        try
+        {
+            var resolved = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+            if (!IsUnder(resolved, root)) return false;
+
+            var info = new FileInfo(resolved);
+            if (!info.Exists) return true;
+            var target = info.ResolveLinkTarget(returnFinalTarget: true);
+            return target is null || IsUnder(Path.GetFullPath(target.FullName), root);
+        }
+        catch { return false; }
+
+        static bool IsUnder(string candidate, string root) =>
+            candidate.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>An untracked file as a list entry: status `?`, plus whatever the working copy
+    /// itself reveals about size and binary-ness (git has no stat for a file it does not track).</summary>
+    private static DiffFileDto DescribeUntracked(string root, string path)
+    {
+        var dto = new DiffFileDto { Path = path, Status = "?" };
+        try
+        {
+            var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(full)) return dto;
+            var bytes = File.ReadAllBytes(full);
+            dto.Binary = bytes.Any(b => b == 0);
+            if (dto.Binary) return dto;
+            var text = File.ReadAllText(full);
+            dto.Additions = text.Length == 0 ? 0 : text.Count(c => c == '\n') + (text.EndsWith("\n") ? 0 : 1);
+        }
+        catch { dto.Binary = true; }
+        return dto;
+    }
+
+    /// <summary>Reads a file from the working tree; returns empty text when it is missing or
+    /// unreadable, since a binary or removed file should not fail the whole diff request.</summary>
+    private static string ReadWorkingFile(string root, string path)
+    {
+        try
+        {
+            var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
+            return File.Exists(full) ? File.ReadAllText(full) : string.Empty;
+        }
+        catch { return string.Empty; }
+    }
+
+    private static List<DiffFileDto> ParseDiffFiles(string nameStatusZ, string numStatZ)
+    {
+        var statusTokens = SplitZ(nameStatusZ);
+        var entries = new List<(string Status, string Path, string? OldPath)>();
+        for (var i = 0; i < statusTokens.Count; i++)
+        {
+            var code = statusTokens[i];
+            if (code.Length == 0) continue;
+            var letter = code[0].ToString();
+            if (letter == "R" || letter == "C")
+            {
+                if (i + 2 >= statusTokens.Count) break;
+                entries.Add((letter, statusTokens[i + 2], statusTokens[i + 1]));
+                i += 2;
+            }
+            else
+            {
+                if (i + 1 >= statusTokens.Count) break;
+                entries.Add((letter, statusTokens[i + 1], null));
+                i += 1;
+            }
+        }
+
+        var stats = new Dictionary<string, (int Add, int Del, bool Binary)>(StringComparer.Ordinal);
+        var statTokens = SplitZ(numStatZ);
+        for (var i = 0; i < statTokens.Count; i++)
+        {
+            var parts = statTokens[i].Split('\t');
+            if (parts.Length < 3) continue;
+            var binary = parts[0] == "-" && parts[1] == "-";
+            var add = !binary && int.TryParse(parts[0], out var a) ? a : 0;
+            var del = !binary && int.TryParse(parts[1], out var d) ? d : 0;
+            string path;
+            if (parts[2].Length == 0)
+            {
+                if (i + 2 >= statTokens.Count) break;
+                path = statTokens[i + 2];
+                i += 2;
+            }
+            else
+            {
+                path = parts[2];
+            }
+            stats[path] = (add, del, binary);
+        }
+
+        var files = new List<DiffFileDto>(entries.Count);
+        foreach (var (status, p, oldPath) in entries)
+        {
+            stats.TryGetValue(p, out var st);
+            files.Add(new DiffFileDto
+            {
+                Path = p,
+                OldPath = oldPath,
+                Status = status,
+                Additions = st.Add,
+                Deletions = st.Del,
+                Binary = st.Binary,
+            });
+        }
+        return files;
+    }
+
+    private static List<string> SplitZ(string s)
+    {
+        var result = new List<string>();
+        foreach (var part in s.Split('\0'))
+        {
+            var cleaned = part.TrimEnd('\r', '\n');
+            if (cleaned.Length > 0) result.Add(cleaned);
+        }
+        return result;
+    }
+
     public object Commit(string id, string message, bool amend, string[] paths) => Run(id, (s, f) =>
     {
         if (paths.Length > 0 && !s.Ok(s.Repo.Stage(paths), "Stage", f)) return;

@@ -202,6 +202,8 @@ export const gitApi = {
   skipOperation: (id) => gitPost('/api/git/operation/skip', { id }),
 
   diffWorkingTree: (id) => gitPost('/api/git/diff-working-tree', { id }),
+  diffFiles: (id, mode, commit) => gitPost('/api/git/diff/files', { id, mode, commit }),
+  diffPatch: (id, mode, commit, path, oldPath) => gitPost('/api/git/diff/patch', { id, mode, commit, path, oldPath }),
   commit: (id, message, amend, paths) => gitPost('/api/git/commit', { id, message, amend, paths }),
   uncommit: (id) => gitPost('/api/git/uncommit', { id }),
   discard: (id, paths) => gitPost('/api/git/discard', { id, paths }),

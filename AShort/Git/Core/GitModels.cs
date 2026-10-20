@@ -201,3 +201,16 @@ public class BranchTreeNodeDto
     /// <summary>Selection identity across refreshes (branch:/stash:/tag:/remote:).</summary>
     public string? Key { get; set; }
 }
+
+/// <summary>One file in the browser diff viewer's left-hand list. Status is the git
+/// name-status letter (A/M/D/R/C/T); Additions/Deletions come from --numstat, or 0/0 for a
+/// binary file, which the client renders as a notice instead of a patch.</summary>
+public class DiffFileDto
+{
+    public string Path { get; set; } = string.Empty;
+    public string? OldPath { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public int Additions { get; set; }
+    public int Deletions { get; set; }
+    public bool Binary { get; set; }
+}

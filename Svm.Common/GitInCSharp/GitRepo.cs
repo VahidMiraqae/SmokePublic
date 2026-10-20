@@ -326,6 +326,132 @@ public class GitRepo
         return Cmd.Run(GIT, $@"difftool -y -x ""{VsCodeDiffTool}"" {commitId}~1 {commitId}", Directory);
     }
 
+    /// <summary>
+    /// A commit id is about to be interpolated into a git command line, so it must not be able to
+    /// masquerade as an option (`--output=C:\x` would otherwise be a write primitive). Only hex
+    /// object names are accepted; anything else is rejected before it reaches the shell.
+    /// </summary>
+    private static bool IsValidCommitId(string commitId) =>
+        commitId.Length is >= 4 and <= 40 && commitId.All(Uri.IsHexDigit);
+
+    /// <summary>A user-supplied path as a git pathspec that can never be a glob or an option.</summary>
+    private static string LiteralPathspec(string path) =>
+        $"\":(literal){path.Replace("\"", "\\\"")}\"";
+
+    /// <summary>Name-status of every file changed by the diff spec, NUL-separated (`-z`) so
+    /// paths with spaces/quotes survive. <paramref name="commitId"/> is a commit, or empty for
+    /// the working tree. `--first-parent` makes merge commits show their first-parent diff
+    /// instead of git's default of no file list at all.</summary>
+    public CommandResult GetDiffNameStatus(string commitId)
+    {
+        if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
+            return CommandResult.Failure($"Invalid commit id '{commitId}'.");
+        var args = string.IsNullOrWhiteSpace(commitId)
+            ? "diff --name-status -z -M HEAD"
+            : $"show --first-parent --name-status -z -M --format= {commitId}";
+        return Cmd.Run(GIT, args, Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>Per-file added/deleted line counts for the diff spec, NUL-separated. Binary
+    /// files report `-`/`-`; renames emit the old path then the new one.</summary>
+    public CommandResult GetDiffNumStat(string commitId)
+    {
+        if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
+            return CommandResult.Failure($"Invalid commit id '{commitId}'.");
+        var args = string.IsNullOrWhiteSpace(commitId)
+            ? "diff --numstat -z -M HEAD"
+            : $"show --first-parent --numstat -z -M --format= {commitId}";
+        return Cmd.Run(GIT, args, Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>Untracked files (not ignored), NUL-separated. `git diff HEAD` cannot see these,
+    /// so the working-tree file list has to add them separately.</summary>
+    public CommandResult GetUntrackedFiles()
+    {
+        return Cmd.Run(GIT, "ls-files --others --exclude-standard -z", Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>True when <paramref name="path"/> is untracked (`git status` reports `??`).
+    /// Uses the long timeout: on a large repo plain `git status` routinely exceeds 5 s, and a
+    /// timeout here would silently report "tracked" and yield an empty patch.</summary>
+    public bool IsUntracked(string path)
+    {
+        var result = Cmd.Run(GIT, $"status --porcelain -z -- {LiteralPathspec(path)}", Directory, Cmd.LongTimeoutMs);
+        return result.Succeeded && (result.Output ?? string.Empty).StartsWith("??");
+    }
+
+    /// <summary>Patch for a file git does not track yet: diff it against the null device so it
+    /// renders as one all-added file. `--no-index` exits 1 when there are differences, so
+    /// success is judged by having output rather than by the exit code.</summary>
+    public CommandResult GetUntrackedPatch(string path)
+    {
+        // An empty temp file is used instead of /dev/null: Git for Windows rewrites that path into
+        // a `a/dev/null` header the diff viewer does not recognise as a normal patch.
+        var empty = Path.Combine(Path.GetTempPath(), $"ashort-empty-{Guid.NewGuid():N}");
+        try
+        {
+            File.WriteAllText(empty, string.Empty);
+            // --no-index takes plain file arguments, not pathspecs: `:(literal)` would be read
+            // as a literal file name and fail with "Could not access".
+            var quotedPath = $"\"{path.Replace("\"", "\\\"")}\"";
+            var args = $"diff --no-index -- \"{empty}\" {quotedPath}";
+            var result = Cmd.Run(GIT, args, Directory, Cmd.LongTimeoutMs);
+            if (string.IsNullOrWhiteSpace(result.Output)) return result;
+            // --no-index reports "differences found" as exit 1; the output is what matters here.
+            return new CommandResult { ExitCode = 0, Output = result.Output, Error = string.Empty };
+        }
+        catch (Exception ex)
+        {
+            return CommandResult.Failure($"Read untracked file: {ex.Message}");
+        }
+        finally
+        {
+            try { File.Delete(empty); } catch { }
+        }
+    }
+
+    /// <summary>Unified patch for one file. A commit uses `git show` so root commits (which have
+    /// no parent to diff against) still render, and so the commit's own message isn't mixed in.</summary>
+    public CommandResult GetDiffPatch(string commitId, string path, string? oldPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
+            return CommandResult.Failure($"Invalid commit id '{commitId}'.");
+
+        // A rename must be diffed from its old path, or it reads as an add. `-M` matches the file
+        // list, and both sides are passed as literal pathspecs so neither can be a glob.
+        var paths = string.IsNullOrWhiteSpace(oldPath) || oldPath == path
+            ? LiteralPathspec(path)
+            : $"{LiteralPathspec(oldPath!)} {LiteralPathspec(path)}";
+        var args = string.IsNullOrWhiteSpace(commitId)
+            ? $"diff -U3 -M HEAD -- {paths}"
+            : $"show --first-parent --format= -M {commitId} -- {paths}";
+        return Cmd.Run(GIT, args, Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>Full text of one file at a revision, or at HEAD when commitId is empty.
+    /// Returns empty output when the path does not exist on that side (added/deleted file).</summary>
+    public CommandResult GetFileContent(string commitId, string path)
+    {
+        // The commit id is validated before it becomes part of the argument; the internal
+        // "HEAD" default is trusted and must not be run through the hex check.
+        if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
+            return new CommandResult { ExitCode = 0, Output = string.Empty, Error = string.Empty };
+        return GetFileContentByRev(string.IsNullOrWhiteSpace(commitId) ? "HEAD" : commitId, path);
+    }
+
+    /// <summary>Same as <see cref="GetFileContent"/>, but for a revision expression the caller has
+    /// already built and validated (e.g. `&lt;sha&gt;~1` for a commit's parent).</summary>
+    public CommandResult GetFileContentByRev(string rev, string path)
+    {
+        // The whole `rev:path` token must be quoted, not just the path: `HEAD:"x"` is read
+        // by git as a literal quoted path and never matches anything.
+        var quoted = $"\"{rev}:{path.Replace("\"", "\\\"")}\"";
+        var result = Cmd.Run(GIT, $"show {quoted}", Directory, Cmd.LongTimeoutMs);
+        // A path absent from that revision is normal (added/deleted file), not a failure.
+        if (!result.Succeeded) return new CommandResult { ExitCode = 0, Output = string.Empty, Error = string.Empty };
+        return result;
+    }
+
     public CommandResult Push(string branchName)
     {
         return Cmd.Run(GIT, $"push -u origin {branchName}", Directory, Cmd.LongTimeoutMs);
