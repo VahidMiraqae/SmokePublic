@@ -259,6 +259,7 @@ export default function Diff() {
               diffViewMode={split ? DiffModeEnum.Split : DiffModeEnum.Unified}
               diffViewTheme={theme}
               diffViewWrap
+              diffViewHighlight
             />
           )}
         </div>
