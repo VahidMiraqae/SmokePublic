@@ -199,8 +199,10 @@ export default function Jira() {
     if (!task) return
     setBusy(true)
     try {
+      // /api/jira/timer/correct returns the state itself (unlike /logtime,
+      // which wraps it in { message, state }), so apply the response directly.
       const r = await jiraApi.correctTime(task.id, seconds)
-      if (r.state) apply(r.state)
+      if (r) apply(r)
       toast(`Set tracked time on ${task.key} to ${formatDuration(seconds)}.`)
     } catch (e) {
       toast(e.message, 'error')
