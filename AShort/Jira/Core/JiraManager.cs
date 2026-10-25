@@ -94,6 +94,11 @@ public class JiraManager : IDisposable
     private readonly Dictionary<string, DisplayTask> _detachedRunning = new();
     private readonly HashSet<string> _hiddenColumns = new(StringComparer.OrdinalIgnoreCase);
 
+    // Tickets the user pinned, in pin order. Kept as ids only: the row itself
+    // comes from the current results, so a pinned ticket that the JQL no longer
+    // returns simply has nothing to show at the bottom.
+    private readonly List<string> _pinnedTaskIds = new();
+
     // Column key to display-variant index. Nullable-safe: an older settings file
     // may carry an explicit null.
     private readonly Dictionary<string, int> _columnViews =
@@ -128,6 +133,14 @@ public class JiraManager : IDisposable
         if (_settings.ColumnViews is not null)
         {
             foreach (var (key, view) in _settings.ColumnViews) _columnViews[key] = view;
+        }
+
+        if (_settings.PinnedTaskIds is not null)
+        {
+            foreach (var id in _settings.PinnedTaskIds)
+            {
+                if (!string.IsNullOrWhiteSpace(id)) _pinnedTaskIds.Add(id);
+            }
         }
 
         _currentDay = TodayKey();
@@ -996,6 +1009,35 @@ public class JiraManager : IDisposable
         SaveSettingsLocked();
     }
 
+    // --- Pinned tickets ---
+
+    /// <summary>Tickets shown at the bottom of the grid regardless of where the
+    /// JQL would sort them, in the order the user pinned them.</summary>
+    public IReadOnlyList<string> PinnedTaskIds
+    {
+        get { lock (_lock) return _pinnedTaskIds.ToArray(); }
+    }
+
+    /// <summary>Pins a ticket to the bottom, or unpins it. Returns false when the
+    /// id is empty. Pinning twice is a no-op, so the order stays as first pinned.</summary>
+    public bool SetPinned(string taskId, bool pinned)
+    {
+        if (string.IsNullOrWhiteSpace(taskId)) return false;
+
+        lock (_lock)
+        {
+            var index = _pinnedTaskIds.IndexOf(taskId);
+            if (pinned && index < 0) _pinnedTaskIds.Add(taskId);
+            else if (!pinned && index >= 0) _pinnedTaskIds.RemoveAt(index);
+            else return true;
+
+            _settings.PinnedTaskIds = _pinnedTaskIds.ToList();
+        }
+
+        SaveSettingsLocked();
+        return true;
+    }
+
     // --- Column visibility ---
 
     public void SetColumnVisible(string key, bool visible)
@@ -1164,6 +1206,7 @@ public class JiraManager : IDisposable
                 savedQueryName = _settings.SavedQueryName,
                 tasks,
                 detachedRunning,
+                pinnedTaskIds = _pinnedTaskIds.ToList(),
                 columns,
                 columnViews = new Dictionary<string, int>(_columnViews, StringComparer.OrdinalIgnoreCase),
                 statusColors = new Dictionary<string, string>(_settings.StatusColors ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase),

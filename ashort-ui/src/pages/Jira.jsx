@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
   LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette, Link2, MoreVertical,
+  Pin, PinOff,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -150,6 +151,12 @@ export default function Jira() {
     await run(() => jiraApi.toggleTimer(taskId))
   }
 
+  // Pinning only reorders rows; the server stores the ids so the order
+  // survives a restart and a query change.
+  async function togglePinned(task) {
+    await run(() => jiraApi.setPinned(task.id, !task.pinned))
+  }
+
   async function submitLogTime(description) {
     const task = logTimeTask
     setLogTimeTask(null)
@@ -255,23 +262,39 @@ export default function Jira() {
 
   const tasks = useMemo(() => {
     const list = state?.tasks ?? []
-    return list.map((t) => {
+    const pinned = state?.pinnedTaskIds ?? []
+    const rows = list.map((t) => {
       const createdAgo = formatAgo(t.created)
-      if (!t.isTimerRunning) return { ...t, createdAgo }
+      const rest = { ...t, createdAgo, pinned: pinned.includes(t.id) }
+      if (!t.isTimerRunning) return rest
 
       // The Log button offer is whole minutes, matching what the server
       // posts; leftover seconds are not something Jira can record.
       const timedSeconds = t.timedSeconds + drift
       const pendingSeconds = Math.floor(Math.max(0, t.pendingSeconds + drift) / 60) * 60
       return {
-        ...t,
-        createdAgo,
+        ...rest,
         timedSeconds,
         timedLabel: formatDuration(timedSeconds),
         pendingSeconds,
         logButtonLabel: formatDuration(pendingSeconds),
         canLogTime: pendingSeconds >= 60,
       }
+    })
+
+    // Pinned tickets sink to the bottom in the order they were pinned, so the
+    // JQL's own ORDER BY keeps deciding the rest of the list.
+    const rank = (t) => {
+      const i = pinned.indexOf(t.id)
+      return i < 0 ? -1 : i
+    }
+    return rows.sort((a, b) => {
+      const ra = rank(a)
+      const rb = rank(b)
+      if (ra < 0 && rb < 0) return 0
+      if (ra < 0) return -1
+      if (rb < 0) return 1
+      return ra - rb
     })
   }, [state, drift])
 
@@ -404,7 +427,8 @@ export default function Jira() {
             </thead>
             <tbody>
               {tasks.map((t) => (
-                <tr key={t.id} className={t.isTimerRunning ? 'running' : ''}
+                <tr key={t.id}
+                    className={[t.isTimerRunning ? 'running' : '', t.pinned ? 'pinned' : ''].filter(Boolean).join(' ')}
                     onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
                   {/* Headerless leading cell: start/stop only, so the time
                       column beside it stays vertically aligned. */}
@@ -535,6 +559,11 @@ Examples:
           <div className="jira-menu" role="menu"
                style={{ position: 'fixed', top: menu.top, right: menu.right }}>
             <button className="jira-menu-item" role="menuitem"
+                    onClick={() => { const task = menu.task; setMenu(null); togglePinned(task) }}>
+              {menu.task.pinned ? <PinOff /> : <Pin />}
+              {menu.task.pinned ? 'Unpin ticket' : 'Pin to bottom'}
+            </button>
+            <button className="jira-menu-item" role="menuitem"
                     onClick={() => { const task = menu.task; setMenu(null); setCorrectTimeTask(task) }}>
               <Clock /> Correct time
             </button>
@@ -555,21 +584,139 @@ Examples:
   )
 }
 
-// Words offered by the JQL box's autocompletion. A static pool keeps the
-// feature offline and predictable: field names, operators, functions and the
-// status values the default query already uses.
-const JQL_WORDS = [
-  'project', 'assignee', 'reporter', 'status', 'priority', 'summary', 'text',
-  'created', 'updated', 'labels', 'issuetype', 'resolution', 'duedate',
-  'AND', 'OR', 'NOT', 'ORDER BY', 'ASC', 'DESC',
-  '=', '!=', '>', '>=', '<', '<=', '~', 'in', 'not in', 'is', 'is not',
-  'currentUser()', 'now()', 'startOfDay()', 'startOfWeek()',
-  'Done', 'Closed', 'Cancelled', 'In Progress', 'To Do',
+// The JQL vocabulary, grouped by what a caret position can expect. It is
+// static and offline: no Jira round-trip per keystroke, same list for everyone.
+// Field names are lowercase because JQL is case-sensitive for them.
+const JQL_FIELDS = [
+  'project', 'assignee', 'reporter', 'creator', 'status', 'priority', 'summary', 'text',
+  'description', 'comment', 'environment', 'labels', 'issuetype', 'resolution',
+  'created', 'updated', 'resolved', 'duedate', 'resolutiondate', 'lastViewed',
+  'component', 'components', 'fixversion', 'fixversions', 'affectedversion', 'versions',
+  'watcher', 'voter', 'votes', 'watches', 'attachments', 'subtasks', 'parent', 'key',
+  'timespent', 'timeestimate', 'timeoriginalestimate', 'remainingEstimate',
+  'originalEstimate', 'worklogauthor', 'worklogdate', 'sprint', 'epic link',
 ]
 
+const JQL_OPERATORS = [
+  '=', '!=', '>', '>=', '<', '<=', '~', '!~',
+  'in', 'not in', 'is', 'is not', 'changed',
+  'AND', 'OR', 'NOT', 'ORDER BY', 'ASC', 'DESC',
+]
+
+const JQL_FUNCTIONS = [
+  'currentUser()', 'now()', 'startOfDay()', 'endOfDay()', 'startOfWeek()', 'endOfWeek()',
+  'startOfMonth()', 'endOfMonth()', 'startOfYear()', 'endOfYear()',
+  'openSprints()', 'closedSprints()', 'futureSprints()',
+  'releasedVersions()', 'unreleasedVersions()', 'latestReleasedVersion()',
+  'membersOf()', 'linkedIssues()', 'votedIssues()', 'watchedIssues()',
+  'projectsLeadByUser()', 'issuesWithRemoteLinks()',
+]
+
+const JQL_VALUES = [
+  'Done', 'Closed', 'Cancelled', 'In Progress', 'To Do', 'Open', 'Reopened', 'In Review',
+  'Blocked', 'Resolved',
+  'Highest', 'High', 'Medium', 'Low', 'Lowest', 'Blocker', 'Critical', 'Major', 'Minor',
+  'Trivial', 'Bug', 'Task', 'Story', 'Epic', 'Sub-task', 'Improvement', 'New Feature',
+  'Fixed', "Won't Fix", 'Duplicate', 'Incomplete', 'Cannot Reproduce', 'Unresolved',
+]
+
+// Flat (word, group) list, built once so ranking never re-scans the groups.
+const JQL_VOCAB = [
+  ...JQL_FIELDS.map((w) => ({ w, group: 'field' })),
+  ...JQL_OPERATORS.map((w) => ({ w, group: 'operator' })),
+  ...JQL_FUNCTIONS.map((w) => ({ w, group: 'function' })),
+  ...JQL_VALUES.map((w) => ({ w, group: 'value' })),
+]
+
+const JQL_FIELD_WORDS = new Set(JQL_FIELDS.map((w) => w.toLowerCase()))
+
+// What the next word should be, judged by the last complete token. The groups
+// are offered in this order: after a field comes an operator, after an
+// operator a value or function, after AND/OR/NOT a field again.
+function expectedGroups(text) {
+  const tokens = text.trim().split(/\s+/).filter(Boolean)
+  // A trailing "(" or "," still belongs to the previous token's clause:
+  // "status in (" expects values, "AND (" expects fields.
+  let i = tokens.length - 1
+  while (i >= 0 && /^[(,]+$/.test(tokens[i])) i -= 1
+  const last = i >= 0 ? tokens[i].toLowerCase() : ''
+  if (!last) return ['field', 'operator']
+  if (last === 'and' || last === 'or' || last === 'not') return ['field', 'function']
+  if (last === 'by') return ['field']
+  if (JQL_FIELD_WORDS.has(last)) return ['operator']
+  if (last === 'in' || last === 'is' || last === 'changed' || /[=<>~]$/.test(last)) {
+    return ['value', 'function']
+  }
+  return ['field', 'value', 'operator', 'function']
+}
+
+// Ranked suggestions for the caret: the word being typed is matched by prefix,
+// and from three characters also by substring ("gress" finds "In Progress").
+// Words from an expected group sort ahead of the rest.
+function completeJql(before, prefix) {
+  const lower = prefix.toLowerCase()
+  const expected = new Set(expectedGroups(before.slice(0, before.length - prefix.length)))
+  const scored = []
+  for (const { w, group } of JQL_VOCAB) {
+    const wl = w.toLowerCase()
+    if (!lower) {
+      if (expected.has(group)) scored.push({ w, group, score: 0 })
+      continue
+    }
+    if (wl === lower) continue
+    const starts = wl.startsWith(lower)
+    if (!starts && !(lower.length >= 3 && wl.includes(lower))) continue
+    scored.push({ w, group, score: (expected.has(group) ? 0 : 2) + (starts ? 0 : 1) })
+  }
+  scored.sort((a, b) => a.score - b.score)
+  const seen = new Set()
+  const out = []
+  for (const { w, group } of scored) {
+    if (seen.has(w)) continue
+    seen.add(w)
+    out.push({ word: w, insert: jqlInsert(w, group) })
+    if (out.length >= 10) break
+  }
+  return out
+}
+
+// What actually gets typed for a suggestion. JQL wants quotes around
+// multi-word field names and values but not around multi-word operators such
+// as "not in" or "ORDER BY", so only those stay bare.
+function jqlInsert(word, group) {
+  if (group === 'operator' || !/\s/.test(word)) return word
+  return `"${word}"`
+}
+
+// The part of the query a suggestion would replace: the longest tail of the
+// text before the caret that could still grow into a vocabulary word. Matching
+// the vocabulary instead of splitting on spaces is what lets "In Pro" complete
+// to "In Progress" as one unit, and stopping at the longest such tail keeps
+// the words before it intact. After whitespace or a bracket the caret starts a
+// fresh word, and text that can never match is returned whole, so accepting a
+// suggestion always replaces exactly the word the caret is in.
+function currentPrefix(before) {
+  if (!before || /[\s(,]$/.test(before)) return ''
+  const lower = before.toLowerCase()
+  const boundary = (start) => start === 0 || /[\s(,]/.test(lower[start - 1])
+  let len = 0
+  for (const { w } of JQL_VOCAB) {
+    const wl = w.toLowerCase()
+    for (let n = Math.min(wl.length, lower.length); n > len; n -= 1) {
+      if (!boundary(lower.length - n)) continue
+      if (wl.startsWith(lower.slice(-n))) { len = n; break }
+    }
+  }
+  if (len > 0) return before.slice(before.length - len)
+  return before.match(/[A-Za-z0-9_]+$/)?.[0] ?? ''
+}
+
 // JQL box with inline suggestions. Only the word at the caret is matched, so
-// editing mid-query behaves the same as typing at the end. Up/Down move,
-// Tab/Enter accept, Escape dismisses; Enter with no suggestion runs the query.
+// editing mid-query behaves the same as typing at the end. The list is
+// context-aware: after a field it offers operators, after an operator values
+// and functions, and a blank word at a clause start lists the fields.
+// Up/Down move, Tab always accepts, Enter accepts only while a word is being
+// typed so it can still run the query, Escape dismisses.
 function JqlInput({ value, onChange, onSubmit }) {
   const inputRef = useRef(null)
   const [open, setOpen] = useState(false)
@@ -577,28 +724,27 @@ function JqlInput({ value, onChange, onSubmit }) {
   const [caret, setCaret] = useState(0)
 
   const before = value.slice(0, caret)
-  const match = before.match(/[A-Za-z_()]+$/)
-  const prefix = match ? match[0] : ''
+  const prefix = currentPrefix(before)
 
   const suggestions = useMemo(() => {
-    if (!open || !prefix) return []
-    const lower = prefix.toLowerCase()
-    const seen = new Set()
-    return JQL_WORDS.filter((w) => {
-      const wl = w.toLowerCase()
-      if (!wl.startsWith(lower) || wl === lower || seen.has(w)) return false
-      seen.add(w)
-      return true
-    }).slice(0, 8)
-  }, [open, prefix])
+    if (!open) return []
+    return completeJql(before, prefix)
+  }, [open, before, prefix])
 
-  function accept(word) {
+  function accept(suggestion) {
+    if (!suggestion) return
     const start = caret - prefix.length
-    const next = value.slice(0, start) + word + value.slice(caret)
+    const rest = value.slice(caret)
+    // Follow a finished word with a space so the next list (operators after a
+    // field, say) appears without another keystroke.
+    const tail = rest === '' || !/^[\s),]/.test(rest) ? ' ' : ''
+    const next = value.slice(0, start) + suggestion.insert + tail + rest
     onChange(next)
-    const pos = start + word.length
+    const pos = start + suggestion.insert.length + tail.length
     setCaret(pos)
-    setOpen(false)
+    setActive(0)
+    // Keep the list open so the follow-up suggestions are one keystroke away.
+    setOpen(tail !== '')
     // React paints the new value asynchronously; move the caret afterwards.
     requestAnimationFrame(() => {
       const el = inputRef.current
@@ -614,26 +760,28 @@ function JqlInput({ value, onChange, onSubmit }) {
   }
 
   function handleKeyDown(e) {
-    if (open && suggestions.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        setActive((i) => (i + 1) % suggestions.length)
-        return
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        setActive((i) => (i - 1 + suggestions.length) % suggestions.length)
-        return
-      }
-      if (e.key === 'Tab' || e.key === 'Enter') {
-        e.preventDefault()
-        accept(suggestions[active])
-        return
-      }
-      if (e.key === 'Escape') {
-        setOpen(false)
-        return
-      }
+    const has = open && suggestions.length > 0
+    if (has && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setActive((i) => (i + step + suggestions.length) % suggestions.length)
+      return
+    }
+    if (has && e.key === 'Tab') {
+      e.preventDefault()
+      accept(suggestions[Math.min(active, suggestions.length - 1)])
+      return
+    }
+    // Enter accepts only while a word is being typed; on an empty word it
+    // means "run the query", which is what the user asked for by pressing it.
+    if (has && e.key === 'Enter' && prefix) {
+      e.preventDefault()
+      accept(suggestions[Math.min(active, suggestions.length - 1)])
+      return
+    }
+    if (e.key === 'Escape') {
+      setOpen(false)
+      return
     }
     if (e.key === 'Enter') {
       setOpen(false)
@@ -657,15 +805,15 @@ function JqlInput({ value, onChange, onSubmit }) {
       />
       {open && suggestions.length > 0 && (
         <ul className="jql-suggest" role="listbox">
-          {suggestions.map((w, i) => (
+          {suggestions.map((s, i) => (
             <li
-              key={w}
+              key={s.word}
               role="option"
               aria-selected={i === active}
               className={i === active ? 'active' : undefined}
-              onMouseDown={(e) => { e.preventDefault(); accept(w) }}
+              onMouseDown={(e) => { e.preventDefault(); accept(s) }}
             >
-              {w}
+              {s.word}
             </li>
           ))}
         </ul>

@@ -69,6 +69,13 @@ public class JiraLogTimeRequest
     public string Description { get; set; } = string.Empty;
 }
 
+public class JiraPinRequest
+{
+    public string TaskId { get; set; } = string.Empty;
+    /// <summary>True pins the ticket to the bottom, false unpins it.</summary>
+    public bool Pinned { get; set; }
+}
+
 [ApiController]
 public class JiraController : ControllerBase
 {
@@ -123,6 +130,15 @@ public class JiraController : ControllerBase
     public IActionResult DeleteQuery([FromBody] JiraDeleteQueryRequest request)
     {
         _jira.DeleteQuery(request.Name);
+        return Ok(_jira.GetState());
+    }
+
+    [HttpPut("/api/jira/pin")]
+    public IActionResult SetPinned([FromBody] JiraPinRequest request)
+    {
+        if (!_jira.SetPinned(request.TaskId, request.Pinned))
+            return BadRequest(new { error = new { code = "ERR_JIRA_PIN", message = "A task id is required." } });
+
         return Ok(_jira.GetState());
     }
 

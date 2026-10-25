@@ -31,6 +31,11 @@ public class JiraSettings
 
     public List<SavedQuery> SavedQueries { get; set; } = new();
 
+    /// <summary>Ids of tickets pinned to the bottom of the grid, in the order they
+    /// were pinned. Kept across restarts and query changes; a pinned ticket the
+    /// current JQL no longer returns simply has no row to pin.</summary>
+    public List<string> PinnedTaskIds { get; set; } = new();
+
     /// <summary>The JQL currently in effect, so a restart resumes the same view.</summary>
     public string? JqlSearch { get; set; }
 

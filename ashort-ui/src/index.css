@@ -409,6 +409,10 @@ tbody tr.running,
 [data-theme='dark'] tbody tr.running,
 [data-theme='dark'] .jira-scroll tbody tr.running:hover { background: #2c2a1c; }
 
+/* A pinned ticket sits at the bottom of the grid. A left accent bar marks it
+   without competing with the running-timer tint, which wins when both apply. */
+.jira-scroll tbody tr.pinned { box-shadow: inset 2px 0 0 var(--accent); }
+
 /* Jira avatars, proxied through AShort. Sized to the row so the table height
    does not jump when a person column cycles to this view. */
 .jira-avatar { width: 20px; height: 20px; border-radius: 50%; display: block; object-fit: cover; }

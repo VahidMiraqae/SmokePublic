@@ -153,6 +153,8 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/column-view', { method: 'PUT', body: JSON.stringify({ key, view }) }),
   setColor: (kind, name, color) =>
     request(backends.ashort, '/api/jira/colors', { method: 'PUT', body: JSON.stringify({ kind, name, color }) }),
+  setPinned: (taskId, pinned) =>
+    request(backends.ashort, '/api/jira/pin', { method: 'PUT', body: JSON.stringify({ taskId, pinned }) }),
   toggleTimer: (taskId) =>
     request(backends.ashort, '/api/jira/timer/toggle', { method: 'POST', body: JSON.stringify({ taskId }) }),
   correctTime: (taskId, seconds) =>
