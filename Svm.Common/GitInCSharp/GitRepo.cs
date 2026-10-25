@@ -201,6 +201,18 @@ public class GitRepo
         return result.Succeeded;
     }
 
+    /// <summary>
+    /// Number of commits on <paramref name="branchName"/> that are not on its remote-tracking ref.
+    /// Returns -1 when the count can't be determined (no remote-tracking ref, or git failed).
+    /// Positional, so it is correct for any page of `git log --skip` -- unlike reading the
+    /// `%D` decoration, which only marks the boundary on the page that contains it.
+    /// </summary>
+    public int GetUnpushedCount(string branchName, string remoteName = "origin")
+    {
+        var result = Cmd.Run(GIT, $"rev-list --count refs/remotes/{remoteName}/{branchName}..{branchName}", Directory);
+        return result.Succeeded && int.TryParse(result.Output?.Trim(), out var n) ? n : -1;
+    }
+
     public CommandResult Reset(string commitId)
     {
         return Cmd.Run(GIT, $"reset {commitId}", Directory);
@@ -280,9 +292,10 @@ public class GitRepo
     /// used to parse by splitting on the literal word "commit"; a message that happened to contain
     /// that word, e.g. "initial commit", silently truncated itself at parse time).
     /// </summary>
-    public string GetLog(string name, int howMany = 10)
+    public string GetLog(string name, int howMany = 10, int skip = 0)
     {
-        var result = Cmd.Run(GIT, $@"log {name} -{howMany} --pretty=format:""%H%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e""", Directory);
+        var skipArg = skip > 0 ? $" --skip={skip}" : string.Empty;
+        var result = Cmd.Run(GIT, $@"log {name} -{howMany}{skipArg} --pretty=format:""%H%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e""", Directory);
         return result.Output;
     }
 

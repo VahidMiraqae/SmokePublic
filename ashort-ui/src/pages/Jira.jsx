@@ -36,9 +36,8 @@ export default function Jira() {
   const [password, setPassword] = useState('')
 
   // Stable identity: functional updates read the previous value instead of
-  // closing over `host`/`username`. A dependency on those made `refresh`
-  // (and therefore the mount effect) change on every keystroke in the login
-  // form, re-fetching state per character typed.
+  // closing over `host`/`username`, so `apply` never changes and the mount
+  // effect cannot re-run on every keystroke in the login form.
   // When the last server snapshot arrived. Elapsed timers are derived from
   // this instead of re-fetching the whole table every second.
   const receivedAtRef = useRef(Date.now())
@@ -54,17 +53,29 @@ export default function Jira() {
     setUsername((prev) => (s.username && !prev ? s.username : prev))
   }, [])
 
-  const refresh = useCallback(async () => {
-    try {
-      apply(await jiraApi.getState())
-    } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setLoading(false)
+  // Arriving on the page should show fresh issues, not the snapshot left over
+  // from the last visit, so a logged-in session also asks the server to
+  // re-run the JQL before the table renders.
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const s = await jiraApi.getState()
+        if (cancelled) return
+        apply(s)
+        if (s?.loggedIn) {
+          const fresh = await jiraApi.refresh()
+          if (!cancelled) apply(fresh)
+        }
+      } catch (e) {
+        if (!cancelled) toast(e.message, 'error')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     }
+    load()
+    return () => { cancelled = true }
   }, [apply, toast])
-
-  useEffect(() => { refresh() }, [refresh])
 
   // Tick the elapsed time locally while any timer runs. This replaced a 1 Hz
   // getState() poll that rebuilt and re-sent every row once a second.
@@ -345,12 +356,7 @@ export default function Jira() {
 
       <div className="section">
         <div className="flex gap-8 items-center jira-toolbar">
-          <input
-            value={jql}
-            onChange={(e) => setJql(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') runQuery() }}
-            placeholder="JQL query"
-          />
+          <JqlInput value={jql} onChange={setJql} onSubmit={runQuery} />
           <button className="btn btn-secondary btn-icon" onClick={runQuery} disabled={busy} title="Run query"><RefreshCw /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => setHelpOpen(true)} title="Query syntax help"><HelpCircle /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => setSaveQueryOpen(true)} title="Save current query"><BookmarkPlus /></button>
@@ -544,6 +550,125 @@ Examples:
           onCancel={() => setCorrectTimeTask(null)}
           onSave={submitCorrectTime}
         />
+      )}
+    </div>
+  )
+}
+
+// Words offered by the JQL box's autocompletion. A static pool keeps the
+// feature offline and predictable: field names, operators, functions and the
+// status values the default query already uses.
+const JQL_WORDS = [
+  'project', 'assignee', 'reporter', 'status', 'priority', 'summary', 'text',
+  'created', 'updated', 'labels', 'issuetype', 'resolution', 'duedate',
+  'AND', 'OR', 'NOT', 'ORDER BY', 'ASC', 'DESC',
+  '=', '!=', '>', '>=', '<', '<=', '~', 'in', 'not in', 'is', 'is not',
+  'currentUser()', 'now()', 'startOfDay()', 'startOfWeek()',
+  'Done', 'Closed', 'Cancelled', 'In Progress', 'To Do',
+]
+
+// JQL box with inline suggestions. Only the word at the caret is matched, so
+// editing mid-query behaves the same as typing at the end. Up/Down move,
+// Tab/Enter accept, Escape dismisses; Enter with no suggestion runs the query.
+function JqlInput({ value, onChange, onSubmit }) {
+  const inputRef = useRef(null)
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [caret, setCaret] = useState(0)
+
+  const before = value.slice(0, caret)
+  const match = before.match(/[A-Za-z_()]+$/)
+  const prefix = match ? match[0] : ''
+
+  const suggestions = useMemo(() => {
+    if (!open || !prefix) return []
+    const lower = prefix.toLowerCase()
+    const seen = new Set()
+    return JQL_WORDS.filter((w) => {
+      const wl = w.toLowerCase()
+      if (!wl.startsWith(lower) || wl === lower || seen.has(w)) return false
+      seen.add(w)
+      return true
+    }).slice(0, 8)
+  }, [open, prefix])
+
+  function accept(word) {
+    const start = caret - prefix.length
+    const next = value.slice(0, start) + word + value.slice(caret)
+    onChange(next)
+    const pos = start + word.length
+    setCaret(pos)
+    setOpen(false)
+    // React paints the new value asynchronously; move the caret afterwards.
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (el) { el.focus(); el.setSelectionRange(pos, pos) }
+    })
+  }
+
+  function handleChange(e) {
+    onChange(e.target.value)
+    setCaret(e.target.selectionStart ?? e.target.value.length)
+    setOpen(true)
+    setActive(0)
+  }
+
+  function handleKeyDown(e) {
+    if (open && suggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setActive((i) => (i + 1) % suggestions.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setActive((i) => (i - 1 + suggestions.length) % suggestions.length)
+        return
+      }
+      if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault()
+        accept(suggestions[active])
+        return
+      }
+      if (e.key === 'Escape') {
+        setOpen(false)
+        return
+      }
+    }
+    if (e.key === 'Enter') {
+      setOpen(false)
+      onSubmit()
+    }
+  }
+
+  return (
+    <div className="jql-input">
+      <input
+        ref={inputRef}
+        value={value}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+        onClick={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+        onBlur={() => setOpen(false)}
+        placeholder="JQL query"
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {open && suggestions.length > 0 && (
+        <ul className="jql-suggest" role="listbox">
+          {suggestions.map((w, i) => (
+            <li
+              key={w}
+              role="option"
+              aria-selected={i === active}
+              className={i === active ? 'active' : undefined}
+              onMouseDown={(e) => { e.preventDefault(); accept(w) }}
+            >
+              {w}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

@@ -31,6 +31,7 @@ public class GitAllExpandedRequest { public string Id { get; set; } = string.Emp
 public class GitMergeRequestRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public string Target { get; set; } = string.Empty; }
 
 public class GitDeleteBranchesRequest { public string Id { get; set; } = string.Empty; public string[] Branches { get; set; } = System.Array.Empty<string>(); public bool Force { get; set; } public bool Local { get; set; } public bool Remote { get; set; } }
+public class GitCommitPageRequest { public string Id { get; set; } = string.Empty; public int Skip { get; set; } public int Count { get; set; } }
 public class GitDiffFilesRequest { public string Id { get; set; } = string.Empty; public string Mode { get; set; } = "working"; public string? Commit { get; set; } }
 public class GitDiffPatchRequest { public string Id { get; set; } = string.Empty; public string Mode { get; set; } = "working"; public string? Commit { get; set; } public string Path { get; set; } = string.Empty; public string? OldPath { get; set; } }
 
@@ -48,6 +49,13 @@ public class GitController : ControllerBase
     public IActionResult GetRepo(string id)
     {
         var s = _git.GetRepoState(id);
+        return s is null ? NotFound() : Ok(s);
+    }
+
+    [HttpPost("/api/git/commits")]
+    public IActionResult GetCommitPage([FromBody] GitCommitPageRequest r)
+    {
+        var s = _git.GetCommitPage(r.Id, r.Skip, r.Count);
         return s is null ? NotFound() : Ok(s);
     }
 

@@ -103,6 +103,9 @@ public class GitManager
 
     public object? GetRepoState(string id) => Get(id)?.ToDto();
 
+    /// <summary>One page of commits for the selected branch, used by infinite scroll.</summary>
+    public object? GetCommitPage(string id, int skip, int count) => Get(id)?.GetCommitPage(skip, count);
+
     private RepoState? Get(string id)
     {
         lock (_lock)
@@ -768,7 +771,7 @@ public class GitManager
 
     private sealed class RepoState
     {
-        private const int CommitCount = 10;
+        private const int CommitCount = 50;
 
         public GitRepoConfig Config { get; }
         public GitRepo Repo { get; private set; }
@@ -1064,11 +1067,19 @@ public class GitManager
             }
         }
 
-        private List<object> Commits()
+        private List<object> Commits(int skip = 0, int count = CommitCount)
         {
             var branch = SelectedBranch ?? CheckedOut()?.Name;
             if (branch is null) return new List<object>();
-            return GitCommitLog.Parse(Repo.GetLog(branch, CommitCount)).Select(c => (object)new
+            var parsed = GitCommitLog.Parse(Repo.GetLog(branch, count, skip));
+            // IsLocal is positional: everything above the remote-tracking ref's tip is
+            // unpushed. GitCommitLog.Parse can only mark that boundary on the page that
+            // actually contains the origin/ decoration, so a paged log would flag every
+            // appended commit as unpushed. Override with the global index when known.
+            var unpushed = Repo.GetUnpushedCount(branch);
+            if (unpushed >= 0)
+                for (var i = 0; i < parsed.Count; i++) parsed[i].IsLocal = skip + i < unpushed;
+            return parsed.Select(c => (object)new
             {
                 id = c.Id,
                 shortId = c.ShortId,
@@ -1078,6 +1089,17 @@ public class GitManager
                 message = c.Message,
                 isLocal = c.IsLocal,
             }).ToList();
+        }
+
+        /// <summary>One page of the selected branch's commits for infinite scroll.</summary>
+        public object GetCommitPage(int skip, int count)
+        {
+            if (count <= 0) count = CommitCount;
+            // Ask for one extra to know whether another page exists.
+            var commits = Commits(skip, count + 1);
+            var hasMore = commits.Count > count;
+            if (hasMore) commits = commits.Take(count).ToList();
+            return new { commits, hasMore };
         }
 
         private object BranchDto(GitBranch b) => new

@@ -168,6 +168,7 @@ const gitPut = (url, body) => request(backends.ashort, url, { method: 'PUT', bod
 export const gitApi = {
   getState: () => request(backends.ashort, '/api/git/state'),
   getRepo: (id) => request(backends.ashort, `/api/git/repo/${id}`),
+  getCommitPage: (id, skip, count) => gitPost('/api/git/commits', { id, skip, count }),
   addRepo: (directory) => gitPost('/api/git/repo', { directory }),
   closeRepo: (id) => gitPost('/api/git/repo/close', { id }),
   setDirectory: (id, directory) => gitPut('/api/git/repo/directory', { id, directory }),

@@ -237,7 +237,64 @@ function RepoView({ repo, busy, run, setDialog }) {
   const columnsRef = useRef(null)
   const filterTimer = useRef(null)
   const branchScrollRef = useRef(null)
+  const commitListRef = useRef(null)
+  const commitSentinelRef = useRef(null)
   const [pendingReveal, setPendingReveal] = useState(null)
+
+  // Infinite scroll over the commits list. The repo DTO already carries the
+  // first page (repo.commits); these track the extra pages we append.
+  const COMMIT_PAGE_SIZE = 50
+  const [extraCommits, setExtraCommits] = useState([])
+  const [commitsHasMore, setCommitsHasMore] = useState(true)
+  const [commitsLoading, setCommitsLoading] = useState(false)
+  const commitsBranchRef = useRef(null)
+  const commitsLoadingRef = useRef(false)
+
+  // Reset appended pages only when the repo, branch, or newest commit changes
+  // (the repo polls every few seconds, which rebuilds the commits array
+  // identity without the history actually changing).
+  const firstCommitId = repo.commits?.[0]?.id ?? null
+  useEffect(() => {
+    setExtraCommits([])
+    setCommitsHasMore((repo.commits?.length ?? 0) >= COMMIT_PAGE_SIZE)
+    commitsBranchRef.current = repo.selectedBranch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo.id, repo.selectedBranch, firstCommitId])
+
+  const loadMoreCommits = useCallback(async () => {
+    if (commitsLoadingRef.current || !commitsHasMore) return
+    const branch = commitsBranchRef.current
+    if (!branch || branch !== repo.selectedBranch) return
+    commitsLoadingRef.current = true
+    setCommitsLoading(true)
+    try {
+      const skip = (repo.commits?.length ?? 0) + extraCommits.length
+      const r = await gitApi.getCommitPage(repo.id, skip, COMMIT_PAGE_SIZE)
+      // Drop the page if the user switched branches while it was in flight.
+      if (commitsBranchRef.current !== repo.selectedBranch) return
+      setExtraCommits((prev) => prev.concat(r.commits || []))
+      setCommitsHasMore(Boolean(r.hasMore))
+    } catch {
+      // keep what we have; the user can scroll again to retry
+    } finally {
+      commitsLoadingRef.current = false
+      setCommitsLoading(false)
+    }
+  }, [repo.id, repo.selectedBranch, repo.commits, extraCommits, commitsHasMore, COMMIT_PAGE_SIZE])
+
+  // Load the next page when the sentinel under the list scrolls into view.
+  useEffect(() => {
+    const root = commitListRef.current
+    const target = commitSentinelRef.current
+    if (!root || !target || !commitsHasMore) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) loadMoreCommits()
+    }, { root, rootMargin: '200px' })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [loadMoreCommits, commitsHasMore, repo.id])
+
+  const allCommits = extraCommits.length ? [...(repo.commits || []), ...extraCommits] : (repo.commits || [])
 
   function startResize(e) {
     e.preventDefault()
@@ -427,11 +484,13 @@ function RepoView({ repo, busy, run, setDialog }) {
               <button className="btn btn-ghost btn-icon btn-sm" title={`Dates: ${dateMode} — click to switch`}
                       onClick={toggleDateMode}><Clock /></button>
             </div>
-            <div className="commit-list">
-              {repo.commits.map((c) => (
+            <div className="commit-list" ref={commitListRef}>
+              {allCommits.map((c) => (
                 <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode} />
               ))}
-              {repo.commits.length === 0 && <p className="text-secondary">No commits.</p>}
+              {allCommits.length === 0 && <p className="text-secondary">No commits.</p>}
+              {commitsHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
+              {commitsLoading && <p className="text-secondary commit-loading">Loading more…</p>}
             </div>
           </div>
         </div>

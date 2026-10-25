@@ -350,6 +350,24 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .jira-toolbar { flex-wrap: wrap; }
 .jira-toolbar input { flex: 1 1 260px; min-width: 200px; }
 
+/* JQL box sits in a relative wrapper so its suggestion list can anchor under
+   the caret's line without moving the toolbar buttons around it. */
+.jql-input { position: relative; flex: 1 1 260px; min-width: 200px; display: flex; }
+.jql-input input { width: 100%; }
+.jql-suggest {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 10;
+  margin: 2px 0 0; padding: 4px; list-style: none;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  max-height: 220px; overflow-y: auto;
+}
+.jql-suggest li {
+  padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  font-family: Consolas, 'Courier New', monospace; font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.jql-suggest li.active, .jql-suggest li:hover { background: var(--row-hover); }
+
 /* Auto layout: every column fits its own content. Summary is the only one
    that absorbs the leftover width and ellipsizes. The timing cells get a
    min-width so a ticking clock cannot grow its column. */
@@ -559,6 +577,8 @@ tbody tr.running,
 .mono { font-family: Consolas, 'Courier New', monospace; }
 
 .commit-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.commit-sentinel { height: 1px; flex: 0 0 auto; }
+.commit-loading { font-size: 12px; padding: 6px 4px; text-align: center; }
 .commit-row { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; border-radius: var(--radius); }
 .commit-row svg { width: 12px; height: 12px; flex: 0 0 auto; }
 .commit-hash { flex: 0 0 auto; font-size: 11px; }
