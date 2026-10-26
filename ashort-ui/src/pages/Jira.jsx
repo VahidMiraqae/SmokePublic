@@ -355,9 +355,19 @@ export default function Jira() {
     return 0
   }
 
+  // Pinned tickets live in the fixed bar at the bottom, not in the grid, so they
+  // stay visible no matter where the table is scrolled. The server sends them
+  // separately, so they are shown even when the current JQL no longer returns them.
+  const pinnedTickets = (state?.pinnedTasks ?? []).map((t) => {
+    const rest = { ...t, pinned: true }
+    if (!t.isTimerRunning) return rest
+    const timedSeconds = t.timedSeconds + drift
+    return { ...rest, timedSeconds, timedLabel: formatDuration(timedSeconds) }
+  })
+
   return (
-    // When the pinned bar is shown it needs room, or it covers the last rows.
-    <div className={detached.length > 0 ? 'jira-page-pinned' : undefined}>
+    // When a pinned bar is shown it needs room, or it covers the last rows.
+    <div className={(pinnedTickets.length > 0 || detached.length > 0) ? 'jira-page-pinned' : undefined}>
       <div className="page-header">
         <div>
           <h1>Jira</h1>
@@ -470,8 +480,30 @@ export default function Jira() {
         </div>
       </div>
 
-      {detached.length > 0 && (
+      {(pinnedTickets.length > 0 || detached.length > 0) && (
         <div className="jira-pinned-running">
+          {pinnedTickets.map((t) => (
+            <div key={`pin-${t.id}`} className="jira-pinned-row">
+              <Pin className="jira-pinned-icon" />
+              <a href={t.issuePageUrl} target="_blank" rel="noreferrer" className="jira-key">
+                {t.key}
+              </a>
+              <span className="jira-pinned-summary" title={t.summary}>{t.summary}</span>
+              {t.isTimerRunning && (
+                <span className="jira-num jira-pinned-time">{t.timedLabel}</span>
+              )}
+              {t.isTimerRunning && (
+                <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                        onClick={() => toggleTimer(t.id)} title="Stop">
+                  <Square />
+                </button>
+              )}
+              <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                      onClick={() => togglePinned(t)} title="Unpin ticket">
+                <PinOff />
+              </button>
+            </div>
+          ))}
           {detached.map((t) => (
             <div key={t.id} className="jira-pinned-row">
               <Play className="jira-pinned-icon" />

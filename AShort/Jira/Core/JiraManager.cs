@@ -94,10 +94,12 @@ public class JiraManager : IDisposable
     private readonly Dictionary<string, DisplayTask> _detachedRunning = new();
     private readonly HashSet<string> _hiddenColumns = new(StringComparer.OrdinalIgnoreCase);
 
-    // Tickets the user pinned, in pin order. Kept as ids only: the row itself
-    // comes from the current results, so a pinned ticket that the JQL no longer
-    // returns simply has nothing to show at the bottom.
+    // Tickets the user pinned, in pin order. Ids decide the order; the row data
+    // comes from the current results when they still contain it, otherwise from
+    // _pinnedTasks, a snapshot that keeps a pinned ticket visible at the bottom
+    // even when the JQL no longer returns it.
     private readonly List<string> _pinnedTaskIds = new();
+    private readonly Dictionary<string, DisplayTask> _pinnedTasks = new();
 
     // Column key to display-variant index. Nullable-safe: an older settings file
     // may carry an explicit null.
@@ -574,6 +576,10 @@ public class JiraManager : IDisposable
             foreach (var t in _tasks)
             {
                 if (!string.IsNullOrEmpty(t.Id)) _detachedRunning.Remove(t.Id);
+
+                // Keep the pinned snapshot fresh with whatever the results say.
+                if (!string.IsNullOrEmpty(t.Id) && _pinnedTaskIds.Contains(t.Id))
+                    _pinnedTasks[t.Id] = t;
             }
         }
     }
@@ -1031,6 +1037,15 @@ public class JiraManager : IDisposable
             else if (!pinned && index >= 0) _pinnedTaskIds.RemoveAt(index);
             else return true;
 
+            // Seed or drop the snapshot, so a ticket that later drops out of the
+            // results still has something to draw at the bottom.
+            if (pinned)
+            {
+                var task = _tasks.FirstOrDefault(t => t.Id == taskId);
+                if (task is not null) _pinnedTasks[taskId] = task;
+            }
+            else _pinnedTasks.Remove(taskId);
+
             _settings.PinnedTaskIds = _pinnedTaskIds.ToList();
         }
 
@@ -1158,6 +1173,16 @@ public class JiraManager : IDisposable
 
             var tasks = _tasks.Select(Project).ToList();
 
+            // Pinned tickets, in pin order, independent of the current results:
+            // prefer the live row (so it keeps ticking) and fall back to the
+            // snapshot kept for tickets the JQL no longer returns.
+            var pinnedTasks = _pinnedTaskIds
+                .Select(id => _tasks.FirstOrDefault(t => t.Id == id)
+                    ?? (_pinnedTasks.TryGetValue(id, out var snap) ? snap : null))
+                .Where(t => t is not null)
+                .Select(t => Project(t!))
+                .ToList();
+
             // Running timers whose task fell out of the current results. Sent
             // separately so the UI can pin them at the bottom of the page.
             var detachedRunning = _detachedRunning.Values
@@ -1206,6 +1231,7 @@ public class JiraManager : IDisposable
                 savedQueryName = _settings.SavedQueryName,
                 tasks,
                 detachedRunning,
+                pinnedTasks,
                 pinnedTaskIds = _pinnedTaskIds.ToList(),
                 columns,
                 columnViews = new Dictionary<string, int>(_columnViews, StringComparer.OrdinalIgnoreCase),
