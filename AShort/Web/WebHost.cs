@@ -1,6 +1,7 @@
 using AShort.Git.Core;
 using AShort.Hoster.Core;
 using AShort.Jira.Core;
+using AShort.Turns.Core;
 
 using AShort.Web.Controllers;
 
@@ -38,6 +39,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<HosterManager>();
         builder.Services.AddSingleton<JiraManager>();
         builder.Services.AddSingleton<GitManager>();
+        builder.Services.AddSingleton<TurnsManager>();
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
