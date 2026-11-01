@@ -123,6 +123,27 @@ export const hosterApi = {
     request(backends.ashort, `/api/hoster/fs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 }
 
+// --- Turns client (runs on the AShort backend) ---
+export const turnsApi = {
+  getState: () => request(backends.ashort, '/api/turns/state'),
+  addPerson: (name) =>
+    request(backends.ashort, '/api/turns/people', { method: 'POST', body: JSON.stringify({ name }) }),
+  deletePerson: (id) => request(backends.ashort, `/api/turns/people/${id}`, { method: 'DELETE' }),
+  createRotation: (input) =>
+    request(backends.ashort, '/api/turns/rotations', { method: 'POST', body: JSON.stringify(input) }),
+  updateRotation: (id, input) =>
+    request(backends.ashort, `/api/turns/rotations/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  deleteRotation: (id) => request(backends.ashort, `/api/turns/rotations/${id}`, { method: 'DELETE' }),
+  pause: (id) => request(backends.ashort, `/api/turns/rotations/${id}/pause`, { method: 'POST' }),
+  resume: (id) => request(backends.ashort, `/api/turns/rotations/${id}/resume`, { method: 'POST' }),
+  done: (id, note) =>
+    request(backends.ashort, `/api/turns/rotations/${id}/done`, { method: 'POST', body: JSON.stringify({ note: note || null }) }),
+  skip: (id, note) =>
+    request(backends.ashort, `/api/turns/rotations/${id}/skip`, { method: 'POST', body: JSON.stringify({ note: note || null }) }),
+  getHistory: (id, skip = 0, count = 20) =>
+    request(backends.ashort, `/api/turns/rotations/${id}/history?skip=${skip}&count=${count}`),
+}
+
 // --- Service client (AutomationService Windows service) ---
 export const serviceApi = {
   getStatus: () => request(backends.ashort, '/api/service/status'),

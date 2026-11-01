@@ -609,3 +609,37 @@ tbody tr.running,
 .menu-item:hover:not(:disabled) { background: var(--row-hover); }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .menu-item.danger { color: var(--danger); }
+
+/* --- Turns pages --- */
+.text-danger { color: var(--danger); }
+.wrap { flex-wrap: wrap; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.mode-label { margin-left: 8px; font-weight: 400; font-size: 12px; }
+.hint-text { font-size: 12px; }
+.list-title { font-weight: 500; }
+.list-sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.chip-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  margin-bottom: 4px; background: var(--surface);
+}
+.chip-index { color: var(--text-secondary); font-size: 12px; width: 14px; text-align: right; }
+.chip-name { flex: 1 1 auto; }
+.chip-actions { display: inline-flex; gap: 2px; }
+.add-person-row { max-width: 360px; }
+.turns-status { font-size: 15px; padding: 4px 0 12px; }
+.turns-status .big { font-size: 18px; font-weight: 600; }
+.turns-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.turns-note { max-width: 260px; flex: 1 1 180px; }
+.seq-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.seq-item {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 5px 10px; font-size: 13px; color: var(--text-secondary); background: var(--surface);
+}
+.seq-item.current { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+.seq-item .seq-date { font-size: 11px; margin-left: 6px; opacity: 0.8; }
+.history-note { color: var(--text-secondary); }
+.checkbox-label { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 8px; cursor: pointer; }
+.back-link { display: inline-flex; align-items: center; color: var(--text-secondary); margin-right: 6px; text-decoration: none; }
+.back-link svg { width: 16px; height: 16px; }
+.back-link:hover { color: var(--text); }

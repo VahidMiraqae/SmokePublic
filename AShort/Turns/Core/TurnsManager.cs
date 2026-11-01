@@ -65,6 +65,8 @@ public class RotationView
 
     /// <summary>A people/order/interval change is staged, applied at the next handoff/slot.</summary>
     public bool HasPending { get; set; }
+    public List<string>? PendingPeople { get; set; }
+    public PendingSchedule? PendingSchedule { get; set; }
 
     // configuration (as stored)
     public DateTime? AnchorDate { get; set; }
@@ -545,6 +547,8 @@ public class TurnsManager
             CreatedAt = r.CreatedAt,
             People = r.People.ToList(),
             HasPending = r.PendingPeople is not null || r.PendingSchedule is not null,
+            PendingPeople = r.PendingPeople,
+            PendingSchedule = r.PendingSchedule,
             AnchorDate = r.AnchorDate,
             FirstIndex = r.FirstIndex,
             IntervalDays = r.IntervalDays,

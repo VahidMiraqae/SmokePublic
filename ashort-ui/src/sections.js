@@ -1,4 +1,4 @@
-import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch } from 'lucide-react'
+import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat } from 'lucide-react'
 
 
 
@@ -10,6 +10,7 @@ export const navLinks = [
   { to: '/hoster', label: 'Hoster', icon: Server },
   { to: '/git', label: 'Git', icon: GitBranch },
   { to: '/jira', label: 'Jira', icon: ClipboardList },
+  { to: '/turns', label: 'Turns', icon: Repeat },
 
   { to: '/automation', label: 'Automation', end: true, icon: Workflow },
 

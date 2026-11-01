@@ -17,6 +17,8 @@ const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
+const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
+const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -48,6 +50,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 
             {/* Jira section */}
             <Route path="jira" element={<Jira />} />
+
+            {/* Turns section */}
+            <Route path="turns" element={<Turns />} />
+            <Route path="turns/:id" element={<RotationDetail />} />
 
             {/* Service section */}
             <Route path="service" element={<Service />} />
