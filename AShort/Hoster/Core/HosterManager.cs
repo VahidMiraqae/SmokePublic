@@ -27,6 +27,7 @@ namespace AShort.Hoster.Core
     public class HosterState
     {
         public string HostRoot { get; set; } = string.Empty;
+        public string? HostRootWarning { get; set; }
         public string ProjectDirectory { get; set; } = string.Empty;
         public List<string> RecentProjectDirectories { get; set; } = new();
         public List<PortState> Ports { get; set; } = new();
@@ -56,6 +57,7 @@ namespace AShort.Hoster.Core
 
         private AppSettings _settings = new();
         private readonly List<PortEntry> _ports = new();
+        private string? _hostRootError;
 
         /// <summary>Raised for every stdout/stderr line of any host process.</summary>
         public event Action<int, string>? OutputReceived;
@@ -87,6 +89,7 @@ namespace AShort.Hoster.Core
                 return new HosterState
                 {
                     HostRoot = _options.HostRootDirectory,
+                    HostRootWarning = _hostRootError,
                     ProjectDirectory = _settings.ProjectDirectory ?? string.Empty,
                     RecentProjectDirectories = _settings.RecentProjectDirectories.ToList(),
                     Ports = _ports
@@ -317,8 +320,15 @@ namespace AShort.Hoster.Core
             _ports.Clear();
 
             string hostDir = _options.HostRootDirectory;
-            if (!Directory.Exists(hostDir))
-                Directory.CreateDirectory(hostDir);
+            _hostRootError = null;
+
+            if (!TryEnsureHostDirectory(hostDir, out string? hostRootError))
+            {
+                // Hosts folder missing/unwritable (e.g. drive removed). Don't let this
+                // take down DI — surface a warning and leave the port list empty.
+                _hostRootError = hostRootError;
+                return;
+            }
 
             foreach (string? name in Directory.GetDirectories(hostDir).Select(Path.GetFileName))
             {
@@ -332,6 +342,26 @@ namespace AShort.Hoster.Core
                 entry.IsRunning = true;
                 entry.Log.Clear();
                 entry.Log.Append(_processManager.ReadLog(port));
+            }
+        }
+
+        private static bool TryEnsureHostDirectory(string hostDir, out string? error)
+        {
+            error = null;
+            try
+            {
+                Directory.CreateDirectory(hostDir);
+                return true;
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException
+                                 or FileNotFoundException
+                                 or IOException
+                                 or UnauthorizedAccessException
+                                 or PathTooLongException
+                                 or ArgumentException)
+            {
+                error = $"Could not access hosts folder '{hostDir}': {ex.Message}";
+                return false;
             }
         }
 

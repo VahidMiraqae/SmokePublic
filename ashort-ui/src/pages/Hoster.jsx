@@ -187,6 +187,10 @@ export default function Hoster() {
         }
       />
 
+      {state.hostRootWarning && (
+        <div className="text-secondary mb-16" style={{ color: 'var(--danger)' }}>{state.hostRootWarning}</div>
+      )}
+
       <div className="hoster-list">
         <h2 className="pane-title">Hosts</h2>
         <div className="host-scroll">
