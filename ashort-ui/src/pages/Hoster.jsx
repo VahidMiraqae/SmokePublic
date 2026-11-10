@@ -122,8 +122,9 @@ export default function Hoster() {
   }
 
   async function handleEdit({ projectDirectory }) {
+    const port = dialog.host.port
     try {
-      await run(selectedPort, 'Save host settings', () => hosterApi.setPortProjectDirectory(selectedPort, projectDirectory))
+      await run(port, 'Save host settings', () => hosterApi.setPortProjectDirectory(port, projectDirectory))
       setDialog(null)
     } catch { /* status already set */ }
   }
