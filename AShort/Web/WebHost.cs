@@ -65,6 +65,15 @@ public sealed class WebHost : IAsyncDisposable
             try { await jira.TryAutoLoginAsync(); }
             catch { }
         });
+
+        // Warm the Git section: constructing GitManager builds every saved repo's state
+        // (several `git` invocations each), so leaving it to the first /api/git request would
+        // make the first navigation to Git visibly slower than later ones.
+        _ = Task.Run(() =>
+        {
+            try { _ = _app.Services.GetRequiredService<GitManager>(); }
+            catch { }
+        });
     }
 
 

@@ -774,7 +774,11 @@ public class GitManager
         private const int CommitCount = 50;
 
         public GitRepoConfig Config { get; }
-        public GitRepo Repo { get; private set; }
+
+        /// <summary>Assigned by <see cref="Refresh"/>. Both creation paths (the manager's
+        /// constructor and <see cref="AddRepo"/>) run Refresh before any request can observe
+        /// the state, so this is always a live GitRepo by the time it is read.</summary>
+        public GitRepo Repo { get; private set; } = null!;
         public List<GitBranch> Branches { get; private set; } = new();
         public List<string> RemoteOnlyBranches { get; private set; } = new();
         public List<GitStash> Stashes { get; private set; } = new();
@@ -792,8 +796,9 @@ public class GitManager
 
         public RepoState(GitRepoConfig config)
         {
+            // No GitRepo here: the one built immediately before would be thrown away by the
+            // Refresh() every creation path runs, and constructing it shells out to `git status`.
             Config = config;
-            Repo = new GitRepo(config.RepositoryDir ?? string.Empty);
         }
 
         /// <summary>Runs one command with a per-repo lock so concurrent UI actions can't interleave.</summary>
