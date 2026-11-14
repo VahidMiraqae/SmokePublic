@@ -793,7 +793,6 @@ function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
       items.push(['Commit…', () => setDialog(<CommitDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
       items.push(['Uncommit', () => run(() => gitApi.uncommit(repo.id))])
       items.push(['Open diff viewer', () => window.open(`/diff?repo=${encodeURIComponent(repo.id)}&mode=working`, '_blank', 'noopener')])
-      items.push(['Diff in VS Code', () => run(() => gitApi.diffWorkingTree(repo.id))])
       items.push(['Discard…', () => setDialog(<PathPickerDialog title="Discard changes" verb="Discard"
         paths={branch.changes.map((c) => c.path)}
         onSubmit={(paths) => { setDialog(null); onClose(); run(() => gitApi.discard(repo.id, paths)) }} onClose={() => setDialog(null)} />)])
@@ -853,7 +852,6 @@ function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose })
   }
   items.push(['Create tag…', () => setDialog(<CreateTagDialog repo={repo} commit={commit} run={run} onClose={() => { setDialog(null); onClose() }} />)])
   items.push(['Open diff viewer', () => window.open(`/diff?repo=${encodeURIComponent(repo.id)}&mode=commit&commit=${encodeURIComponent(commit.id)}`, '_blank', 'noopener')])
-  items.push(['Diff in VS Code', () => run(() => gitApi.diffCommit(repo.id, commit.id))])
   items.push(['Copy hash', () => copyText(commit.id)])
   items.push(['Copy message', () => copyText(commit.message)])
 

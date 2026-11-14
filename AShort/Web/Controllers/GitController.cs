@@ -157,9 +157,6 @@ public class GitController : ControllerBase
     [HttpPost("/api/git/operation/skip")]
     public IActionResult Skip([FromBody] GitIdRequest r) => Ok(_git.SkipOperation(r.Id));
 
-    [HttpPost("/api/git/diff-working-tree")]
-    public IActionResult DiffWorkingTree([FromBody] GitIdRequest r) => Ok(_git.DiffWorkingTree(r.Id));
-
     [HttpPost("/api/git/commit")]
     public IActionResult Commit([FromBody] GitCommitRequest r) => Ok(_git.Commit(r.Id, r.Message, r.Amend, r.Paths));
 
@@ -201,9 +198,6 @@ public class GitController : ControllerBase
 
     [HttpPost("/api/git/revert")]
     public IActionResult Revert([FromBody] GitCommitIdRequest r) => Ok(_git.Revert(r.Id, r.CommitId));
-
-    [HttpPost("/api/git/diff-commit")]
-    public IActionResult DiffCommit([FromBody] GitCommitIdRequest r) => Ok(_git.DiffCommit(r.Id, r.CommitId));
 
     // Browser diff viewer: file list, then one file's patch on demand.
     [HttpPost("/api/git/diff/files")]

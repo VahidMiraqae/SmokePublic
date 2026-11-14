@@ -225,7 +225,6 @@ export const gitApi = {
   continueOperation: (id) => gitPost('/api/git/operation/continue', { id }),
   skipOperation: (id) => gitPost('/api/git/operation/skip', { id }),
 
-  diffWorkingTree: (id) => gitPost('/api/git/diff-working-tree', { id }),
   diffFiles: (id, mode, commit) => gitPost('/api/git/diff/files', { id, mode, commit }),
   diffPatch: (id, mode, commit, path, oldPath) => gitPost('/api/git/diff/patch', { id, mode, commit, path, oldPath }),
   commit: (id, message, amend, paths) => gitPost('/api/git/commit', { id, message, amend, paths }),
@@ -245,7 +244,6 @@ export const gitApi = {
 
   cherryPick: (id, commitId) => gitPost('/api/git/cherry-pick', { id, commitId }),
   revert: (id, commitId) => gitPost('/api/git/revert', { id, commitId }),
-  diffCommit: (id, commitId) => gitPost('/api/git/diff-commit', { id, commitId }),
   reflog: (id) => gitPost('/api/git/reflog', { id }),
   resetHard: (id, commitId) => gitPost('/api/git/reset-hard', { id, commitId }),
 

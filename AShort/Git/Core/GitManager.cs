@@ -309,9 +309,6 @@ public class GitManager
 
     public object SkipOperation(string id) => Run(id, (s, f) => s.Ok(s.Repo.RebaseSkip(), "Skip", f));
 
-    // Working tree
-    public object DiffWorkingTree(string id) => Run(id, (s, f) => s.Ok(s.Repo.DiffWorkingTree(), "View diff", f));
-
     // Browser diff viewer. Read-only, so deliberately NOT via Run() -- that would re-refresh
     // the whole repo on every call, which is wasteful for a file list that never changes the repo.
     public object GetDiffFiles(string id, string mode, string commit)
@@ -613,8 +610,6 @@ public class GitManager
     // Commit history
     public object CherryPick(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.CherryPick(commitId), $"Cherry-pick {commitId[..Math.Min(7, commitId.Length)]}", f));
     public object Revert(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.Revert(commitId), $"Revert {commitId[..Math.Min(7, commitId.Length)]}", f));
-    public object DiffCommit(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.DiffCommit(commitId), $"View diff for {commitId[..Math.Min(7, commitId.Length)]}", f));
-
     public object Reflog(string id) => new { entries = GetReflog(id) };
 
     public List<GitReflogEntry> GetReflog(string id)
