@@ -17,6 +17,8 @@ const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
+const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
+const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 
@@ -54,6 +56,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             {/* Turns section */}
             <Route path="turns" element={<Turns />} />
             <Route path="turns/:id" element={<RotationDetail />} />
+
+            <Route path="smtp" element={<Smtp />} />
+            <Route path="meriam/*" element={<Meriam />} />
 
             {/* Service section */}
             <Route path="service" element={<Service />} />

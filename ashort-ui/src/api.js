@@ -155,6 +155,12 @@ export const serviceApi = {
     request(backends.ashort, '/api/service/startup', { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
+// --- SMTP tester (runs on the AShort backend) ---
+export const smtpApi = {
+  test: (options) =>
+    request(backends.ashort, '/api/smtp/test', { method: 'POST', body: JSON.stringify(options) }),
+}
+
 // --- Jira client (runs on the AShort backend) ---
 export const jiraApi = {
   getState: () => request(backends.ashort, '/api/jira/state'),
