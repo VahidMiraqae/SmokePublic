@@ -44,7 +44,10 @@ public class JiraSettingsStore
             try
             {
                 System.IO.Directory.CreateDirectory(Directory_);
-                File.WriteAllText(FilePath, JsonConvert.SerializeObject(settings, Formatting.Indented));
+                // Write-then-move so a crash mid-write cannot leave a truncated settings file.
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, JsonConvert.SerializeObject(settings, Formatting.Indented));
+                File.Move(tmp, FilePath, overwrite: true);
             }
             catch
             {

@@ -53,12 +53,17 @@ public static class ServiceCli
         return process.ExitCode;
     }
 
+    // Per-user folder: the install folder may not be writable. The elevated helper runs as the
+    // same user (UAC consent, not a different account), so both sides resolve the same path.
+    private static string LogPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AShort", LogFileName);
+
     /// <summary>Reads and clears the last error written by an elevated run.</summary>
     public static string? ConsumeLastError()
     {
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, LogFileName);
+            var path = LogPath;
             if (!File.Exists(path)) return null;
             var text = File.ReadAllText(path).Trim();
             File.Delete(path);
@@ -132,7 +137,8 @@ public static class ServiceCli
     {
         try
         {
-            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, LogFileName), message);
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.WriteAllText(LogPath, message);
         }
         catch
         {

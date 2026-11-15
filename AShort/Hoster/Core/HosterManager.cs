@@ -235,6 +235,8 @@ namespace AShort.Hoster.Core
             {
                 await Task.Run(() =>
                 {
+                    // A running host holds file locks that would make the folder wipe fail.
+                    _processManager.Stop(port);
                     _publisher.PrepareHost(port);
                     _publisher.PublishProject(port, projectDir);
                     _publisher.ChangeAppId(port);

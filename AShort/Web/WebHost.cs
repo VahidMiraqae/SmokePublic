@@ -40,16 +40,27 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<JiraManager>();
         builder.Services.AddSingleton<GitManager>();
         builder.Services.AddSingleton<TurnsManager>();
+        builder.Services.AddSingleton<AShort.Json.JsonFileStore>();
+        builder.Services.AddSingleton<AShort.Shortcuts.ShortcutStore>();
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
-        builder.Services.AddEndpointsApiExplorer();
 
         _app = builder.Build();
 
 
         _app.UseDefaultFiles();
-        _app.UseStaticFiles();
+        _app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = ctx =>
+            {
+                // Vite emits content-hashed files under /assets; everything else (index.html) must revalidate.
+                ctx.Context.Response.Headers.CacheControl =
+                    ctx.Context.Request.Path.StartsWithSegments("/assets")
+                        ? "public,max-age=31536000,immutable"
+                        : "no-cache";
+            }
+        });
         _app.UseAshortTokenAuth();
 
         _app.MapControllers();
@@ -63,7 +74,10 @@ public sealed class WebHost : IAsyncDisposable
         _ = Task.Run(async () =>
         {
             try { await jira.TryAutoLoginAsync(); }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Jira auto-login failed: " + ex.Message);
+            }
         });
 
         // Warm the Git section: constructing GitManager builds every saved repo's state

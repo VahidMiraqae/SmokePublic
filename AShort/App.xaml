@@ -4,6 +4,11 @@
              xmlns:conv="clr-namespace:AShort.Converters"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -63,7 +63,7 @@ public class TurnsController : ControllerBase
     {
         try
         {
-            return Ok(new { history = _turns.GetHistory(id, skip, count) });
+            return Ok(new { history = _turns.GetHistory(id, Math.Max(0, skip), Math.Clamp(count, 1, 200)) });
         }
         catch (TurnsError e)
         {

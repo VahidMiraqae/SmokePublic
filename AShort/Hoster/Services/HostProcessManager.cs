@@ -84,11 +84,22 @@ namespace AShort.Hoster.Services
             owned.ExitedHandler = exitedHandler;
             process.Exited += exitedHandler;
 
-            if (!process.Start())
-                throw new InvalidOperationException("Failed to start the host process.");
+            try
+            {
+                if (!process.Start())
+                    throw new InvalidOperationException("Failed to start the host process.");
 
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+            }
+            catch
+            {
+                // Don't leak the log file or the Exited handler when `dotnet` can't be started.
+                process.Exited -= exitedHandler;
+                lock (owned.LogLock) { owned.Closed = true; owned.LogWriter.Dispose(); }
+                process.Dispose();
+                throw;
+            }
 
             _owned[port] = owned;
             _registry.Upsert(new HostRecord

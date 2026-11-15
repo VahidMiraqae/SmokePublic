@@ -23,7 +23,12 @@ public partial class ServicePageViewModel : ObservableObject
     private string _detailText = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMessageError))]
     private string _message = string.Empty;
+
+    public bool IsMessageError =>
+        Message.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
+        Message.StartsWith("Could not", StringComparison.OrdinalIgnoreCase);
 
     [ObservableProperty]
     private bool _isBusy;

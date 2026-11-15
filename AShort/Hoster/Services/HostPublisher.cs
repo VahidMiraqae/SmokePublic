@@ -33,7 +33,7 @@ namespace AShort.Hoster.Services
             string projectPath = _projectInspector.FindProjectFile(projectDirectory);
             string outputDir = _options.GetHostPath(port);
 
-            var psi = new ProcessStartInfo("dotnet", $"publish \"{projectPath}\" -o \"{outputDir}\" --configuration Release")
+            var psi = new ProcessStartInfo("dotnet")
             {
                 WorkingDirectory = projectDirectory,
                 UseShellExecute = false,
@@ -41,6 +41,9 @@ namespace AShort.Hoster.Services
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+
+            foreach (var arg in new[] { "publish", projectPath, "-o", outputDir, "--configuration", "Release" })
+                psi.ArgumentList.Add(arg);
 
             using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start 'dotnet publish'.");
 
@@ -57,8 +60,8 @@ namespace AShort.Hoster.Services
         {
             string hostPath = _options.GetHostPath(port);
             string appSettingsPath = Path.Combine(hostPath, _options.AppSettingsDevelopmentFileName);
-            if (!File.Exists(appSettingsPath))
-                throw new FileNotFoundException($"App settings file not found: {appSettingsPath}");
+            // Apps without a development settings file have no broker id to change.
+            if (!File.Exists(appSettingsPath)) return;
 
             JObject root = JObject.Parse(File.ReadAllText(appSettingsPath));
             if (root["ServiceBrokerOptions"] is not JObject serviceBrokerOptions)

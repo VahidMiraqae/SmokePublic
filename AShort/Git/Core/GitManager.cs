@@ -33,8 +33,14 @@ public class GitManager
             var state = new RepoState(cfg);
             _repos[cfg.Id] = state;
             _order.Add(cfg.Id);
-            state.Refresh();
         }
+
+        // Each repo runs its own `git` processes; refresh them concurrently.
+        Parallel.ForEach(_repos.Values, state =>
+        {
+            try { state.Refresh(); }
+            catch { /* a broken repo must not stop startup; it shows its error when opened */ }
+        });
     }
 
     // ---------------------------------------------------------------------
@@ -203,15 +209,28 @@ public class GitManager
 
 
     // Branch lifecycle
+    /// <summary>A ref name starting with '-' would be read by git as an option.</summary>
+    private static void RejectOptionLike(params string?[] refs)
+    {
+        foreach (var r in refs)
+            if (r is not null && r.TrimStart().StartsWith('-'))
+                throw new ArgumentException($"Invalid name '{r}'.");
+    }
+
     public object Checkout(string id, string branch) => Run(id, (s, f) =>
     {
+        RejectOptionLike(branch);
         if (!s.Ok(s.Repo.Checkout(branch), $"Checkout '{branch}'", f)) return;
         // Selection follows the checkout, so the commits column shows what's now current.
         s.SelectedBranch = null;
     });
 
     public object CreateBranch(string id, string name, string? startPoint) =>
-        Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, startPoint ?? string.Empty), $"Create branch '{name}'", f));
+        Run(id, (s, f) =>
+        {
+            RejectOptionLike(name, startPoint);
+            s.Ok(s.Repo.CreateBranch(name, startPoint ?? string.Empty), $"Create branch '{name}'", f);
+        });
 
 
     public object RenameBranch(string id, string oldName, string newName, bool renameRemote) =>
@@ -249,7 +268,9 @@ public class GitManager
         if (branch.HasChanges)
         {
             if (!s.Ok(s.Repo.CommitAll(DateTimeOffset.Now + " " + branch.ChangesDescription), "Commit working changes", f)) return;
-            s.Ok(s.Repo.Pull(true), "Pull (rebase)", f);
+            // On a failed pull (e.g. rebase conflict) keep the work-in-progress commit; resetting
+            // on top of a paused rebase would corrupt it.
+            if (!s.Ok(s.Repo.Pull(true), "Pull (rebase)", f)) return;
             s.FastUnCommit(branch, f);
         }
         else
@@ -258,13 +279,25 @@ public class GitManager
         }
     });
 
-    public object Push(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Push(branch), $"Push '{branch}'", f));
+    public object Push(string id, string branch) => Run(id, (s, f) =>
+    {
+        RejectOptionLike(branch);
+        s.Ok(s.Repo.Push(branch), $"Push '{branch}'", f);
+    });
 
     public object SetUpstream(string id, string branch, string upstreamRef) =>
-        Run(id, (s, f) => s.Ok(s.Repo.SetUpstream(branch, upstreamRef), $"Set upstream for '{branch}'", f));
+        Run(id, (s, f) =>
+        {
+            RejectOptionLike(branch, upstreamRef);
+            s.Ok(s.Repo.SetUpstream(branch, upstreamRef), $"Set upstream for '{branch}'", f);
+        });
 
     // Integrate
-    public object MergeIntoCurrent(string id, string branch) => Run(id, (s, f) => s.Ok(s.Repo.Merge(branch), $"Merge '{branch}'", f));
+    public object MergeIntoCurrent(string id, string branch) => Run(id, (s, f) =>
+    {
+        RejectOptionLike(branch);
+        s.Ok(s.Repo.Merge(branch), $"Merge '{branch}'", f);
+    });
 
     public object SquashMerge(string id, string branch, string message, bool amend, string[] paths) => Run(id, (s, f) =>
     {
@@ -599,7 +632,11 @@ public class GitManager
 
     // Tags
     public object CreateTag(string id, string name, string message, string commitId) =>
-        Run(id, (s, f) => s.Ok(s.Repo.CreateTag(name, message, commitId), $"Create tag '{name}'", f));
+        Run(id, (s, f) =>
+        {
+            RejectOptionLike(name, commitId);
+            s.Ok(s.Repo.CreateTag(name, message, commitId), $"Create tag '{name}'", f);
+        });
     public object PushTag(string id, string name) => Run(id, (s, f) => s.Ok(s.Repo.PushTag(name), $"Push tag '{name}'", f));
     public object DeleteTag(string id, string name, bool local, bool remote) => Run(id, (s, f) =>
     {
@@ -623,6 +660,7 @@ public class GitManager
     // Delete
     public object DeleteBranch(string id, string branch, bool force, bool local, bool remote, string? remoteName) => Run(id, (s, f) =>
     {
+        RejectOptionLike(branch, remoteName);
         if (local) s.Ok(s.Repo.DeleteBranch(branch, force), $"Delete local '{branch}'", f);
         if (remote && !string.IsNullOrWhiteSpace(remoteName))
             s.Ok(s.Repo.DeleteRemoteBranch(remoteName!), $"Delete remote '{remoteName}'", f);
@@ -646,7 +684,11 @@ public class GitManager
     });
 
     public object CheckoutRemoteBranch(string id, string name) =>
-        Run(id, (s, f) => s.Ok(s.Repo.CreateBranch(name, $"origin/{name}"), $"Checkout '{name}'", f));
+        Run(id, (s, f) =>
+        {
+            RejectOptionLike(name);
+            s.Ok(s.Repo.CreateBranch(name, $"origin/{name}"), $"Checkout '{name}'", f);
+        });
 
     // ---------------------------------------------------------------------
     // Merge / pull request link

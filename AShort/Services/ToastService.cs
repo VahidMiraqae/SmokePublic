@@ -15,6 +15,7 @@ public static class ToastService
     {
         try
         {
+            if (!ToastStore.IsValidId(messageId)) return;
             var launch = $"{ProtocolScheme}://message?id={messageId}";
             var script =
                 "$null = [Windows.UI.Notifications.ToastNotificationManager,Windows.UI,ContentType=WindowsRuntime]; " +
@@ -31,15 +32,18 @@ public static class ToastService
                 StartInfo = new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoProfile -WindowStyle Hidden -Command \"" + script + "\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
+                    // Base64 UTF-16 so no character in title/body can alter the command line.
+                    Arguments = "-NoProfile -WindowStyle Hidden -EncodedCommand " +
+                                Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)),
                     UseShellExecute = false,
                     CreateNoWindow = true
                 }
             };
             process.Start();
-            process.WaitForExit(3000);
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(); } catch { }
+            }
         }
         catch (Exception ex)
         {

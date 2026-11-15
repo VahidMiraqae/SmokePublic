@@ -161,6 +161,33 @@ export const smtpApi = {
     request(backends.ashort, '/api/smtp/test', { method: 'POST', body: JSON.stringify(options) }),
 }
 
+// --- Shortcuts (runs on the AShort backend) ---
+export const shortcutsApi = {
+  list: () => request(backends.ashort, '/api/shortcuts'),
+  add: (s) => request(backends.ashort, '/api/shortcuts', { method: 'POST', body: JSON.stringify(s) }),
+  update: (id, s) =>
+    request(backends.ashort, `/api/shortcuts/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
+  remove: (id) => request(backends.ashort, `/api/shortcuts/${id}`, { method: 'DELETE' }),
+  run: (id) => request(backends.ashort, `/api/shortcuts/${id}/run`, { method: 'POST' }),
+}
+
+// --- JSON viewer (runs on the AShort backend) ---
+export const jsonApi = {
+  links: () => request(backends.ashort, '/api/json/links'),
+  addLink: (path) =>
+    request(backends.ashort, '/api/json/links', { method: 'POST', body: JSON.stringify({ path }) }),
+  removeLink: (path) =>
+    request(backends.ashort, `/api/json/links?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
+  pins: (path) => request(backends.ashort, `/api/json/pins?path=${encodeURIComponent(path)}`),
+  setPins: (path, pins) =>
+    request(backends.ashort, '/api/json/pins', { method: 'PUT', body: JSON.stringify({ path, pins }) }),
+  browse: (path) =>
+    request(backends.ashort, `/api/json/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  read: (path) => request(backends.ashort, `/api/json/file?path=${encodeURIComponent(path)}`),
+  write: (path, content) =>
+    request(backends.ashort, '/api/json/file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
+}
+
 // --- Jira client (runs on the AShort backend) ---
 export const jiraApi = {
   getState: () => request(backends.ashort, '/api/jira/state'),

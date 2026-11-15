@@ -19,6 +19,8 @@ const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
 const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
+const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
+const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 
@@ -57,6 +59,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="turns" element={<Turns />} />
             <Route path="turns/:id" element={<RotationDetail />} />
 
+            <Route path="shortcuts" element={<Shortcuts />} />
+            <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />
             <Route path="meriam/*" element={<Meriam />} />
 

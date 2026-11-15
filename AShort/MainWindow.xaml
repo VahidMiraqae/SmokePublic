@@ -13,14 +13,14 @@
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
-                Background="#FEF3C7"
-                BorderBrush="#F59E0B"
+                Background="{StaticResource WarningBackgroundBrush}"
+                BorderBrush="{StaticResource WarningBorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="12,8"
                 Visibility="{Binding HasStartupError, Converter={StaticResource BoolToVisibility}}">
             <TextBlock Text="{Binding StartupError}"
                        TextWrapping="Wrap"
-                       Foreground="#92400E" />
+                       Foreground="{StaticResource WarningBrush}" />
         </Border>
 
         <TabControl Grid.Row="1" Margin="8">

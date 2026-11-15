@@ -14,6 +14,7 @@ public partial class App : System.Windows.Application
     private MainWindow? _mainWindow;
     private WebHost? _webHost;
     private string? _startupError;
+    private bool _ownsMutex;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -36,6 +37,8 @@ public partial class App : System.Windows.Application
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isNewInstance);
 
+        _ownsMutex = isNewInstance;
+
         if (!isNewInstance)
         {
             // Another instance owns the API. Still allow opening a message window.
@@ -56,6 +59,8 @@ public partial class App : System.Windows.Application
         }
 
         // First instance: start the embedded web host.
+        _ = System.Threading.Tasks.Task.Run(AShort.Services.ToastStore.Cleanup);
+
         _webHost = new WebHost();
         try
         {
@@ -99,17 +104,18 @@ public partial class App : System.Windows.Application
         var index = protocolUri.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (index < 0) return null;
         var value = protocolUri[(index + marker.Length)..].Trim();
-        return string.IsNullOrWhiteSpace(value) ? null : value;
+        return ToastStore.IsValidId(value) ? value : null;
     }
 
-    protected override async void OnExit(ExitEventArgs e)
+    protected override void OnExit(ExitEventArgs e)
     {
         if (_webHost is not null)
         {
-            await _webHost.DisposeAsync();
+            try { _webHost.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            catch (Exception ex) { WriteErrorLog(ex); }
         }
 
-        _singleInstanceMutex?.ReleaseMutex();
+        if (_ownsMutex) _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }

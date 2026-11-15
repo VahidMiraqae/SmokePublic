@@ -82,7 +82,8 @@ public class JiraManager : IDisposable
     private readonly JiraSettingsStore _store = new();
     private readonly JiraSettings _settings;
 
-    private JiraApiCaller? _caller;
+    private volatile JiraApiCaller? _caller;
+    private readonly HashSet<string> _loggingTaskIds = new();
     private string _jqlSearch = DefaultJql;
     private readonly List<DisplayTask> _tasks = new();
     private readonly Dictionary<string, TimeEntry> _timeEntries = new();
@@ -340,8 +341,11 @@ public class JiraManager : IDisposable
 
         // Only allow URLs on the connected host, so this cannot be used as an
         // open proxy for arbitrary addresses.
-        var baseUrl = caller.BaseUrl?.TrimEnd('/');
-        if (string.IsNullOrEmpty(baseUrl) || !url.StartsWith(baseUrl, StringComparison.OrdinalIgnoreCase))
+        if (!Uri.TryCreate(caller.BaseUrl, UriKind.Absolute, out var baseUri) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var target) ||
+            target.Scheme != baseUri.Scheme ||
+            !target.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase) ||
+            target.Port != baseUri.Port)
             return (Array.Empty<byte>(), string.Empty);
 
         return await caller.GetBinaryAsync(url);
@@ -452,7 +456,8 @@ public class JiraManager : IDisposable
 
     public async Task RefreshAsync()
     {
-        if (_caller is null) return;
+        var caller = _caller;
+        if (caller is null) return;
 
         // Overlapping refreshes would reconcile twice from two snapshots and churn the grid.
         lock (_lock)
@@ -461,12 +466,20 @@ public class JiraManager : IDisposable
             _isRefreshing = true;
         }
 
+        string jql;
+        string[] fields;
+        lock (_lock)
+        {
+            jql = _jqlSearch;
+            fields = BuildFieldList();
+        }
+
         try
         {
-            var s = await _caller.Call(a => a.Search, new SearchRequest
+            var s = await caller.Call(a => a.Search, new SearchRequest
             {
-                Jql = _jqlSearch,
-                Fields = BuildFieldList(),
+                Jql = jql,
+                Fields = fields,
                 MaxResults = MaxResults
             });
 
@@ -655,7 +668,7 @@ public class JiraManager : IDisposable
     {
         task.Id = issue.Id;
         task.Key = issue.Key;
-        task.IssuePageUrl = $"{_caller!.BaseUrl}/browse/{issue.Key}";
+        task.IssuePageUrl = $"{_caller?.BaseUrl}/browse/{issue.Key}";
         task.Status = issue.Fields.Status?.Name;
         task.Summary = issue.Fields.Summary;
         task.Assignee = issue.Fields.Assignee?.DisplayName;
@@ -862,7 +875,8 @@ public class JiraManager : IDisposable
     /// <summary>Posts a real worklog entry to Jira (the GitMyWay placeholder, now implemented).</summary>
     public async Task<(bool Ok, string Message)> LogTimeAsync(string taskId, string description)
     {
-        if (_caller is null) return (false, "Not logged in.");
+        var caller = _caller;
+        if (caller is null) return (false, "Not logged in.");
 
         DisplayTask? task;
         TimeSpan pending;
@@ -871,6 +885,8 @@ public class JiraManager : IDisposable
         {
             task = _tasks.FirstOrDefault(t => t.Id == taskId);
             if (task is null) return (false, "Task not found.");
+            // A second click while a post is in flight would log the same pending time twice.
+            if (!_loggingTaskIds.Add(taskId)) return (false, "A worklog is already being posted for this task.");
 
             // Bring Timed up to the current second first.
             FlushRunning(task);
@@ -883,18 +899,32 @@ public class JiraManager : IDisposable
         if (minutes <= 0)
             return (false, "Less than a minute of unlogged time - nothing to log yet.");
 
-        var logged = TimeSpan.FromMinutes(minutes);
-        var res = await _caller.AddWorklogAsync(task.Key, minutes * 60, description ?? string.Empty, DateTime.Now);
+        try
+        {
+            var logged = TimeSpan.FromMinutes(minutes);
+            var res = await caller.AddWorklogAsync(task.Key, minutes * 60, description ?? string.Empty, DateTime.Now);
 
-        if (!res.IsOk)
-            return (false, $"Jira rejected the worklog ({res.HttpStatusCode}).");
+            if (!res.IsOk)
+                return (false, $"Jira rejected the worklog ({res.HttpStatusCode}).");
 
-        // Read it back so LoggedTodayByMe (and therefore the pending amount) reflects reality.
-        await RefreshAsync();
-        return (true, $"Logged {DurationFormat.Format(logged)} to {task.Key}.");
+            // Read it back so LoggedTodayByMe (and therefore the pending amount) reflects reality.
+            await RefreshAsync();
+            return (true, $"Logged {DurationFormat.Format(logged)} to {task.Key}.");
+        }
+        finally
+        {
+            lock (_lock) _loggingTaskIds.Remove(taskId);
+        }
     }
 
     private void OnTick()
+    {
+        // Runs on a timer thread: an unhandled exception here would take the process down.
+        try { OnTickCore(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Jira tick failed: " + ex.Message); }
+    }
+
+    private void OnTickCore()
     {
         var today = TodayKey();
         if (today != _currentDay)
