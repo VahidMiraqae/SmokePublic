@@ -62,9 +62,10 @@ body {
 /* --- App shell --- */
 .app-root { display: flex; flex-direction: column; min-height: 100vh; }
 .app { display: flex; flex: 1; }
-.topbar { display: flex; gap: 2px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.topbar { display: flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 1px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .topbar-item:hover { background: var(--bg); color: var(--text); }
+.topbar-item[style*="background"]:hover { filter: brightness(1.1); }
 
 .sidebar {
   width: 200px;
@@ -561,6 +562,8 @@ tbody tr.running,
 .tree-row:hover { background: var(--row-hover); }
 .tree-row.folder { cursor: pointer; font-weight: 500; }
 .tree-row svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--text-secondary); }
+.tree > *, .tree-children > * { flex-shrink: 0; }
+.tree-row { flex-shrink: 0; }
 .tree-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-row .row-actions { margin-left: auto; }

@@ -6,6 +6,7 @@ namespace AShort.Web.Controllers;
 
 public sealed record JsonPathRequest(string? Path);
 public sealed record JsonWriteRequest(string? Path, string? Content);
+public sealed record JsonValueRequest(string? Path, System.Text.Json.JsonElement[]? Keys, System.Text.Json.JsonElement Value);
 public sealed record JsonPinsRequest(string? Path, System.Text.Json.Nodes.JsonNode? Pins);
 public sealed record JsonBrowseEntry(string Name, string FullPath);
 public sealed record JsonBrowseListing(
@@ -47,6 +48,14 @@ public class JsonController : ControllerBase
         Guard(() =>
         {
             _store.Write(request.Path ?? string.Empty, request.Content ?? string.Empty);
+            return new { ok = true };
+        });
+
+    [HttpPut("/api/json/value")]
+    public IActionResult SetValue([FromBody] JsonValueRequest request) =>
+        Guard(() =>
+        {
+            _store.SetValue(request.Path ?? string.Empty, request.Keys ?? Array.Empty<System.Text.Json.JsonElement>(), request.Value);
             return new { ok = true };
         });
 

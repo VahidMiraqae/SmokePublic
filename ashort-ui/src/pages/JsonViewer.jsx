@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, CornerLeftUp, FileJson, Folder, FolderOpen, Pin, PinOff, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ChevronDown, ChevronRight, CornerLeftUp, FileJson, Folder, FolderOpen, MoreVertical, Pin, PinOff,
+  ArrowUpDown, ArrowLeftRight, X,
+} from 'lucide-react'
 import { jsonApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageHeader from '../components/PageHeader.jsx'
 import Loading from '../components/Loading.jsx'
+import Dialog from '../components/Dialog.jsx'
 
 const fileName = (p) => p.split(/[\\/]/).pop()
 const isContainer = (v) => v !== null && typeof v === 'object'
@@ -13,6 +17,9 @@ const keyOf = (path) => JSON.stringify(path)
 const labelOf = (path) =>
   '$' + path.map((s) => (typeof s === 'number' ? `[${s}]` : `.${s}`)).join('')
 const getAt = (root, path) => path.reduce((t, s) => t[s], root)
+const isPrefix = (prefix, path) => prefix.length <= path.length && prefix.every((s, i) => s === path[i])
+const ALL_TYPES = ['object', 'array', 'string', 'number', 'boolean', 'null']
+const DEFAULT_VIEW = { query: '', valueQuery: '', shape: 'all', off: [], depth: null }
 
 // Text typed into a leaf keeps the leaf's type: numbers stay numbers, booleans
 // stay booleans, "null" clears to null, anything else is a string. A null leaf has
@@ -106,36 +113,56 @@ function LeafValue({ value, rule, onCommit, onInvalid }) {
   )
 }
 
+// One row's selection behaviour: click selects, double-click opens the value dialog,
+// right-click opens the context menu.
+function useRowProps(ctx, path) {
+  const selected = ctx.selected && keyOf(ctx.selected) === keyOf(path)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (selected && ref.current) ref.current.scrollIntoView({ block: 'nearest' })
+  }, [selected, ctx.scrollTick])
+  return {
+    selected,
+    props: {
+      ref,
+      onClick: () => ctx.select(path),
+      onDoubleClick: () => ctx.openValue(path),
+      onContextMenu: (e) => { e.preventDefault(); ctx.select(path); ctx.menu({ x: e.clientX, y: e.clientY, path }) },
+    },
+  }
+}
+
 // `signal` is { n, open }: each change expands or collapses every node at once.
-function TreeNode({ name, value, path, onEdit, onInvalid, signal }) {
+function TreeNode({ node, name, ctx }) {
+  const { value, path, children } = node
   const [open, setOpen] = useState(path.length === 0)
+  const row = useRowProps(ctx, path)
 
   useEffect(() => {
-    if (signal.n > 0) setOpen(signal.open)
-  }, [signal])
+    if (ctx.signal.n > 0) setOpen(ctx.signal.open)
+  }, [ctx.signal])
+  useEffect(() => {
+    if (ctx.selected && path.length < ctx.selected.length && isPrefix(path, ctx.selected)) setOpen(true)
+  }, [ctx.selected, ctx.scrollTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const cls = `tree-row selectable${row.selected ? ' selected' : ''}`
   if (isContainer(value)) {
     const arr = Array.isArray(value)
-    const entries = arr ? value.map((v, i) => [i, v]) : Object.entries(value)
+    const shownOpen = open || ctx.filtering
     return (
       <div>
-        <div className="tree-row folder" onClick={() => setOpen(!open)}>
-          {open ? <ChevronDown /> : <ChevronRight />}
+        <div className={`${cls} folder`} {...row.props} onDoubleClick={() => ctx.openValue(path)}>
+          <span onClick={(e) => { e.stopPropagation(); setOpen(!open) }} style={{ display: 'flex' }}>
+            {shownOpen ? <ChevronDown /> : <ChevronRight />}
+          </span>
           <span className="tree-label">{name}</span>
-          <span className="tree-sub muted">{arr ? `[${entries.length}]` : `{${entries.length}}`}</span>
+          <span className="tree-sub muted">{arr ? `[${value.length}]` : `{${Object.keys(value).length}}`}</span>
         </div>
-        {open && (
+        {shownOpen && (
           <div className="tree-children">
-            {entries.map(([k, v]) => (
-              <TreeNode
-                key={k}
-                name={arr ? `[${k}]` : k}
-                value={v}
-                path={[...path, k]}
-                onEdit={onEdit}
-                onInvalid={onInvalid}
-                signal={signal}
-              />
+            {children.map((c) => (
+              <TreeNode key={keyOf(c.path)} node={c} ctx={ctx}
+                name={typeof c.path[c.path.length - 1] === 'number' ? `[${c.path[c.path.length - 1]}]` : c.path[c.path.length - 1]} />
             ))}
           </div>
         )}
@@ -144,9 +171,29 @@ function TreeNode({ name, value, path, onEdit, onInvalid, signal }) {
   }
 
   return (
-    <div className="tree-row">
+    <div className={cls} {...row.props}>
+      <span style={{ width: 15, flex: '0 0 15px' }} />
       <span className="tree-label">{name}</span>
-      <LeafValue value={value} onCommit={(t) => onEdit(path, t)} onInvalid={onInvalid} />
+      <LeafValue value={value} onCommit={(t) => ctx.edit(path, t)} onInvalid={ctx.invalid} />
+    </div>
+  )
+}
+
+const LIST_GRID = { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 64px minmax(0,45%)', gap: 10 }
+
+function ListRow({ row: r, ctx }) {
+  const row = useRowProps(ctx, r.path)
+  return (
+    <div className={`tree-row selectable${row.selected ? ' selected' : ''}`} style={LIST_GRID} {...row.props}>
+      <span className="tree-label" title={labelOf(r.path)}>{labelOf(r.path)}</span>
+      <span className="tree-sub muted">{typeOf(r.value)}</span>
+      <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {isContainer(r.value) ? (
+          <span className="tree-sub muted">{Object.keys(r.value).length} items</span>
+        ) : (
+          <LeafValue value={r.value} onCommit={(t) => ctx.edit(r.path, t)} onInvalid={ctx.invalid} />
+        )}
+      </div>
     </div>
   )
 }
@@ -199,17 +246,40 @@ function FilePicker({ initialPath, onPick, onClose }) {
   )
 }
 
-// Every leaf, or (containersOnly) every object/array, with its path.
-function flatten(value, containersOnly, path = [], out = []) {
+// Every node (containers too) with its path, in document order.
+function allNodes(value, path = [], out = []) {
+  out.push({ path, value })
   if (isContainer(value)) {
-    if (containersOnly) {
-      out.push({ path, type: typeOf(value), value: `${Object.keys(value).length} items`, container: true })
-    }
     const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value)
-    for (const [k, v] of entries) flatten(v, containersOnly, [...path, k], out)
-  } else if (!containersOnly) {
-    out.push({ path, type: typeOf(value), value })
+    for (const [k, v] of entries) allNodes(v, [...path, k], out)
   }
+  return out
+}
+
+// Builds the filtered tree: a node stays when it matches itself or has a kept child.
+// The depth limit counts levels below the shallowest node matching the path filter.
+function buildTree(value, path, f) {
+  const t = typeOf(value)
+  const container = isContainer(value)
+  let own = f.typeOn(t) && (!f.q || labelOf(path).toLowerCase().includes(f.q)) && path.length <= f.maxLevel
+  if (own) {
+    own = container
+      ? !f.v && f.shape !== 'leaves'
+      : f.shape !== 'containers' && (!f.v || String(value).toLowerCase().includes(f.v))
+  }
+  let children = []
+  if (container) {
+    const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value)
+    children = entries.map(([k, v]) => buildTree(v, [...path, k], f)).filter(Boolean)
+  }
+  if (!own && children.length === 0) return null
+  return { path, value, children, own }
+}
+
+function collectOwn(node, out = []) {
+  if (!node) return out
+  if (node.own) out.push(node)
+  node.children.forEach((c) => collectOwn(c, out))
   return out
 }
 
@@ -234,28 +304,84 @@ function RuleEditor({ rule, onChange }) {
   )
 }
 
+// One form field: renamable label, jump-to-tree path, value editor and a kebab menu.
+function FormField({ pin, value, ctx, onPatch, onRemove, compact }) {
+  const [renaming, setRenaming] = useState(false)
+  const [kebab, setKebab] = useState(false)
+  const [name, setName] = useState(pin.name || '')
+  const done = () => { setRenaming(false); onPatch({ name: name.trim() }) }
+  return (
+    <div className="field">
+      <div className="flex gap-6 items-center">
+        {renaming ? (
+          <input className="input" autoFocus value={name} placeholder={labelOf(pin.path)}
+            onChange={(e) => setName(e.target.value)} onBlur={done}
+            onKeyDown={(e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') setRenaming(false) }} />
+        ) : (
+          <label title="Double-click to rename" onDoubleClick={() => { setName(pin.name || ''); setRenaming(true) }}>
+            {pin.name || labelOf(pin.path)}
+          </label>
+        )}
+        {!compact && (
+          <span className="tree-sub muted" style={{ cursor: 'pointer' }} title="Double-click to select in the tree"
+            onDoubleClick={() => ctx.select(pin.path, true)}>
+            {labelOf(pin.path)}
+          </span>
+        )}
+      </div>
+      <div className="flex gap-6 items-center wrap">
+        <LeafValue value={value} rule={pin.rule} onCommit={(t) => ctx.edit(pin.path, t, pin.asText)} onInvalid={ctx.invalid} />
+        <label className="flex gap-6 items-center muted">
+          <input type="checkbox" checked={value === null}
+            onChange={(e) => ctx.edit(pin.path, e.target.checked ? 'null' : '', !e.target.checked)} />
+          null
+        </label>
+        <button className="btn btn-secondary btn-sm btn-icon" title="More options" onClick={() => setKebab((k) => !k)}>
+          <MoreVertical />
+        </button>
+      </div>
+      {kebab && (
+        <div className="flex gap-6 items-center wrap mt-8">
+          <label className="flex gap-6 items-center muted" title="Treat the value as plain text">
+            <input type="checkbox" checked={!!pin.asText} onChange={(e) => onPatch({ asText: e.target.checked })} />
+            Edit as plain text
+          </label>
+          <RuleEditor rule={pin.rule} onChange={(r) => onPatch({ rule: r })} />
+          <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={onRemove}>Remove</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function JsonViewer() {
   const [links, setLinks] = useState(null)
   const [active, setActive] = useState(null)
   const [data, setData] = useState(undefined)
   const [newPath, setNewPath] = useState('')
   const [browsing, setBrowsing] = useState(false)
-  const [mode, setMode] = useState('tree')
   const [signal, setSignal] = useState({ n: 0, open: false })
-  const [query, setQuery] = useState('')
-  const [valueQuery, setValueQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState('all')
-  const [shape, setShape] = useState('leaves')
-  const [compact, setCompact] = useState(false)
+  const [views, setViews] = useState({}) // per-file filter state, kept while switching tabs
+  const [compact, setCompact] = useState(true)
   const [pins, setPins] = useState([])
+  const [selected, setSelected] = useState(null)
+  const [scrollTick, setScrollTick] = useState(0)
+  const [menu, setMenu] = useState(null)
+  const [valueDialog, setValueDialog] = useState(null) // { path, text }
+  const history = useRef([])
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
+
+  const view = (active && views[active]) || DEFAULT_VIEW
+  const setView = (patch) => active && setViews((v) => ({ ...v, [active]: { ...(v[active] || DEFAULT_VIEW), ...patch } }))
 
   useEffect(() => {
     jsonApi.links().then((r) => setLinks(r.links)).catch((e) => toast(e.message, 'error'))
   }, [toast])
 
   useEffect(() => {
+    setSelected(null)
+    history.current = []
     if (!active) { setData(undefined); setPins([]); return }
     let stale = false
     jsonApi.read(active)
@@ -266,6 +392,13 @@ export default function JsonViewer() {
       .catch(() => { if (!stale) setPins([]) })
     return () => { stale = true }
   }, [active, toast])
+
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menu])
 
   // Pins and their rules live on the server, next to the file links.
   const savePins = (next) => {
@@ -293,55 +426,96 @@ export default function JsonViewer() {
     onSuccess: (r) => { setLinks(r.links); if (active === path) setActive(null) },
   })
 
+  const onDrop = (e) => {
+    e.preventDefault()
+    const file = [...(e.dataTransfer?.files || [])].find((f) => f.name.toLowerCase().endsWith('.json'))
+    if (!file) return
+    if (file.path) add(file.path)
+    else toast('This window cannot read the dropped file\'s location. Use Browse or paste the path.', 'error')
+  }
+
   // Applies one leaf edit to a copy of the document and saves it.
   const edit = (path, text, asText = false) => run(async () => {
     const next = structuredClone(data)
     const parent = getAt(next, path.slice(0, -1))
     const last = path[path.length - 1]
     parent[last] = coerce(text, parent[last], asText)
-    await jsonApi.write(active, JSON.stringify(next))
+    await jsonApi.setValue(active, path, parent[last])
     setData(next)
   })
   const invalid = (msg) => toast(msg, 'error')
 
-  const rows = useMemo(
-    () => (data === undefined ? [] : flatten(data, shape === 'containers')),
-    [data, shape],
-  )
-  const shownRows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const v = valueQuery.trim().toLowerCase()
-    return rows.filter((l) =>
-      (typeFilter === 'all' || l.type === typeFilter) &&
-      (!q || labelOf(l.path).toLowerCase().includes(q)) &&
-      (!v || String(l.value).toLowerCase().includes(v)))
-  }, [rows, query, valueQuery, typeFilter])
-  const filtered = query || valueQuery || typeFilter !== 'all'
+  const nodes = useMemo(() => (data === undefined ? [] : allNodes(data)), [data])
+  const maxDepth = useMemo(() => nodes.reduce((m, n) => Math.max(m, n.path.length), 0), [nodes])
+  const q = view.query.trim().toLowerCase()
+  const v = view.valueQuery.trim().toLowerCase()
+  const anchor = useMemo(() => {
+    if (!q) return 0
+    const hits = nodes.filter((n) => labelOf(n.path).toLowerCase().includes(q))
+    return hits.length ? Math.min(...hits.map((n) => n.path.length)) : 0
+  }, [nodes, q])
+  const depth = view.depth === null ? maxDepth : Math.min(view.depth, maxDepth)
+  const filtering = !!(q || v || view.off.length || view.shape !== 'all' || view.depth !== null)
+  const tree = useMemo(() => {
+    if (data === undefined) return null
+    return buildTree(data, [], {
+      q, v, shape: view.shape,
+      typeOn: (t) => !view.off.includes(t),
+      maxLevel: view.depth === null ? Infinity : anchor + depth,
+    })
+  }, [data, q, v, view.shape, view.off, view.depth, anchor, depth])
+  const rows = useMemo(() => collectOwn(tree), [tree])
 
   if (links === null) return <Loading label="files" />
 
+  const ready = active && data !== undefined
   const leafAt = (path) => {
     try { return getAt(data, path) } catch { return undefined }
   }
-  const ready = active && data !== undefined
-  const types = shape === 'containers' ? ['all', 'object', 'array'] : ['all', 'string', 'number', 'boolean', 'null']
+
+  // Path-filter navigation: zoom out to the parent path, back in via history, or step
+  // to the previous/next sibling of the shallowest match.
+  const zoomOut = () => {
+    const next = view.query.replace(/(\.[^.[\]]+|\[\d+\])$/, '')
+    if (next === view.query || next === '') return
+    history.current.push(view.query)
+    setView({ query: next })
+  }
+  const zoomIn = () => {
+    const prev = history.current.pop()
+    if (prev !== undefined) setView({ query: prev })
+  }
+  const sibling = (dir) => {
+    if (!q) return
+    const hits = nodes.filter((n) => labelOf(n.path).toLowerCase().includes(q))
+    const first = hits.find((n) => n.path.length === anchor)
+    if (!first || anchor === 0) return
+    const parentKey = keyOf(first.path.slice(0, -1))
+    const sibs = nodes.filter((n) => n.path.length === anchor && keyOf(n.path.slice(0, -1)) === parentKey)
+    const target = sibs[sibs.findIndex((n) => keyOf(n.path) === keyOf(first.path)) + dir]
+    if (target) setView({ query: labelOf(target.path) })
+  }
+  const wheel = (fn) => (e) => { if (e.deltaY < 0) fn(-1); else fn(1) }
+
+  const toggleType = (t) => setView({ off: view.off.includes(t) ? view.off.filter((x) => x !== t) : [...view.off, t] })
+  const reset = () => { history.current = []; setViews((s) => ({ ...s, [active]: { ...DEFAULT_VIEW } })) }
+
+  const ctx = {
+    selected, scrollTick, signal, filtering, edit, invalid,
+    select: (path, reveal) => { setSelected(path); if (reveal) setScrollTick((t) => t + 1) },
+    menu: setMenu,
+    openValue: (path) => {
+      const val = leafAt(path)
+      if (val === undefined) return
+      setValueDialog({ path, text: isContainer(val) ? JSON.stringify(val, null, 2) : val === null ? 'null' : String(val), container: isContainer(val) })
+    },
+  }
+
+  const selValue = selected ? leafAt(selected) : undefined
 
   return (
-    <>
-      <PageHeader
-        title="JSON"
-        subtitle="Open a JSON file, browse it and edit values in place."
-        actionsClassName="segmented"
-        actions={ready && ['tree', 'leaves', 'form'].map((m) => (
-          <button
-            key={m}
-            className={`segmented-item${mode === m ? ' active' : ''}`}
-            onClick={() => setMode(m)}
-          >
-            {m === 'tree' ? 'Tree' : m === 'leaves' ? 'Browse' : 'Form'}
-          </button>
-        ))}
-      />
+    <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      <PageHeader title="JSON" subtitle="Open a JSON file, browse it and edit values in place. You can also drop a file here." />
 
       <div className="section">
         <div className="flex gap-6">
@@ -375,141 +549,147 @@ export default function JsonViewer() {
               >
                 {fileName(l)}
               </button>
-              <button className="btn btn-secondary btn-sm btn-icon" title="Remove" onClick={() => remove(l)}><X /></button>
+              <button className="btn btn-secondary btn-sm btn-icon" title="Close this tab" onClick={() => remove(l)}><X /></button>
             </span>
           ))}
         </div>
       </div>
 
-      {ready && mode === 'tree' && (
-        <div className="section">
-          <div className="flex gap-6" style={{ marginBottom: 8 }}>
-            <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: true }))}>
-              Expand all
-            </button>
-            <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: false }))}>
-              Collapse all
-            </button>
-          </div>
-          <div className="tree">
-            <TreeNode name="$" value={data} path={[]} onEdit={edit} onInvalid={invalid} signal={signal} />
-          </div>
-        </div>
-      )}
-
-      {ready && mode === 'leaves' && (
-        <div className="section">
-          <div className="flex gap-6 wrap" style={{ marginBottom: 8 }}>
-            <input
-              className="input"
-              style={{ flex: 1 }}
-              placeholder="Filter by path"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <input
-              className="input"
-              style={{ flex: 1 }}
-              placeholder="Filter by value"
-              value={valueQuery}
-              onChange={(e) => setValueQuery(e.target.value)}
-            />
-            <select
-              className="input"
-              value={shape}
-              onChange={(e) => { setShape(e.target.value); setTypeFilter('all') }}
-            >
-              <option value="leaves">Values</option>
-              <option value="containers">Objects/Arrays</option>
-            </select>
-            <select className="input" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-              {types.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            {filtered && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => { setQuery(''); setValueQuery(''); setTypeFilter('all') }}
-              >
-                Clear
+      {ready && (
+        <>
+          <div className="section">
+            <div className="flex gap-6 items-center wrap" style={{ marginBottom: 8 }}>
+              <button className="btn btn-secondary btn-sm btn-icon" title="Scroll to zoom the filter path in/out (click: zoom out)"
+                onClick={zoomOut} onWheel={wheel((d) => (d < 0 ? zoomIn() : zoomOut()))}>
+                <ArrowUpDown />
               </button>
+              <button className="btn btn-secondary btn-sm btn-icon" title="Scroll to move to the previous/next sibling"
+                onClick={() => sibling(1)} onWheel={wheel(sibling)}>
+                <ArrowLeftRight />
+              </button>
+              <input className="input" style={{ flex: 1, minWidth: 180 }} placeholder="Filter by path, e.g. $.arrays or [0].name"
+                value={view.query} onChange={(e) => setView({ query: e.target.value })} />
+              <button className="btn btn-secondary btn-sm" onClick={() => setView({ query: '' })}>Clear</button>
+              <span className="muted">Value:</span>
+              <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Filter leaves by value text"
+                value={view.valueQuery} onChange={(e) => setView({ valueQuery: e.target.value })} />
+              <button className="btn btn-secondary btn-sm" onClick={() => setView({ valueQuery: '' })}>Clear</button>
+            </div>
+            <div className="flex gap-12 items-center wrap" style={{ marginBottom: 8 }}>
+              <label className="flex gap-6 items-center muted" title="Levels shown below the current filter (scroll to adjust)">
+                Depth:
+                <input type="range" min={0} max={maxDepth} value={depth}
+                  onChange={(e) => setView({ depth: Number(e.target.value) >= maxDepth ? null : Number(e.target.value) })}
+                  onWheel={(e) => setView({ depth: Math.max(0, Math.min(maxDepth, depth + (e.deltaY < 0 ? 1 : -1))) >= maxDepth ? null : Math.max(0, depth + (e.deltaY < 0 ? 1 : -1)) })} />
+                {depth}
+              </label>
+              <span className="flex gap-6 items-center">
+                <button className="btn btn-secondary btn-sm" onClick={() => setView({ off: [] })}>All</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => setView({ off: [...ALL_TYPES] })}>None</button>
+                {ALL_TYPES.map((t) => (
+                  <label key={t} className="flex gap-6 items-center muted" title="Double-click to show only this type"
+                    onDoubleClick={() => setView({ off: ALL_TYPES.filter((x) => x !== t) })}>
+                    <input type="checkbox" checked={!view.off.includes(t)} onChange={() => toggleType(t)} />
+                    {t}
+                  </label>
+                ))}
+              </span>
+              <span className="flex gap-6 items-center">
+                {[['all', 'All'], ['leaves', 'Leaves'], ['containers', 'Objects/Arrays']].map(([k, label]) => (
+                  <label key={k} className="flex gap-6 items-center muted">
+                    <input type="radio" name="shape" checked={view.shape === k} onChange={() => setView({ shape: k })} />
+                    {label}
+                  </label>
+                ))}
+              </span>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: true }))}>Expand all</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: false }))}>Collapse all</button>
+              {filtering && <button className="btn btn-secondary btn-sm" onClick={reset}>Reset filters</button>}
+            </div>
+            <div className="tree-row" style={{ cursor: selected ? 'pointer' : 'default' }}
+              title="Double-click to view the value in a large window"
+              onDoubleClick={() => selected && ctx.openValue(selected)}>
+              <span className="tree-label" style={{ fontWeight: 600 }}>{selected ? labelOf(selected) : '—'}</span>
+              <span className="tree-sub muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selected && selValue !== undefined
+                  ? isContainer(selValue) ? JSON.stringify(selValue) : String(selValue)
+                  : '—'}
+              </span>
+            </div>
+          </div>
+
+          <div className="section" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="tree" style={{ maxHeight: '55vh', overflow: 'auto' }}>
+              {tree ? <TreeNode node={tree} name="$" ctx={ctx} /> : <p className="text-secondary">No matching values.</p>}
+            </div>
+            <div className="tree" style={{ maxHeight: '55vh', overflow: 'auto' }}>
+              <div className="tree-row muted" style={{ ...LIST_GRID, position: 'sticky', top: 0, background: 'var(--surface)' }}><span>Path</span><span>Type</span><span>Value</span></div>
+              {rows.map((r) => <ListRow key={keyOf(r.path)} row={r} ctx={ctx} />)}
+              {rows.length === 0 && <p className="text-secondary">No matching values.</p>}
+            </div>
+          </div>
+
+          <div className="section">
+            <div className="flex gap-12 items-center" style={{ marginBottom: 8 }}>
+              <strong>Form</strong>
+              <label className="flex gap-6 items-center muted" title="Show each field as a compact name above its editor">
+                <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} />
+                Compact
+              </label>
+              {pins.length > 0 && (
+                <button className="btn btn-secondary btn-sm" onClick={() => savePins([])}>Clear form</button>
+              )}
+            </div>
+            {pins.length === 0 && (
+              <p className="text-secondary">Right-click a tree or list item and choose &quot;Add to form&quot;.</p>
             )}
+            {pins.map((p) => {
+              const value = leafAt(p.path)
+              if (value === undefined || isContainer(value)) return null
+              return (
+                <FormField key={keyOf(p.path)} pin={p} value={value} ctx={ctx} compact={compact}
+                  onPatch={(patch) => patchPin(p.path, patch)} onRemove={() => togglePin(p.path)} />
+              )
+            })}
           </div>
-          <div className="tree">
-            {shownRows.map((l) => (
-              <div key={keyOf(l.path)} className="tree-row">
-                <span className="tree-label">{labelOf(l.path)}</span>
-                <span className="tree-sub muted">{l.type}</span>
-                {l.container ? (
-                  <span className="tree-sub muted">{l.value}</span>
-                ) : (
-                  <LeafValue value={l.value} onCommit={(t) => edit(l.path, t)} onInvalid={invalid} />
-                )}
-                {!l.container && (
-                  <span className="row-actions always">
-                    <button
-                      className="btn btn-secondary btn-sm btn-icon"
-                      title={pinned(l.path) ? 'Remove from form' : 'Add to form'}
-                      onClick={() => togglePin(l.path)}
-                    >
-                      {pinned(l.path) ? <PinOff /> : <Pin />}
-                    </button>
-                  </span>
-                )}
-              </div>
-            ))}
-            {shownRows.length === 0 && <p className="text-secondary">No matching values.</p>}
-          </div>
+        </>
+      )}
+
+      {menu && (
+        <div className="card" style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 50, padding: 4 }}>
+          {!isContainer(leafAt(menu.path)) && (
+            <button className="btn btn-ghost btn-sm" onClick={() => togglePin(menu.path)}>
+              {pinned(menu.path) ? <PinOff /> : <Pin />}
+              {pinned(menu.path) ? 'Remove from form' : 'Add to form'}
+            </button>
+          )}
         </div>
       )}
 
-      {ready && mode === 'form' && (
-        <div className="section">
-          <label className="flex gap-8 items-center" style={{ marginBottom: 8 }}>
-            <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} />
-            Compact
-          </label>
-          {pins.length === 0 && (
-            <p className="text-secondary">Pin values from the Browse view to build a form.</p>
+      {valueDialog && (
+        <Dialog
+          title={labelOf(valueDialog.path)}
+          onClose={() => setValueDialog(null)}
+          footer={(
+            <>
+              <button className="btn btn-secondary" onClick={() => setValueDialog(null)}>
+                {valueDialog.container ? 'Close' : 'Cancel'}
+              </button>
+              {!valueDialog.container && (
+                <button className="btn btn-primary" onClick={() => {
+                  const { path, text } = valueDialog
+                  setValueDialog(null)
+                  edit(path, text)
+                }}>Save</button>
+              )}
+            </>
           )}
-          {pins.map((p) => {
-            const value = leafAt(p.path)
-            if (value === undefined || isContainer(value)) return null
-            return (
-              <div key={keyOf(p.path)} className="field">
-                <label>{p.name || labelOf(p.path)}</label>
-                <div className={`flex gap-6 items-center${compact ? '' : ' wrap'}`}>
-                  <LeafValue
-                    value={value}
-                    rule={p.rule}
-                    onCommit={(t) => edit(p.path, t, p.asText)}
-                    onInvalid={invalid}
-                  />
-                  <label className="flex gap-6 items-center muted">
-                    <input
-                      type="checkbox"
-                      checked={value === null}
-                      onChange={(e) => edit(p.path, e.target.checked ? 'null' : '', e.target.checked ? false : true)}
-                    />
-                    null
-                  </label>
-                  <label className="flex gap-6 items-center muted" title="Treat the value as plain text">
-                    <input
-                      type="checkbox"
-                      checked={!!p.asText}
-                      onChange={(e) => patchPin(p.path, { asText: e.target.checked })}
-                    />
-                    text
-                  </label>
-                  {!compact && <RuleEditor rule={p.rule} onChange={(r) => patchPin(p.path, { rule: r })} />}
-                  <button className="btn btn-secondary btn-sm btn-icon" title="Remove from form" onClick={() => togglePin(p.path)}>
-                    <PinOff />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        >
+          <textarea className="input" style={{ width: '100%', minHeight: '50vh', fontFamily: 'monospace' }}
+            readOnly={valueDialog.container} value={valueDialog.text}
+            onChange={(e) => setValueDialog({ ...valueDialog, text: e.target.value })} />
+        </Dialog>
       )}
-    </>
+    </div>
   )
 }

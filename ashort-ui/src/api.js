@@ -228,6 +228,8 @@ export const jsonApi = {
   browse: (path) =>
     request(backends.ashort, `/api/json/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   read: (path) => request(backends.ashort, `/api/json/file?path=${encodeURIComponent(path)}`),
+  setValue: (path, keys, value) =>
+    request(backends.ashort, '/api/json/value', { method: 'PUT', body: JSON.stringify({ path, keys, value }) }),
   write: (path, content) =>
     request(backends.ashort, '/api/json/file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
 }

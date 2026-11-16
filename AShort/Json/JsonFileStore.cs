@@ -138,6 +138,73 @@ public sealed class JsonFileStore
         File.Move(tmp, full, overwrite: true);
     }
 
+    /// <summary>
+    /// Replaces one value in the file's original text, leaving every other byte
+    /// (comments, spacing, key order, number formats) untouched.
+    /// </summary>
+    public void SetValue(string path, JsonElement[] keys, JsonElement value)
+    {
+        var full = RequireLink(path);
+        var raw = File.ReadAllBytes(full);
+        var bom = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+        var bytes = bom ? raw[3..] : raw;
+
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        });
+        if (!reader.Read() || !Seek(ref reader, keys, 0, out var start, out var end))
+            throw new InvalidOperationException("That value was not found in the file.");
+
+        var replacement = System.Text.Encoding.UTF8.GetBytes(value.GetRawText());
+        var result = new byte[bytes.Length - (int)(end - start) + replacement.Length];
+        Buffer.BlockCopy(bytes, 0, result, 0, (int)start);
+        Buffer.BlockCopy(replacement, 0, result, (int)start, replacement.Length);
+        Buffer.BlockCopy(bytes, (int)end, result, (int)start + replacement.Length, bytes.Length - (int)end);
+
+        var tmp = full + ".tmp";
+        File.WriteAllBytes(tmp, bom ? new byte[] { 0xEF, 0xBB, 0xBF }.Concat(result).ToArray() : result);
+        File.Move(tmp, full, overwrite: true);
+    }
+
+    // The reader is on the first token of the current value.
+    private static bool Seek(ref Utf8JsonReader r, JsonElement[] keys, int i, out long start, out long end)
+    {
+        start = end = 0;
+        if (i == keys.Length)
+        {
+            start = r.TokenStartIndex;
+            r.Skip();
+            end = r.BytesConsumed;
+            return true;
+        }
+
+        var key = keys[i];
+        if (r.TokenType == JsonTokenType.StartObject)
+        {
+            var wanted = key.ValueKind == JsonValueKind.String ? key.GetString() : key.GetRawText();
+            while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
+            {
+                var name = r.GetString();
+                r.Read();
+                if (name == wanted) return Seek(ref r, keys, i + 1, out start, out end);
+                r.Skip();
+            }
+        }
+        else if (r.TokenType == JsonTokenType.StartArray && key.ValueKind == JsonValueKind.Number)
+        {
+            var wanted = key.GetInt32();
+            var index = 0;
+            while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+            {
+                if (index++ == wanted) return Seek(ref r, keys, i + 1, out start, out end);
+                r.Skip();
+            }
+        }
+        return false;
+    }
+
     private string RequireLink(string path)
     {
         var full = Normalize(path);
