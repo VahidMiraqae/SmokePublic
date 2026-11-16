@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AShort.Web.Controllers;
 
-public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args);
+public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args, string? Color);
 
 /// <summary>Launcher buttons: list, add, edit, delete and run.</summary>
 [ApiController]
@@ -37,7 +37,8 @@ public class ShortcutsController : ControllerBase
         Name = r.Name ?? string.Empty,
         Kind = r.Kind ?? "open",
         Target = r.Target ?? string.Empty,
-        Args = r.Args ?? string.Empty
+        Args = r.Args ?? string.Empty,
+        Color = r.Color ?? string.Empty
     };
 
     private IActionResult Guard(Func<object> action)

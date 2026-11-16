@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
 import Layout from './components/Layout.jsx'
+import { initStore } from './lib/serverStore.js'
 import Home from './pages/Home.jsx'
 
 // Routes are code-split so the initial bundle only carries the shell plus the
@@ -21,6 +22,17 @@ const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
+const Clocks = lazy(() => import('./pages/Clocks.jsx'))
+const Todos = lazy(() => import('./pages/Todos.jsx'))
+const HttpClient = lazy(() => import('./pages/HttpClient.jsx'))
+const TimeTracker = lazy(() => import('./pages/TimeTracker.jsx'))
+const Snippets = lazy(() => import('./pages/Snippets.jsx'))
+const ClipboardPage = lazy(() => import('./pages/Clipboard.jsx'))
+const Tools = lazy(() => import('./pages/Tools.jsx'))
+const Vault = lazy(() => import('./pages/Vault.jsx'))
+const Notifications = lazy(() => import('./pages/Notifications.jsx'))
+const Backup = lazy(() => import('./pages/Backup.jsx'))
+const Notes = lazy(() => import('./pages/Notes.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 
@@ -29,7 +41,7 @@ import './index.css'
 
 initTheme()
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <ToastProvider>
@@ -56,6 +68,17 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="jira" element={<Jira />} />
 
             {/* Turns section */}
+            <Route path="clocks" element={<Clocks />} />
+            <Route path="todos" element={<Todos />} />
+            <Route path="http" element={<HttpClient />} />
+            <Route path="timetracker" element={<TimeTracker />} />
+            <Route path="snippets" element={<Snippets />} />
+            <Route path="clipboard" element={<ClipboardPage />} />
+            <Route path="tools" element={<Tools />} />
+            <Route path="vault" element={<Vault />} />
+            <Route path="notifications" element={<Notifications />} />
+            <Route path="backup" element={<Backup />} />
+            <Route path="notes" element={<Notes />} />
             <Route path="turns" element={<Turns />} />
             <Route path="turns/:id" element={<RotationDetail />} />
 
@@ -73,4 +96,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,
-)
+))

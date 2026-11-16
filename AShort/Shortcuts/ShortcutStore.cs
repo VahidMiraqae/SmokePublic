@@ -12,6 +12,7 @@ public sealed class Shortcut
     public string Kind { get; set; } = "open";
     public string Target { get; set; } = string.Empty;
     public string Args { get; set; } = string.Empty;
+    public string Color { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -58,6 +59,7 @@ public sealed class ShortcutStore
             item.Kind = input.Kind;
             item.Target = input.Target;
             item.Args = input.Args;
+            item.Color = input.Color;
             Save();
         }
     }
@@ -112,7 +114,7 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color };
 
     private static List<Shortcut> Load()
     {

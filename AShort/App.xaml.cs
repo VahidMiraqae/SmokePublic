@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Threading;
 using System.Windows;
 using AShort.Services;
@@ -74,6 +74,8 @@ public partial class App : System.Windows.Application
                 $"Details: {ex.Message}";
             WriteErrorLog(ex);
         }
+
+        AShort.Data.ClipboardHistory.Start();
 
         _mainWindow = new MainWindow();
         _mainWindow.Show();

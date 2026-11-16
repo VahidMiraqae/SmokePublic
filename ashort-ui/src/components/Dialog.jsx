@@ -1,10 +1,10 @@
 import { X } from 'lucide-react'
 
 // Minimal modal dialog: header with title + close, body, optional footer.
-export default function Dialog({ title, onClose, children, footer }) {
+export default function Dialog({ title, onClose, children, footer, className }) {
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <span>{title}</span>
           <button className="btn btn-ghost btn-icon" onClick={onClose} title="Close">

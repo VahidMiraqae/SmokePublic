@@ -162,6 +162,50 @@ export const smtpApi = {
 }
 
 // --- Shortcuts (runs on the AShort backend) ---
+export const notesApi = {
+  list: () => request(backends.ashort, '/api/notes'),
+  add: (n) => request(backends.ashort, '/api/notes', { method: 'POST', body: JSON.stringify(n) }),
+  update: (id, n) =>
+    request(backends.ashort, `/api/notes/${id}`, { method: 'PUT', body: JSON.stringify(n) }),
+  remove: (id) => request(backends.ashort, `/api/notes/${id}`, { method: 'DELETE' }),
+}
+
+export const timeTrackerApi = {
+  status: () => request(backends.ashort, '/api/timetracker/status'),
+}
+
+export const dataApi = {
+  getAll: () => request(backends.ashort, '/api/data'),
+  put: (key, value) => request(backends.ashort, `/api/data/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(value) }),
+  importBackup: (file) => request(backends.ashort, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
+}
+
+export const notificationsApi = {
+  list: () => request(backends.ashort, '/api/notifications'),
+  remove: (id) => request(backends.ashort, `/api/notifications/${id}`, { method: 'DELETE' }),
+  clear: () => request(backends.ashort, '/api/notifications', { method: 'DELETE' }),
+}
+
+export const clipboardApi = {
+  list: () => request(backends.ashort, '/api/clipboard'),
+  pin: (id) => request(backends.ashort, `/api/clipboard/${id}/pin`, { method: 'POST' }),
+  remove: (id) => request(backends.ashort, `/api/clipboard/${id}`, { method: 'DELETE' }),
+  clear: () => request(backends.ashort, '/api/clipboard', { method: 'DELETE' }),
+  pause: (paused) => request(backends.ashort, `/api/clipboard/paused/${paused}`, { method: 'POST' }),
+}
+
+export const vaultApi = {
+  list: () => request(backends.ashort, '/api/vault'),
+  add: (v) => request(backends.ashort, '/api/vault', { method: 'POST', body: JSON.stringify(v) }),
+  update: (id, v) => request(backends.ashort, `/api/vault/${id}`, { method: 'PUT', body: JSON.stringify(v) }),
+  secret: (id) => request(backends.ashort, `/api/vault/${id}/secret`),
+  remove: (id) => request(backends.ashort, `/api/vault/${id}`, { method: 'DELETE' }),
+}
+
+export const httpApi = {
+  send: (r) => request(backends.ashort, '/api/http/send', { method: 'POST', body: JSON.stringify(r) }),
+}
+
 export const shortcutsApi = {
   list: () => request(backends.ashort, '/api/shortcuts'),
   add: (s) => request(backends.ashort, '/api/shortcuts', { method: 'POST', body: JSON.stringify(s) }),

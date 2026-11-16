@@ -60,7 +60,11 @@ body {
 }
 
 /* --- App shell --- */
-.app { display: flex; min-height: 100vh; }
+.app-root { display: flex; flex-direction: column; min-height: 100vh; }
+.app { display: flex; flex: 1; }
+.topbar { display: flex; gap: 2px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.topbar-item:hover { background: var(--bg); color: var(--text); }
 
 .sidebar {
   width: 200px;
@@ -190,7 +194,7 @@ tbody td:first-child { border-top-left-radius: var(--radius); border-bottom-left
 tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-right-radius: var(--radius); }
 
 /* --- Hoster page: full-height layout, details pinned to bottom half --- */
-.hoster-page { display: flex; flex-direction: column; height: calc(100vh - 64px); overflow: hidden; }
+.hoster-page { display: flex; flex-direction: column; height: calc(100vh - 91px); overflow: hidden; }
 .hoster-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .hoster-list .host-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .hoster-details { flex: 0 0 50%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
@@ -288,6 +292,8 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
   width: 480px;
   max-width: 92vw;
 }
+.dialog-tall { width: 720px; height: 80vh; display: flex; flex-direction: column; }
+.dialog-tall .dialog-body { flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
 .dialog-header {
   display: flex;
   justify-content: space-between;
@@ -520,7 +526,7 @@ tbody tr.running,
 /* Repo page: address row on top, branch tree | commits two columns below. */
 .git-repo-head { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .git-repo-head .field { flex: 1; min-width: 280px; margin: 0; }
-.git-page { display: flex; flex-direction: column; height: calc(100vh - 64px); min-height: 0; }
+.git-page { display: flex; flex-direction: column; height: calc(100vh - 91px); min-height: 0; }
 .git-page > .page-header, .git-page > .tabs { flex: 0 0 auto; }
 .git-repo-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .git-repo-body > * { flex: 0 0 auto; }

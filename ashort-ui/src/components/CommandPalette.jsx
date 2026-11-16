@@ -1,0 +1,75 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Search } from 'lucide-react'
+import { navLinks } from '../sections.js'
+import { notesApi, shortcutsApi } from '../api.js'
+import { loadTodos } from '../lib/todoWatcher.js'
+
+// Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
+export default function CommandPalette() {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [sel, setSel] = useState(0)
+  const [data, setData] = useState({ shortcuts: [], notes: [], todos: [] })
+  const nav = useNavigate()
+  const input = useRef(null)
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setOpen((o) => !o) }
+      else if (e.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    setQ(''); setSel(0)
+    setTimeout(() => input.current?.focus(), 0)
+    Promise.all([
+      shortcutsApi.list().then((r) => r.shortcuts).catch(() => []),
+      notesApi.list().then((r) => r.notes).catch(() => []),
+    ]).then(([shortcuts, notes]) => setData({ shortcuts, notes, todos: loadTodos().filter((t) => !t.done) }))
+  }, [open])
+
+  const items = useMemo(() => {
+    const all = [
+      ...navLinks.map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
+      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => shortcutsApi.run(s.id).catch(() => {}) })),
+      ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.text || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.text}`, run: () => nav('/notes') })),
+      ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
+    ]
+    const s = q.trim().toLowerCase()
+    return (s ? all.filter((i) => `${i.label} ${i.text || ''}`.toLowerCase().includes(s)) : all).slice(0, 12)
+  }, [q, data, nav])
+
+  if (!open) return null
+  const go = (i) => { if (i) { setOpen(false); i.run() } }
+  return (
+    <div className="dialog-backdrop" style={{ alignItems: 'flex-start', paddingTop: '15vh' }} onClick={() => setOpen(false)}>
+      <div className="dialog" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-6 items-center" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
+          <Search size={16} />
+          <input ref={input} className="input" style={{ flex: 1, border: 'none' }} placeholder="Type to search…" value={q}
+            onChange={(e) => { setQ(e.target.value); setSel(0) }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)) }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
+              else if (e.key === 'Enter') go(items[sel])
+            }} />
+        </div>
+        <div style={{ maxHeight: 360, overflow: 'auto', padding: 4 }}>
+          {items.map((i, idx) => (
+            <div key={i.key} onClick={() => go(i)} onMouseEnter={() => setSel(idx)}
+              style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '7px 10px', borderRadius: 6, cursor: 'pointer', background: idx === sel ? 'var(--accent-soft)' : 'none' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.label}</span>
+              <span className="text-secondary" style={{ fontSize: 12 }}>{i.hint}</span>
+            </div>
+          ))}
+          {items.length === 0 && <p className="text-secondary" style={{ padding: 10 }}>No results.</p>}
+        </div>
+      </div>
+    </div>
+  )
+}

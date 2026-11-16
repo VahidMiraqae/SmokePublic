@@ -5,6 +5,10 @@ import { navLinks } from '../sections.js'
 import { getTheme, applyTheme } from '../theme.js'
 import { serviceApi } from '../api.js'
 import { useToast } from './Toast.jsx'
+import TopBar from './TopBar.jsx'
+import '../lib/timerWatcher.js'
+import '../lib/todoWatcher.js'
+import CommandPalette from './CommandPalette.jsx'
 import Dialog from './Dialog.jsx'
 
 export default function Layout() {
@@ -42,7 +46,10 @@ export default function Layout() {
   }
 
   return (
-    <div className="app">
+    <div className="app-root">
+      <TopBar />
+      <CommandPalette />
+      <div className="app">
       <aside className="sidebar">
         <div className="brand-row">
           <span className="brand">AShort</span>
@@ -82,6 +89,7 @@ export default function Layout() {
           <Outlet />
         </Suspense>
       </main>
+      </div>
 
       {settingsOpen && (
         <Dialog title="Settings" onClose={() => setSettingsOpen(false)}>

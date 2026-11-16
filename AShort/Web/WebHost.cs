@@ -42,6 +42,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<TurnsManager>();
         builder.Services.AddSingleton<AShort.Json.JsonFileStore>();
         builder.Services.AddSingleton<AShort.Shortcuts.ShortcutStore>();
+        builder.Services.AddSingleton<AShort.Notes.NotesStore>();
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);

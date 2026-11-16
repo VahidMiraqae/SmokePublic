@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react'
+import { Plus, Copy, Eye, Pencil, Trash2 } from 'lucide-react'
+import PageHeader from '../components/PageHeader.jsx'
+import Dialog from '../components/Dialog.jsx'
+import Loading from '../components/Loading.jsx'
+import { vaultApi } from '../api.js'
+import { useToast } from '../components/Toast.jsx'
+
+const empty = { name: '', username: '', url: '', notes: '', secret: '' }
+
+export default function Vault() {
+  const toast = useToast()
+  const [items, setItems] = useState(null)
+  const [form, setForm] = useState(null)
+  const [editId, setEditId] = useState(null)
+  const [shown, setShown] = useState({})
+  useEffect(() => { vaultApi.list().then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error')) }, [toast])
+
+  const close = () => { setForm(null); setEditId(null) }
+  const save = async () => {
+    try {
+      const r = editId ? await vaultApi.update(editId, form) : await vaultApi.add(form)
+      setItems(r.items); close()
+    } catch (e) { toast(e.message, 'error') }
+  }
+  const copy = async (id) => {
+    try { await navigator.clipboard.writeText((await vaultApi.secret(id)).secret); toast('Copied', 'success') } catch (e) { toast(e.message, 'error') }
+  }
+  const reveal = async (id) => {
+    if (shown[id] !== undefined) return setShown((s) => { const n = { ...s }; delete n[id]; return n })
+    try { const r = await vaultApi.secret(id); setShown((s) => ({ ...s, [id]: r.secret })) } catch (e) { toast(e.message, 'error') }
+  }
+  const f = (k) => ({ value: form[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) })
+
+  if (items === null) return <Loading label="vault" />
+  return (
+    <>
+      <PageHeader title="Vault" subtitle="Passwords and tokens, encrypted on this PC with your Windows account."
+        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add secret</button>} />
+      {items.map((i) => (
+        <div key={i.id} className="flex gap-8 items-center" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 500 }}>{i.name}</div>
+            <div className="text-secondary" style={{ fontSize: 12 }}>{[i.username, i.url].filter(Boolean).join(' · ')}</div>
+            {shown[i.id] !== undefined && <code style={{ wordBreak: 'break-all' }}>{shown[i.id] || '(empty)'}</code>}
+          </div>
+          <button className="btn btn-ghost btn-sm btn-icon" title="Copy secret" onClick={() => copy(i.id)}><Copy /></button>
+          <button className="btn btn-ghost btn-sm btn-icon" title="Show / hide" onClick={() => reveal(i.id)}><Eye /></button>
+          <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => { setEditId(i.id); setForm({ ...empty, name: i.name, username: i.username, url: i.url, notes: i.notes }) }}><Pencil /></button>
+          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => vaultApi.remove(i.id).then((r) => setItems(r.items))}><Trash2 /></button>
+        </div>
+      ))}
+      {items.length === 0 && <p className="text-secondary">No secrets yet.</p>}
+      {form && (
+        <Dialog title={editId ? 'Edit secret' : 'New secret'} onClose={close}
+          footer={<><button className="btn btn-secondary" onClick={close}>Cancel</button>
+            <button className="btn btn-primary" onClick={save} disabled={!form.name.trim() || (!editId && !form.secret)}>Save</button></>}>
+          <div className="field"><label>Name</label><input className="input" autoFocus {...f('name')} /></div>
+          <div className="field"><label>Username</label><input className="input" {...f('username')} /></div>
+          <div className="field"><label>URL</label><input className="input" {...f('url')} /></div>
+          <div className="field"><label>Secret{editId ? ' (leave empty to keep current)' : ''}</label><input className="input" type="password" autoComplete="new-password" {...f('secret')} /></div>
+          <div className="field"><label>Notes</label><textarea className="input" rows={3} {...f('notes')} /></div>
+        </Dialog>
+      )}
+    </>
+  )
+}

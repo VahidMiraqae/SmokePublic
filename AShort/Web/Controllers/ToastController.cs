@@ -22,6 +22,7 @@ public class ToastController : ControllerBase
         var body = request.Body ?? string.Empty;
         if (body.Length > MaxBody) body = body[..MaxBody];
         var messageId = ToastStore.Save(title, body);
+        AShort.Data.NotificationLog.Add(title, body);
         ToastService.Show(title, body, messageId);
         return Ok(new { ok = true, messageId });
     }

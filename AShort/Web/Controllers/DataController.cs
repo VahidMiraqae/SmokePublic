@@ -1,0 +1,134 @@
+using System.Text.Json;
+using AShort.Data;
+using AShort.Notes;
+using AShort.Shortcuts;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AShort.Web.Controllers;
+
+public sealed record VaultRequest(string? Name, string? Username, string? Url, string? Notes, string? Secret);
+
+public sealed class BackupFile
+{
+    public int Version { get; set; } = 1;
+    public Dictionary<string, JsonElement> Data { get; set; } = new();
+    public List<Note> Notes { get; set; } = new();
+    public List<AShort.Shortcuts.Shortcut> Shortcuts { get; set; } = new();
+}
+
+/// <summary>Server-side persistence for app data that used to live in browser local storage, plus backup, notification history and the secrets vault.</summary>
+[ApiController]
+public class DataController : ControllerBase
+{
+    private readonly NotesStore _notes;
+    private readonly ShortcutStore _shortcuts;
+
+    public DataController(NotesStore notes, ShortcutStore shortcuts)
+    {
+        _notes = notes;
+        _shortcuts = shortcuts;
+    }
+
+    [HttpGet("/api/data")]
+    public IActionResult GetAll() => Ok(KvStore.All());
+
+    [HttpPut("/api/data/{key}")]
+    public IActionResult Put(string key, [FromBody] JsonElement value)
+    {
+        try { KvStore.Put(key, value); return Ok(new { ok = true }); }
+        catch (ArgumentException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+    }
+
+    // --- backup ---
+    [HttpGet("/api/backup/export")]
+    public IActionResult Export()
+    {
+        var file = new BackupFile { Data = KvStore.All(), Notes = _notes.GetAll().ToList(), Shortcuts = _shortcuts.GetAll().ToList() };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(file, new JsonSerializerOptions { WriteIndented = true });
+        return File(bytes, "application/json", $"ashort-backup-{DateTime.Now:yyyyMMdd-HHmm}.json");
+    }
+
+    [HttpPost("/api/backup/import")]
+    public IActionResult Import([FromBody] BackupFile file)
+    {
+        foreach (var (k, v) in file.Data) KvStore.Put(k, v);
+        var haveNotes = _notes.GetAll().Select(n => n.Id).ToHashSet();
+        foreach (var n in file.Notes) _notes.Upsert(haveNotes.Contains(n.Id) ? n.Id : null, n);
+        var haveShortcuts = _shortcuts.GetAll().Select(s => s.Id).ToHashSet();
+        var skipped = 0;
+        foreach (var s in file.Shortcuts)
+        {
+            try
+            {
+                if (haveShortcuts.Contains(s.Id)) _shortcuts.Update(s.Id, s); else _shortcuts.Add(s);
+            }
+            catch { skipped++; }
+        }
+        return Ok(new { ok = true, keys = file.Data.Count, notes = file.Notes.Count, shortcuts = file.Shortcuts.Count - skipped });
+    }
+
+    // --- notification history ---
+    [HttpGet("/api/notifications")]
+    public IActionResult Notifications() => Ok(new { items = NotificationLog.All() });
+
+    [HttpDelete("/api/notifications/{id}")]
+    public IActionResult RemoveNotification(string id) { NotificationLog.Remove(id); return Ok(new { items = NotificationLog.All() }); }
+
+    [HttpDelete("/api/notifications")]
+    public IActionResult ClearNotifications() { NotificationLog.Clear(); return Ok(new { items = NotificationLog.All() }); }
+
+    // --- clipboard history ---
+    private object ClipState() => new { items = ClipboardHistory.All().OrderByDescending(c => c.Pinned).ThenByDescending(c => c.TimeUtc), paused = ClipboardHistory.Paused };
+
+    [HttpGet("/api/clipboard")]
+    public IActionResult Clipboard() => Ok(ClipState());
+
+    [HttpPost("/api/clipboard/{id}/pin")]
+    public IActionResult ClipPin(string id) { ClipboardHistory.TogglePin(id); return Ok(ClipState()); }
+
+    [HttpDelete("/api/clipboard/{id}")]
+    public IActionResult ClipRemove(string id) { ClipboardHistory.Remove(id); return Ok(ClipState()); }
+
+    [HttpDelete("/api/clipboard")]
+    public IActionResult ClipClear() { ClipboardHistory.ClearUnpinned(); return Ok(ClipState()); }
+
+    [HttpPost("/api/clipboard/paused/{paused:bool}")]
+    public IActionResult ClipPause(bool paused) { ClipboardHistory.Paused = paused; return Ok(ClipState()); }
+
+    // --- vault ---
+    [HttpGet("/api/vault")]
+    public IActionResult VaultList() => Ok(new { items = VaultStore.List() });
+
+    [HttpPost("/api/vault")]
+    public IActionResult VaultAdd([FromBody] VaultRequest r) => VaultSave(null, r);
+
+    [HttpPut("/api/vault/{id}")]
+    public IActionResult VaultUpdate(string id, [FromBody] VaultRequest r) => VaultSave(id, r);
+
+    [HttpGet("/api/vault/{id}/secret")]
+    public IActionResult VaultSecret(string id)
+    {
+        var s = VaultStore.Reveal(id);
+        return s == null ? NotFound() : Ok(new { secret = s });
+    }
+
+    [HttpGet("/api/vault/by-name/{name}")]
+    public IActionResult VaultByName(string name)
+    {
+        var r = VaultStore.RevealByName(name);
+        return r == null ? NotFound() : Ok(new { username = r.Value.Username, secret = r.Value.Secret });
+    }
+
+    [HttpDelete("/api/vault/{id}")]
+    public IActionResult VaultRemove(string id) { VaultStore.Remove(id); return Ok(new { items = VaultStore.List() }); }
+
+    private IActionResult VaultSave(string? id, VaultRequest r)
+    {
+        try
+        {
+            VaultStore.Upsert(id, r.Name ?? string.Empty, r.Username ?? string.Empty, r.Url ?? string.Empty, r.Notes ?? string.Empty, r.Secret);
+            return Ok(new { items = VaultStore.List() });
+        }
+        catch (ArgumentException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+    }
+}
