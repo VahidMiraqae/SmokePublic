@@ -10,14 +10,26 @@ $runningAShort = Get-Process -Name "AShort" -ErrorAction SilentlyContinue
 $wasRunning = [bool]$runningAShort
 if ($runningAShort) {
     Write-Host "Stopping running AShort..."
-    $runningAShort | Stop-Process -Force
-    $runningAShort | Wait-Process -ErrorAction SilentlyContinue
+    # Stop-Process returns before the exe is released, so keep stopping until it is gone.
+    for ($i = 0; $i -lt 20 -and (Get-Process -Name "AShort" -ErrorAction SilentlyContinue); $i++) {
+        Get-Process -Name "AShort" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+    }
 }
 
+$exePath = Join-Path $publishRoot "AShort.exe"
+
 try {
-    # Remove stale output so the publish is clean.
-    if (Test-Path $publishRoot) {
-        Remove-Item -Recurse -Force $publishRoot
+    # Remove stale output so the publish is clean. Retry: antivirus or the just-exited
+    # process can hold a file for a moment.
+    for ($attempt = 1; Test-Path $publishRoot; $attempt++) {
+        try {
+            Remove-Item -Recurse -Force $publishRoot
+        }
+        catch {
+            if ($attempt -ge 10) { throw }
+            Start-Sleep -Milliseconds 500
+        }
     }
 
     Write-Host "Publishing AShort..."
@@ -31,6 +43,11 @@ try {
 finally {
     # Always leave the caller in the script's own directory.
     Set-Location $PSScriptRoot
+    # Relaunch even when publishing failed, so a failure never leaves AShort closed.
+    if ($wasRunning -and (Test-Path $exePath)) {
+        Start-Process -FilePath $exePath -WorkingDirectory $publishRoot
+        Write-Host "Restarted AShort"
+    }
 }
 
 Write-Host "Published to $publishRoot"
@@ -38,7 +55,6 @@ Write-Host "  - AShort.exe:           $publishRoot\AShort.exe"
 Write-Host "  - AutomationService.exe: $publishRoot\AutomationService\AutomationService.exe"
 
 # Create/refresh a Start Menu shortcut for AShort.
-$exePath = Join-Path $publishRoot "AShort.exe"
 $startMenu = [Environment]::GetFolderPath("Programs")
 $shortcutPath = Join-Path $startMenu "A Short.lnk"
 
@@ -49,9 +65,3 @@ $shortcut.WorkingDirectory = $publishRoot
 $shortcut.Save()
 
 Write-Host "Created Start Menu shortcut: $shortcutPath"
-
-# Relaunch AShort if it was running before publishing.
-if ($wasRunning) {
-    Start-Process -FilePath $exePath -WorkingDirectory $publishRoot
-    Write-Host "Restarted AShort"
-}
