@@ -384,7 +384,7 @@ public class GitManager
 
     // Browser diff viewer. Read-only, so deliberately NOT via Run() -- that would re-refresh
     // the whole repo on every call, which is wasteful for a file list that never changes the repo.
-    public object GetDiffFiles(string id, string mode, string commit, string? baseRef = null)
+    public object GetDiffFiles(string id, string mode, string? commit, string? baseRef = null)
     {
         var state = Get(id);
         if (state is null) return new { failures = new[] { "Repository not found." } };
@@ -403,10 +403,10 @@ public class GitManager
             {
                 // A repo with no commits yet makes `git diff HEAD` fail. That must not hide the
                 // untracked list below, which does not depend on HEAD at all.
-                var ns = isCompare ? state.Repo.GetCompareNameStatus(baseRef!, commit) : state.Repo.GetDiffNameStatus(commitId);
+                var ns = isCompare ? state.Repo.GetCompareNameStatus(baseRef!, commit!) : state.Repo.GetDiffNameStatus(commitId);
                 if (ns.Succeeded)
                 {
-                    var num = isCompare ? state.Repo.GetCompareNumStat(baseRef!, commit) : state.Repo.GetDiffNumStat(commitId);
+                    var num = isCompare ? state.Repo.GetCompareNumStat(baseRef!, commit!) : state.Repo.GetDiffNumStat(commitId);
                     files = ParseDiffFiles(ns.Output ?? "", num.Succeeded ? num.Output ?? "" : "");
                 }
                 else
@@ -429,7 +429,7 @@ public class GitManager
         return new { failures, files };
     }
 
-    public object GetDiffPatch(string id, string mode, string commit, string path, string? oldPathFromClient = null, string? baseRef = null)
+    public object GetDiffPatch(string id, string mode, string? commit, string path, string? oldPathFromClient = null, string? baseRef = null)
     {
         var state = Get(id);
         if (state is null) return new { failures = new[] { "Repository not found." } };
@@ -463,7 +463,7 @@ public class GitManager
             state.RunGuarded(() =>
             {
                 var result = isCompare
-                    ? state.Repo.GetComparePatch(baseRef!, commit, path, oldPath)
+                    ? state.Repo.GetComparePatch(baseRef!, commit!, path, oldPath)
                     : commitId is null && state.Repo.IsUntracked(path)
                         ? state.Repo.GetUntrackedPatch(path)
                         : state.Repo.GetDiffPatch(commitId, path, oldPath);
@@ -485,7 +485,7 @@ public class GitManager
                 // Working tree = whatever is on disk right now (this is what shows unstaged edits).
                 // Commit = the file as of that commit.
                 newContent = isCompare
-                    ? state.Repo.GetFileContentByRev(commit, path).Output ?? string.Empty
+                    ? state.Repo.GetFileContentByRev(commit!, path).Output ?? string.Empty
                     : commitId is null
                         ? ReadWorkingFile(state.Repo.Directory, path)
                         : (state.Repo.GetFileContent(commitId, path).Output ?? string.Empty);

@@ -10,7 +10,7 @@ public class CustomDateTimeConverter : JsonConverter<DateTime>
 
     public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        string dateString = reader.GetString();
+        string dateString = reader.GetString() ?? throw new JsonException("Expected a date string.");
 
         // Jira may return offsets such as ".000:+0430" or ".000+0430".
         // Normalize the timezone portion so it matches the expected ".fffzzz" format.

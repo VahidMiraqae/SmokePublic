@@ -202,7 +202,7 @@ internal sealed class Session
         }
 
         var validate = _request.ValidateCertificate;
-        _ssl = new SslStream(_stream, true);
+        _ssl = new SslStream(_stream!, true);
         var options = new SslClientAuthenticationOptions
         {
             TargetHost = _request.Host,
@@ -246,7 +246,7 @@ internal sealed class Session
         // DER in X509Certificate2 to reach the detail APIs (validity, SAN, chain).
         if (_ssl.RemoteCertificate is { } remote)
         {
-            var cert = new X509Certificate2(remote.Export(X509ContentType.Cert));
+            var cert = X509CertificateLoader.LoadCertificate(remote.Export(X509ContentType.Cert));
             var now = DateTime.UtcNow;
             var info = new SmtpCertificateInfo
             {
@@ -646,15 +646,13 @@ internal sealed class Session
     {
         "1.3" => SslProtocols.Tls13,
         "1.2" => SslProtocols.Tls12 | SslProtocols.Tls13,
-        _ => SslProtocols.Tls | SslProtocols.Tls11 | SslProtocols.Tls12 | SslProtocols.Tls13,
+        _ => SslProtocols.None,
     };
 
     private static string ProtocolName(SslProtocols p) => p switch
     {
         SslProtocols.Tls13 => "TLS 1.3",
         SslProtocols.Tls12 => "TLS 1.2",
-        SslProtocols.Tls11 => "TLS 1.1",
-        SslProtocols.Tls => "TLS 1.0",
         _ => p.ToString(),
     };
 

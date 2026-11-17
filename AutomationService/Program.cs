@@ -1,6 +1,9 @@
+using System.Runtime.Versioning;
 using AutomationService.Data;
 using AutomationService.Services;
 using Microsoft.EntityFrameworkCore;
+
+[assembly: SupportedOSPlatform("windows")]
 
 var builder = WebApplication.CreateBuilder(args);
 

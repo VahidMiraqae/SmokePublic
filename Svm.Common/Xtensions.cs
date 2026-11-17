@@ -37,23 +37,23 @@ public static class Xtensions
         return res;
     }
 
-    public static string ToJson(this object obj, JsonSerializerOptions options = null)
+    public static string ToJson(this object obj, JsonSerializerOptions? options = null)
     {
         return JsonSerializer.Serialize(obj, options: options);
     }
 
-    public static async Task<T?> FromJsonToObject<T>(this HttpResponseMessage obj, JsonSerializerOptions options = null)
+    public static async Task<T?> FromJsonToObject<T>(this HttpResponseMessage obj, JsonSerializerOptions? options = null)
     {
         var j = await obj.Content.ReadAsStringAsync();
         return j.FromJson<T>(options);
     }
 
-    public static T? FromJson<T>(this string json, JsonSerializerOptions options = null)
+    public static T? FromJson<T>(this string json, JsonSerializerOptions? options = null)
     {
         return JsonSerializer.Deserialize<T>(json, options);
     }
 
-    public static T? FromJsonCamelCase<T>(this string json, JsonSerializerOptions options = null)
+    public static T? FromJsonCamelCase<T>(this string json, JsonSerializerOptions? options = null)
     {
         options ??= new JsonSerializerOptions();
         options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -137,7 +137,7 @@ public static class Xtensions
     }
 
 
-    public static bool DirectoryExist(this string path)
+    public static bool DirectoryExist(this string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
         return Directory.Exists(path);
@@ -155,13 +155,13 @@ public static class Xtensions
         return new StringContent(content, Encoding.UTF8, MediaTypeNames.Application.FormUrlEncoded);
     }
 
-    public static T DeserializeXmlFromFile<T>(this string filePath)
+    public static T? DeserializeXmlFromFile<T>(this string filePath)
     {
         try
         {
             XmlSerializer serializer = new XmlSerializer(typeof(T));
             using FileStream stream = new FileStream(filePath, FileMode.Open);
-            return (T)serializer.Deserialize(stream);
+            return (T?)serializer.Deserialize(stream);
         }
         catch (Exception)
         {
@@ -169,13 +169,13 @@ public static class Xtensions
         }
     }
 
-    public static T DeserializeXmlFromString<T>(this string content)
+    public static T? DeserializeXmlFromString<T>(this string content)
     {
         try
         {
             XmlSerializer serializer = new XmlSerializer(typeof(T));
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
-            return (T)serializer.Deserialize(stream);
+            return (T?)serializer.Deserialize(stream);
         }
         catch (Exception)
         {
@@ -183,7 +183,7 @@ public static class Xtensions
         }
     }
 
-    public static async Task<T> Retry<T>(this Func<Task<T>> task, int retry, int delayMilliseconds)
+    public static async Task<T?> Retry<T>(this Func<Task<T>> task, int retry, int delayMilliseconds)
     {
         int i = 0;
         for (i = 0; i < retry; i++)
@@ -199,7 +199,7 @@ public static class Xtensions
                     throw;
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 if (i + 1 == retry)
                 {
@@ -273,7 +273,7 @@ public static class Xtensions
     }
 
 
-    public static string ToCamelCase(this string value)
+    public static string? ToCamelCase(this string? value)
     {
         if (value is null)
         {

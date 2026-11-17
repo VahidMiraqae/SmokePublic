@@ -128,7 +128,7 @@ public class GitRepo
     }
 
     /// <summary>Creates and checks out a branch, optionally from a start point other than HEAD.</summary>
-    public CommandResult CreateBranch(string branchName, string startPoint = null)
+    public CommandResult CreateBranch(string branchName, string? startPoint = null)
     {
         var from = string.IsNullOrWhiteSpace(startPoint) ? "" : $" {startPoint}";
         return Cmd.Run(GIT, $"checkout -b {branchName}{from}", Directory);
@@ -563,7 +563,7 @@ public class GitRepo
     /// paths with spaces/quotes survive. <paramref name="commitId"/> is a commit, or empty for
     /// the working tree. `--first-parent` makes merge commits show their first-parent diff
     /// instead of git's default of no file list at all.</summary>
-    public CommandResult GetDiffNameStatus(string commitId)
+    public CommandResult GetDiffNameStatus(string? commitId)
     {
         if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
             return CommandResult.Failure($"Invalid commit id '{commitId}'.");
@@ -575,7 +575,7 @@ public class GitRepo
 
     /// <summary>Per-file added/deleted line counts for the diff spec, NUL-separated. Binary
     /// files report `-`/`-`; renames emit the old path then the new one.</summary>
-    public CommandResult GetDiffNumStat(string commitId)
+    public CommandResult GetDiffNumStat(string? commitId)
     {
         if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
             return CommandResult.Failure($"Invalid commit id '{commitId}'.");
@@ -663,7 +663,7 @@ public class GitRepo
 
     /// <summary>Unified patch for one file. A commit uses `git show` so root commits (which have
     /// no parent to diff against) still render, and so the commit's own message isn't mixed in.</summary>
-    public CommandResult GetDiffPatch(string commitId, string path, string? oldPath = null)
+    public CommandResult GetDiffPatch(string? commitId, string path, string? oldPath = null)
     {
         if (!string.IsNullOrWhiteSpace(commitId) && !IsValidCommitId(commitId))
             return CommandResult.Failure($"Invalid commit id '{commitId}'.");
@@ -810,7 +810,7 @@ public class GitRepo
     /// lightweight tag; a non-blank one makes a proper annotated tag -- same optional-message
     /// convention as StashSave, since most users only bother typing one when they actually want
     /// it recorded.</summary>
-    public CommandResult CreateTag(string name, string message, string commitId = null)
+    public CommandResult CreateTag(string name, string message, string? commitId = null)
     {
         var target = string.IsNullOrWhiteSpace(commitId) ? "" : $" {commitId}";
         return string.IsNullOrWhiteSpace(message)

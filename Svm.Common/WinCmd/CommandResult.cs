@@ -3,10 +3,10 @@ namespace Svm.Common.WinCmd;
 public class CommandResult
 {
     public int ExitCode { get; set; }
-    public string Output { get; set; }
+    public string Output { get; set; } = string.Empty;
 
     /// <summary>Standard error. Git writes most of its diagnostics here, including on success.</summary>
-    public string Error { get; set; }
+    public string? Error { get; set; }
 
     public bool Succeeded => ExitCode == 0;
 
@@ -21,7 +21,7 @@ public class CommandResult
         }
     }
 
-    public static CommandResult Failure(string error = null)
+    public static CommandResult Failure(string? error = null)
     {
         return new CommandResult()
         {

@@ -19,7 +19,7 @@ public class JsonSvmSerizalizer()
                 if (currentChar == '\r' || currentChar == '\n') // line comment ends
                 {
                     currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start);
-                    currentItem = currentItem.Parent;
+                    currentItem = currentItem.Parent!;
                     i--;
                     continue;
                 }
@@ -34,7 +34,7 @@ public class JsonSvmSerizalizer()
                 {
                     i++;
                     currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start + 1);
-                    currentItem = currentItem.Parent;
+                    currentItem = currentItem.Parent!;
                     continue;
                 }
                 else
@@ -47,7 +47,7 @@ public class JsonSvmSerizalizer()
                 if (!char.IsWhiteSpace(currentChar)) // whitespace ends
                 {
                     currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start);
-                    currentItem = currentItem.Parent;
+                    currentItem = currentItem.Parent!;
                     i--;
                     continue;
                 }
@@ -89,10 +89,10 @@ public class JsonSvmSerizalizer()
                 else if (currentChar == '}')
                 {
                     currentItem.After = "}";
-                    currentItem = currentItem.Parent;
+                    currentItem = currentItem.Parent!;
                     if (currentItem.Type is JsonSectionType.Property)
                     {
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                     }
                     continue;
                 }
@@ -134,10 +134,10 @@ public class JsonSvmSerizalizer()
                         }
                         currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start + 1);
                         flat.Add(currentItem.FullName, currentItem);
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                         if (currentItem.Type is JsonSectionType.Property)
                         {
-                            currentItem = currentItem.Parent;
+                            currentItem = currentItem.Parent!;
                         }
                         continue;
                     }
@@ -161,10 +161,10 @@ public class JsonSvmSerizalizer()
                         currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start);
                         flat.Add(currentItem.FullName, currentItem);
                         i--;
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                         if (currentItem.Type is JsonSectionType.Property)
                         {
-                            currentItem = currentItem.Parent;
+                            currentItem = currentItem.Parent!;
                         }
                         continue;
                     }
@@ -175,10 +175,10 @@ public class JsonSvmSerizalizer()
                 if (currentChar == ']')
                 {
                     currentItem.After = "]";
-                    currentItem = currentItem.Parent;
+                    currentItem = currentItem.Parent!;
                     if (currentItem.Type is JsonSectionType.Property)
                     {
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                     }
                 }
                 else if (currentChar == ',')
@@ -225,10 +225,10 @@ public class JsonSvmSerizalizer()
 
                         flat.Add(currentItem.FullName, currentItem);
 
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                         if (currentItem.Type is JsonSectionType.Property)
                         {
-                            currentItem = currentItem.Parent;
+                            currentItem = currentItem.Parent!;
                         }
                         continue;
                     }
@@ -251,10 +251,10 @@ public class JsonSvmSerizalizer()
                         }
                         currentItem.OriginalValue = content.Substring(currentItem.Start, i - currentItem.Start);
                         i--;
-                        currentItem = currentItem.Parent;
+                        currentItem = currentItem.Parent!;
                         if (currentItem.Type is JsonSectionType.Property)
                         {
-                            currentItem = currentItem.Parent;
+                            currentItem = currentItem.Parent!;
                         }
                         continue;
                     }

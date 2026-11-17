@@ -38,7 +38,7 @@ public class PaginationModel
         }
 
     }
-    public int[] PageNumbers { get; set; }
+    public int[] PageNumbers { get; set; } = [];
     public int PageSize { get; }
     public int Total { get; }
     public int TotalPages { get; }

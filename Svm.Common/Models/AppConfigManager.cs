@@ -10,12 +10,12 @@ public class AppConfigManager<T>
     private Func<T> _makeConfig;
 
     public string FilePath => Path.Combine(_directory, string.Format(filenameTempalte, [_appName]));
-    public T Config { get; private set; }
+    public T Config { get; private set; } = default!;
 
-    public AppConfigManager(string appName, Func<T, Task<T>> saveConfig, Func<T, Task> loadConfig, Func<T> makeConfig, string directory = null)
+    public AppConfigManager(string appName, Func<T, Task<T>> saveConfig, Func<T, Task> loadConfig, Func<T> makeConfig, string? directory = null)
     {
         _appName = appName;
-        _directory = !directory.DirectoryExist() ? Environment.CurrentDirectory : directory;
+        _directory = directory is not null && directory.DirectoryExist() ? directory : Environment.CurrentDirectory;
         _saveConfig = saveConfig;
         _loadConfig = loadConfig;
         _makeConfig = makeConfig;

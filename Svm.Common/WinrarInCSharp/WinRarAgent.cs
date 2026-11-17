@@ -4,7 +4,7 @@ namespace Svm.Common.WinrarInCSharp;
 
 public class WinRarAgent(string rarExePath)
 {
-    public static WinRarAgent Create(string rarExePath)
+    public static WinRarAgent? Create(string rarExePath)
     {
         if (File.Exists(rarExePath))
         {
@@ -20,7 +20,7 @@ public class WinRarAgent(string rarExePath)
     /// <param name="sourceFolder">Folder whose contents will be archived (archive contents will be the files/folders inside this folder).</param>
     /// <param name="password">Optional password, null/empty for none.</param>
     /// <returns>Exit code from rar.exe. Check stderr for errors.</returns>
-    public async Task<int> CreateArchiveAsync(string archivePath, string sourceFolder, string password = null)
+    public async Task<int> CreateArchiveAsync(string archivePath, string sourceFolder, string? password = null)
     {
         if (string.IsNullOrWhiteSpace(archivePath)) throw new ArgumentNullException(nameof(archivePath));
         if (string.IsNullOrWhiteSpace(sourceFolder)) throw new ArgumentNullException(nameof(sourceFolder));

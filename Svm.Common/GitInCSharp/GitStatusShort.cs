@@ -2,9 +2,9 @@ namespace Svm.Common.GitInCSharp;
 
 public class GitStatusShort
 {
-    public string Path { get; set; }
+    public string Path { get; set; } = string.Empty;
     public GitChangeType Status { get; set; }
-    public string OriginalPath { get; set; } // For renamed/copied files
+    public string? OriginalPath { get; set; } // For renamed/copied files
     public bool IsStaged { get; set; }
     public bool IsUnstaged { get; set; }
 
@@ -41,7 +41,7 @@ public class GitStatusShort
             }
 
             // Handle renamed/copied files which have " -> " in the path
-            string originalPath = null;
+            string? originalPath = null;
             if (path.Contains(" -> "))
             {
                 var parts = path.Split(new[] { " -> " }, StringSplitOptions.None);

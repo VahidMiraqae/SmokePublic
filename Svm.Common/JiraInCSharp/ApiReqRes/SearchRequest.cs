@@ -2,7 +2,7 @@
 
 public class SearchRequest
 {
-    public string Jql { get; set; }
-    public string[] Fields { get; set; }
+    public string? Jql { get; set; }
+    public string[]? Fields { get; set; }
     public int MaxResults { get; set; }
 }

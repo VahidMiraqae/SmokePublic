@@ -5,11 +5,11 @@ namespace Svm.Common.GitInCSharp;
 
 public class GitBranchDoubleVerbose
 {
-    public string Name { get; set; }
-    public string CommitHash { get; set; }
-    public string CommitMessage { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string CommitHash { get; set; } = string.Empty;
+    public string CommitMessage { get; set; } = string.Empty;
     public bool IsCurrent { get; set; }
-    public string UpstreamBranch { get; set; }  // e.g., "origin/main"
+    public string? UpstreamBranch { get; set; }  // e.g., "origin/main"
     public int? AheadCount { get; set; }        // commits ahead of upstream
     public int? BehindCount { get; set; }       // commits behind upstream
     public bool IsTracking { get; set; }        // has upstream tracking

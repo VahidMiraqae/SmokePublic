@@ -58,7 +58,7 @@ public class Cmd
         {
             outPut1 = output.ToString();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
 
         }
@@ -67,7 +67,7 @@ public class Cmd
         {
             error1 = error.ToString();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
 
         }
@@ -82,7 +82,7 @@ public class Cmd
 
     public static CommandResult RunWithRetry(string filename, string argument, string workingDirectory, int retryCount, bool outputCouldBeEmpty, int timeoutMs = TimeoutMs)
     {
-        CommandResult last = null;
+        CommandResult? last = null;
         for (int i = 0; i < retryCount; i++)
         {
             var result = Run(filename, argument, workingDirectory, timeoutMs);
