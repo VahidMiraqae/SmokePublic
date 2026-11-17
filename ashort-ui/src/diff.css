@@ -136,6 +136,10 @@
 
 .diff-main-header .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.diff-main-header .diff-actions { margin-left: auto; display: flex; gap: 4px; }
+.blame-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.blame-table td { padding: 1px 10px 1px 0; vertical-align: top; white-space: nowrap; }
+.blame-table pre { margin: 0; }
 .diff-view-host { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 16px; }
 
 .diff-empty, .diff-error {

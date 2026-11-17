@@ -13,6 +13,8 @@ public class GitBranch
     public bool IsPinned { get; set; }
     public string? RemoteName { get; set; }
     public bool HasRemote => !string.IsNullOrWhiteSpace(RemoteName);
+    public int? AheadCount { get; set; }
+    public int? BehindCount { get; set; }
     public List<GitStatusShort> Changes { get; set; } = new();
     public bool HasChanges => Changes.Count > 0;
 
@@ -39,6 +41,7 @@ public class GitCommitLog
 {
     public string Id { get; set; } = string.Empty;
     public bool IsLocal { get; set; }
+    public string[] ParentIds { get; set; } = Array.Empty<string>();
     public string AuthorName { get; set; } = string.Empty;
     public string AuthorEmail { get; set; } = string.Empty;
     public DateTimeOffset Date { get; set; }
@@ -71,6 +74,7 @@ public class GitCommitLog
                 AuthorEmail = fields[2],
                 Date = DateTimeOffset.TryParse(fields[3], out var d) ? d : default,
                 Message = fields[5],
+                ParentIds = fields.Length > 6 ? fields[6].Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>(),
             });
         }
         return list;

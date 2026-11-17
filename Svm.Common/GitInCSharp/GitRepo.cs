@@ -17,6 +17,95 @@ public class GitRepo
         IsValid = Directory.DirectoryExist() && IsGitRepo();
     }
 
+    /// <summary>Linked worktrees from `git worktree list --porcelain`; Branch is null for a detached one.</summary>
+    public List<(string Path, string? Branch)> GetWorktrees()
+    {
+        var list = new List<(string Path, string? Branch)>();
+        var result = Cmd.Run(GIT, "worktree list --porcelain", Directory);
+        if (!result.Succeeded) return list;
+        string? path = null;
+        string? branch = null;
+        foreach (var raw in (result.Output ?? "").Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("worktree ", StringComparison.Ordinal)) path = line["worktree ".Length..];
+            else if (line.StartsWith("branch ", StringComparison.Ordinal)) branch = line["branch ".Length..].Replace("refs/heads/", "");
+            else if (line.Length == 0 && path is not null) { list.Add((path, branch)); path = null; branch = null; }
+        }
+        if (path is not null) list.Add((path, branch));
+        return list;
+    }
+
+    /// <summary>Checks out existing <paramref name="branch"/> in a new worktree folder.</summary>
+    public CommandResult AddWorktree(string path, string branch)
+    {
+        if (!IsValidRefName(branch)) return CommandResult.Failure($"Invalid branch '{branch}'.");
+        if (path.Any(c => char.IsControl(c) || c == '"')) return CommandResult.Failure($"Invalid path '{path}'.");
+        return Cmd.Run(GIT, $"worktree add -- \"{path}\" {branch}", Directory);
+    }
+
+    public CommandResult RemoveWorktree(string path)
+    {
+        if (path.Any(c => char.IsControl(c) || c == '"')) return CommandResult.Failure($"Invalid path '{path}'.");
+        return Cmd.Run(GIT, $"worktree remove -- \"{path}\"", Directory);
+    }
+
+    /// <summary>Submodules from `git submodule status`; State is "uninitialized", "modified" (checked out at a
+    /// different commit), "conflict" or "ok".</summary>
+    public List<(string Path, string CommitId, string State)> GetSubmodules()
+    {
+        var list = new List<(string Path, string CommitId, string State)>();
+        var result = Cmd.Run(GIT, "submodule status", Directory);
+        if (!result.Succeeded) return list;
+        foreach (var raw in (result.Output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.TrimEnd('\r');
+            var state = line[0] switch { '-' => "uninitialized", '+' => "modified", 'U' => "conflict", _ => "ok" };
+            var parts = line[1..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2) list.Add((parts[1], parts[0], state));
+        }
+        return list;
+    }
+
+    public CommandResult UpdateSubmodules() => Cmd.Run(GIT, "submodule update --init --recursive", Directory, Cmd.LongTimeoutMs);
+
+    /// <summary>Paths with unresolved merge conflicts.</summary>
+    public List<string> GetConflictedFiles()
+    {
+        var result = Cmd.Run(GIT, "diff --name-only --diff-filter=U -z", Directory);
+        if (!result.Succeeded) return new List<string>();
+        // Cmd.Run can append a newline to the output, so an empty result is "\n", not "".
+        return (result.Output ?? "").Split('\0').Select(p => p.TrimEnd('\r', '\n')).Where(p => p.Length > 0).ToList();
+    }
+
+    /// <summary>Resolves a conflicted path by taking one side ("ours" or "theirs") and staging it, or, when
+    /// <paramref name="side"/> is null, by staging the file as it is (the caller edited the markers out).</summary>
+    public CommandResult ResolveConflict(string path, string? side)
+    {
+        if (side is not (null or "ours" or "theirs")) return CommandResult.Failure($"Invalid side '{side}'.");
+        if (side is not null)
+        {
+            var checkout = Cmd.Run(GIT, $"checkout --{side} -- {LiteralPathspec(path)}", Directory);
+            if (!checkout.Succeeded) return checkout;
+        }
+        return Cmd.Run(GIT, $"add -- {LiteralPathspec(path)}", Directory);
+    }
+
+    /// <summary>`git init` in <paramref name="directory"/>, which must already exist.</summary>
+    public static CommandResult Init(string directory) => Cmd.Run(GIT, "init", directory);
+
+    /// <summary>Clones <paramref name="url"/> into a new folder <paramref name="name"/> under
+    /// <paramref name="parentDirectory"/>. Long-running; a remote that needs credentials relies on the
+    /// machine's credential helper.</summary>
+    public static CommandResult Clone(string url, string parentDirectory, string name)
+    {
+        if (url.StartsWith('-') || url.Any(c => char.IsControl(c) || c == '"'))
+            return CommandResult.Failure($"Invalid URL '{url}'.");
+        if (name.Length == 0 || name.StartsWith('-') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return CommandResult.Failure($"Invalid folder name '{name}'.");
+        return Cmd.Run(GIT, $"clone -- \"{url}\" \"{name}\"", parentDirectory, Cmd.LongTimeoutMs);
+    }
+
     /// <summary>
     /// Detects a paused rebase/merge/cherry-pick/revert/bisect purely from files under .git --
     /// no git subprocess, so it's cheap enough to check on every branch-list refresh. A rebase
@@ -109,6 +198,46 @@ public class GitRepo
     }
 
 
+    public record RebaseStep(string Action, string CommitId, string? Message);
+
+    private static readonly string[] RebaseActions = { "pick", "reword", "squash", "fixup", "drop" };
+
+    /// <summary>Rebases the commits after <paramref name="baseId"/> following <paramref name="steps"/> (oldest
+    /// first). No editor can open here, so the todo list is supplied through sequence.editor as a file copy,
+    /// a reword becomes a pick plus an `exec git commit --amend -F`, and core.editor=true accepts the
+    /// combined message of a squash.</summary>
+    public CommandResult InteractiveRebase(string baseId, IReadOnlyList<RebaseStep> steps)
+    {
+        if (!IsValidCommitId(baseId)) return CommandResult.Failure($"Invalid commit id '{baseId}'.");
+        if (steps.Count == 0) return CommandResult.Failure("No commits to rebase.");
+        var temp = Path.Combine(Path.GetTempPath(), "ashort-rebase-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(temp);
+        try
+        {
+            var todo = new List<string>();
+            for (var i = 0; i < steps.Count; i++)
+            {
+                var step = steps[i];
+                if (!RebaseActions.Contains(step.Action)) return CommandResult.Failure($"Invalid action '{step.Action}'.");
+                if (!IsValidCommitId(step.CommitId)) return CommandResult.Failure($"Invalid commit id '{step.CommitId}'.");
+                if (step.Action != "reword") { todo.Add($"{step.Action} {step.CommitId}"); continue; }
+                if (string.IsNullOrWhiteSpace(step.Message)) return CommandResult.Failure("A reworded commit needs a message.");
+                var messageFile = Path.Combine(temp, $"msg{i}.txt");
+                File.WriteAllText(messageFile, step.Message);
+                todo.Add($"pick {step.CommitId}");
+                todo.Add($"exec git commit --amend -F '{messageFile.Replace('\\', '/')}'");
+            }
+            var todoFile = Path.Combine(temp, "todo.txt");
+            File.WriteAllLines(todoFile, todo);
+            var editor = $"cp '{todoFile.Replace('\\', '/')}'";
+            return Cmd.Run(GIT, $"-c \"sequence.editor={editor}\" -c core.editor=true rebase -i {baseId}", Directory, Cmd.LongTimeoutMs);
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(temp, true); } catch { /* temp cleanup only */ }
+        }
+    }
+
     /// <summary>Merges <paramref name="branchName"/> into the currently checked-out branch.</summary>
     public CommandResult Merge(string branchName, bool noFastForward = false)
     {
@@ -176,10 +305,44 @@ public class GitRepo
     public CommandResult BisectReset() => Cmd.Run(GIT, "bisect reset", Directory);
 
     /// <summary>Refreshes remote-tracking information. Prune also drops branches deleted on the remote.</summary>
-    public CommandResult Fetch(bool prune = true)
+    public CommandResult Fetch(bool prune = true, string remoteName = "origin")
     {
+        if (!IsValidRefName(remoteName)) return CommandResult.Failure($"Invalid remote '{remoteName}'.");
         var p = prune ? " --prune" : "";
-        return Cmd.Run(GIT, $"fetch origin{p}", Directory, Cmd.LongTimeoutMs);
+        return Cmd.Run(GIT, $"fetch {remoteName}{p}", Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>Configured remotes with their fetch URLs, from `git remote -v`.</summary>
+    public List<(string Name, string Url)> GetRemotes()
+    {
+        var result = Cmd.Run(GIT, "remote -v", Directory);
+        var remotes = new List<(string Name, string Url)>();
+        if (!result.Succeeded) return remotes;
+        foreach (var line in (result.Output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && parts[2] == "(fetch)") remotes.Add((parts[0], parts[1]));
+        }
+        return remotes;
+    }
+
+    public CommandResult AddRemote(string name, string url)
+    {
+        if (!IsValidRefName(name)) return CommandResult.Failure($"Invalid remote name '{name}'.");
+        if (!IsValidRefName(url)) return CommandResult.Failure($"Invalid URL '{url}'.");
+        return Cmd.Run(GIT, $"remote add {name} \"{url}\"", Directory);
+    }
+
+    public CommandResult RemoveRemote(string name)
+    {
+        if (!IsValidRefName(name)) return CommandResult.Failure($"Invalid remote name '{name}'.");
+        return Cmd.Run(GIT, $"remote remove {name}", Directory);
+    }
+
+    public CommandResult RenameRemote(string oldName, string newName)
+    {
+        if (!IsValidRefName(oldName) || !IsValidRefName(newName)) return CommandResult.Failure("Invalid remote name.");
+        return Cmd.Run(GIT, $"remote rename {oldName} {newName}", Directory);
     }
 
 
@@ -218,6 +381,17 @@ public class GitRepo
         return Cmd.Run(GIT, $"reset {commitId}", Directory);
     }
 
+    /// <summary>Moves the checked-out branch to commitId. <paramref name="mode"/> is soft (keep index and
+    /// working tree), mixed (keep working tree) or hard (discard both).</summary>
+    public CommandResult Reset(string commitId, string mode)
+    {
+        if (mode is not ("soft" or "mixed" or "hard"))
+            return CommandResult.Failure($"Invalid reset mode '{mode}'.");
+        if (!IsValidCommitId(commitId))
+            return CommandResult.Failure($"Invalid commit id '{commitId}'.");
+        return Cmd.Run(GIT, $"reset --{mode} {commitId}", Directory);
+    }
+
     /// <summary>Moves the checked-out branch to commitId and updates the working tree to match --
     /// unlike the plain (mixed) Reset above, this also discards uncommitted changes. The actual
     /// "recover" action once the right GetReflog entry has been identified; whatever commits this
@@ -227,11 +401,12 @@ public class GitRepo
         return Cmd.Run(GIT, $"reset --hard {commitId}", Directory);
     }
 
-    public CommandResult Pull(bool rebase)
+    public CommandResult Pull(bool rebase, string remoteName = "origin")
     {
+        if (!IsValidRefName(remoteName)) return CommandResult.Failure($"Invalid remote '{remoteName}'.");
         // Fetch + Merge
         var rebase1 = rebase ? " --rebase" : "";
-        return Cmd.Run(GIT, $"pull origin{rebase1}", Directory, Cmd.LongTimeoutMs);
+        return Cmd.Run(GIT, $"pull {remoteName}{rebase1}", Directory, Cmd.LongTimeoutMs);
 
     }
 
@@ -295,8 +470,41 @@ public class GitRepo
     public string GetLog(string name, int howMany = 10, int skip = 0)
     {
         var skipArg = skip > 0 ? $" --skip={skip}" : string.Empty;
-        var result = Cmd.Run(GIT, $@"log {name} -{howMany}{skipArg} --pretty=format:""%H%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e""", Directory);
+        var result = Cmd.Run(GIT, $"log {name} -{howMany}{skipArg} {LogFormat}", Directory);
         return result.Output;
+    }
+
+    /// <summary>Commits that touched <paramref name="path"/>, following renames, same records as <see cref="GetLog"/>.</summary>
+    public string GetFileHistory(string path, int howMany)
+    {
+        return Cmd.Run(GIT, $"log --follow -{howMany} {LogFormat} -- {LiteralPathspec(path)}", Directory, Cmd.LongTimeoutMs).Output;
+    }
+
+    /// <summary>`git blame --porcelain` for the working-tree version of <paramref name="path"/>.</summary>
+    public CommandResult GetBlame(string path)
+    {
+        return Cmd.Run(GIT, $"blame --porcelain -- {LiteralPathspec(path)}", Directory, Cmd.LongTimeoutMs);
+    }
+
+    private const string LogFormat = @"--pretty=format:""%H%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1f%P%x1e""";
+
+    /// <summary>Same records as <see cref="GetLog"/>, filtered by <paramref name="query"/>: a hex string
+    /// of 7+ characters is a commit-id prefix, "author:name" matches the author, anything else the message
+    /// (all case-insensitive). <paramref name="branch"/> null searches every ref.</summary>
+    public string SearchLog(string query, string? branch, int howMany, int skip)
+    {
+        query = query.Trim();
+        if (query.Length >= 7 && IsValidCommitId(query))
+            return Cmd.Run(GIT, $"log -1 {query} {LogFormat}", Directory).Output;
+
+        const string authorPrefix = "author:";
+        var isAuthor = query.StartsWith(authorPrefix, StringComparison.OrdinalIgnoreCase);
+        var pattern = (isAuthor ? query[authorPrefix.Length..].Trim() : query).Replace("\"", "\\\"");
+        if (pattern.Length == 0) return string.Empty;
+        var filter = isAuthor ? "--author" : "--grep";
+        var scope = branch is null ? "--all" : branch;
+        var skipArg = skip > 0 ? $" --skip={skip}" : string.Empty;
+        return Cmd.Run(GIT, $"log {scope} -{howMany}{skipArg} -i {filter}=\"{pattern}\" {LogFormat}", Directory).Output;
     }
 
     /// <summary>One record per HEAD reflog entry, newest first, same 0x1F/0x1E delimiter
@@ -375,6 +583,36 @@ public class GitRepo
             ? "diff --numstat -z -M HEAD"
             : $"show --first-parent --numstat -z -M --format= {commitId}";
         return Cmd.Run(GIT, args, Directory, Cmd.LongTimeoutMs);
+    }
+
+    /// <summary>A branch, tag or commit name headed for a git command line: no leading '-', no
+    /// whitespace, control or shell-significant characters.</summary>
+    private static bool IsValidRefName(string refName) =>
+        refName.Length > 0 && refName[0] != '-' && !refName.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || "\"\\`&|<>;".Contains(c));
+
+    /// <summary>Changed files between two refs (base to target), same shape as <see cref="GetDiffNameStatus"/>.</summary>
+    public CommandResult GetCompareNameStatus(string baseRef, string targetRef) =>
+        RunCompare("--name-status -z -M", baseRef, targetRef, null);
+
+    /// <summary>Per-file line counts between two refs, same shape as <see cref="GetDiffNumStat"/>.</summary>
+    public CommandResult GetCompareNumStat(string baseRef, string targetRef) =>
+        RunCompare("--numstat -z -M", baseRef, targetRef, null);
+
+    /// <summary>One file's patch between two refs, same shape as <see cref="GetDiffPatch"/>.</summary>
+    public CommandResult GetComparePatch(string baseRef, string targetRef, string path, string? oldPath = null)
+    {
+        var paths = string.IsNullOrWhiteSpace(oldPath) || oldPath == path
+            ? LiteralPathspec(path)
+            : $"{LiteralPathspec(oldPath!)} {LiteralPathspec(path)}";
+        return RunCompare("-U3 -M", baseRef, targetRef, paths);
+    }
+
+    private CommandResult RunCompare(string options, string baseRef, string targetRef, string? pathspecs)
+    {
+        if (!IsValidRefName(baseRef)) return CommandResult.Failure($"Invalid ref '{baseRef}'.");
+        if (!IsValidRefName(targetRef)) return CommandResult.Failure($"Invalid ref '{targetRef}'.");
+        var tail = pathspecs is null ? string.Empty : $" -- {pathspecs}";
+        return Cmd.Run(GIT, $"diff {options} {baseRef} {targetRef}{tail}", Directory, Cmd.LongTimeoutMs);
     }
 
     /// <summary>Untracked files (not ignored), NUL-separated. `git diff HEAD` cannot see these,
@@ -465,9 +703,11 @@ public class GitRepo
         return result;
     }
 
-    public CommandResult Push(string branchName)
+    public CommandResult Push(string branchName, bool forceWithLease = false, string remoteName = "origin")
     {
-        return Cmd.Run(GIT, $"push -u origin {branchName}", Directory, Cmd.LongTimeoutMs);
+        if (!IsValidRefName(remoteName)) return CommandResult.Failure($"Invalid remote '{remoteName}'.");
+        var force = forceWithLease ? " --force-with-lease" : "";
+        return Cmd.Run(GIT, $"push -u{force} {remoteName} {branchName}", Directory, Cmd.LongTimeoutMs);
     }
 
 
@@ -609,6 +849,9 @@ public class GitRepo
     public CommandResult DeleteRemoteTag(string name) => Cmd.Run(GIT, $"push origin --delete refs/tags/{name}", Directory, Cmd.LongTimeoutMs);
 
 
-    public CommandResult PushTag(string name) => Cmd.Run(GIT, $"push origin {name}", Directory, Cmd.LongTimeoutMs);
+    public CommandResult PushTag(string name, string remoteName = "origin") =>
+        IsValidRefName(remoteName)
+            ? Cmd.Run(GIT, $"push {remoteName} {name}", Directory, Cmd.LongTimeoutMs)
+            : CommandResult.Failure($"Invalid remote '{remoteName}'.");
 
 }

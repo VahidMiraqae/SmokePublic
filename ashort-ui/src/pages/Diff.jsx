@@ -80,8 +80,10 @@ function currentTheme() {
 export default function Diff() {
   const [params] = useSearchParams()
   const repoId = params.get('repo')
-  const mode = params.get('mode') === 'commit' ? 'commit' : 'working'
+  const modeParam = params.get('mode')
+  const mode = modeParam === 'commit' || modeParam === 'compare' ? modeParam : 'working'
   const commit = params.get('commit')
+  const baseRef = params.get('base')
 
   const [files, setFiles] = useState([])
   const [selected, setSelected] = useState(null)
@@ -94,6 +96,9 @@ export default function Diff() {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
   const [split, setSplit] = useState(true)
+  // What the main panel shows for the selected file: its diff, line-by-line blame, or its commit history.
+  const [view, setView] = useState('diff')
+  const [fileInfo, setFileInfo] = useState(null)
   const [theme, setTheme] = useState(currentTheme())
   const listRef = useRef(null)
 
@@ -112,7 +117,7 @@ export default function Diff() {
     let cancelled = false
     setLoadingFiles(true)
     gitApi
-      .diffFiles(repoId, mode, commit)
+      .diffFiles(repoId, mode, commit, baseRef)
       .then((res) => {
         if (cancelled) return
         const list = res?.files || []
@@ -125,7 +130,7 @@ export default function Diff() {
     return () => {
       cancelled = true
     }
-  }, [repoId, mode, commit])
+  }, [repoId, mode, commit, baseRef])
 
   useEffect(() => {
     if (!repoId || !selected) return
@@ -143,7 +148,7 @@ export default function Diff() {
     setError('')
     setTooLarge(false)
     gitApi
-      .diffPatch(repoId, mode, commit, selected.path, selected.oldPath)
+      .diffPatch(repoId, mode, commit, selected.path, selected.oldPath, baseRef)
       .then((res) => {
         if (cancelled) return
         setPatch(res?.patch || '')
@@ -158,7 +163,20 @@ export default function Diff() {
     return () => {
       cancelled = true
     }
-  }, [repoId, mode, commit, selected])
+  }, [repoId, mode, commit, baseRef, selected])
+
+  useEffect(() => { setView('diff') }, [selected])
+
+  useEffect(() => {
+    if (!repoId || !selected || view === 'diff') return
+    let cancelled = false
+    setFileInfo(null)
+    const load = view === 'blame' ? gitApi.fileBlame : gitApi.fileHistory
+    load(repoId, selected.path)
+      .then((res) => { if (!cancelled) setFileInfo(res) })
+      .catch((e) => { if (!cancelled) setFileInfo({ failures: [String(e)] }) })
+    return () => { cancelled = true }
+  }, [repoId, selected, view])
 
   const visible = useMemo(() => {
     if (!filter) return files
@@ -197,7 +215,7 @@ export default function Diff() {
       <aside className="diff-files">
         <div className="diff-files-header">
           <span className="diff-title">
-            {mode === 'commit' ? 'Commit diff' : 'Working tree'}
+            {mode === 'compare' ? `${baseRef} → ${commit}` : mode === 'commit' ? 'Commit diff' : 'Working tree'}
             <span className="text-secondary diff-count">{files.length} file{files.length === 1 ? '' : 's'}</span>
           </span>
           <div className="diff-actions">
@@ -241,9 +259,52 @@ export default function Diff() {
           <div className="diff-main-header">
             <span className="mono">{selected.path}</span>
             <span className="text-secondary">{STATUS_LABEL[selected.status] || selected.status}</span>
+            <span className="diff-actions">
+              {['diff', 'blame', 'history'].map((v) => (
+                <button key={v} className={`btn btn-sm ${view === v ? 'btn-secondary' : 'btn-ghost'}`} onClick={() => setView(v)}>
+                  {v[0].toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </span>
           </div>
         )}
-        <div className="diff-view-host">
+        {selected && view !== 'diff' && (
+          <div className="diff-view-host">
+            {!fileInfo && <div className="diff-empty">Loading…</div>}
+            {fileInfo?.failures?.length > 0 && <div className="diff-error">{fileInfo.failures.join('\n')}</div>}
+            {view === 'blame' && fileInfo?.lines && (
+              <table className="blame-table mono">
+                <tbody>
+                  {fileInfo.lines.map((l) => (
+                    <tr key={l.line} title={l.summary}>
+                      <td className="text-secondary">{l.shortId}</td>
+                      <td className="text-secondary">{l.author}</td>
+                      <td className="text-secondary">{new Date(l.date).toLocaleDateString()}</td>
+                      <td className="text-secondary">{l.line}</td>
+                      <td><pre>{l.content}</pre></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {view === 'history' && fileInfo?.commits && (
+              <table className="blame-table">
+                <tbody>
+                  {fileInfo.commits.map((c) => (
+                    <tr key={c.id}>
+                      <td className="mono text-secondary">{c.shortId}</td>
+                      <td>{c.message}</td>
+                      <td className="text-secondary">{c.authorName}</td>
+                      <td className="text-secondary">{new Date(c.date).toLocaleDateString()}</td>
+                    </tr>
+                  ))}
+                  {fileInfo.commits.length === 0 && <tr><td className="text-secondary">No history.</td></tr>}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+        <div className="diff-view-host" hidden={view !== 'diff'}>
           {!selected && !loadingFiles && <div className="diff-empty">Select a file on the left.</div>}
           {selected && selected.binary && <div className="diff-empty">Binary file — no text diff.</div>}
           {selected && !selected.binary && loadingPatch && <div className="diff-empty">Loading diff…</div>}

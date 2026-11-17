@@ -61,6 +61,24 @@ public class GitManager
         }
     }
 
+    /// <summary>Runs git init in an existing folder, then adds it. Failures come back in the result, not as exceptions.</summary>
+    public object InitRepo(string directory)
+    {
+        if (!Directory.Exists(directory)) return new { failures = new[] { $"Folder '{directory}' does not exist." } };
+        var result = GitRepo.Init(directory);
+        if (!result.Succeeded) return new { failures = new[] { $"Init: {result.Message}" } };
+        return new { failures = Array.Empty<string>(), id = AddRepo(directory), state = GetState() };
+    }
+
+    /// <summary>Clones url into parentDirectory/name, then adds it.</summary>
+    public object CloneRepo(string url, string parentDirectory, string name)
+    {
+        if (!Directory.Exists(parentDirectory)) return new { failures = new[] { $"Folder '{parentDirectory}' does not exist." } };
+        var result = GitRepo.Clone(url, parentDirectory, name);
+        if (!result.Succeeded) return new { failures = new[] { $"Clone: {result.Message}" } };
+        return new { failures = Array.Empty<string>(), id = AddRepo(Path.Combine(parentDirectory, name)), state = GetState() };
+    }
+
     public void CloseRepo(string id)
     {
         lock (_lock)
@@ -110,7 +128,7 @@ public class GitManager
     public object? GetRepoState(string id) => Get(id)?.ToDto();
 
     /// <summary>One page of commits for the selected branch, used by infinite scroll.</summary>
-    public object? GetCommitPage(string id, int skip, int count) => Get(id)?.GetCommitPage(skip, count);
+    public object? GetCommitPage(string id, int skip, int count, string? query, bool allRefs) => Get(id)?.GetCommitPage(skip, count, query, allRefs);
 
     private RepoState? Get(string id)
     {
@@ -255,12 +273,31 @@ public class GitManager
             Persist();
         });
 
-    // Sync with origin
-    public object Fetch(string id) => Run(id, (s, f) => s.Ok(s.Repo.Fetch(true), "Fetch", f));
+    public object ResolveConflict(string id, string path, string? side) => Run(id, (s, f) => s.Ok(s.Repo.ResolveConflict(path, side), $"Resolve '{path}'", f));
 
-    public object Pull(string id) => Run(id, (s, f) => s.Ok(s.Repo.Pull(false), "Pull (merge)", f));
+    public object GetWorktrees(string id) => new { worktrees = Get(id)?.Repo.GetWorktrees().Select(w => new { path = w.Path, branch = w.Branch }).ToList() };
 
-    public object PullRebase(string id) => Run(id, (s, f) =>
+    public object GetSubmodules(string id) => new { submodules = Get(id)?.Repo.GetSubmodules().Select(m => new { path = m.Path, commitId = m.CommitId, state = m.State }).ToList() };
+
+    public object AddWorktree(string id, string path, string branch) => Run(id, (s, f) => s.Ok(s.Repo.AddWorktree(path, branch), $"Add worktree '{path}'", f));
+
+    public object RemoveWorktree(string id, string path) => Run(id, (s, f) => s.Ok(s.Repo.RemoveWorktree(path), $"Remove worktree '{path}'", f));
+
+    public object UpdateSubmodules(string id) => Run(id, (s, f) => s.Ok(s.Repo.UpdateSubmodules(), "Update submodules", f));
+
+    // Remote management
+    public object AddRemote(string id, string name, string url) => Run(id, (s, f) => s.Ok(s.Repo.AddRemote(name, url), $"Add remote '{name}'", f));
+
+    public object RemoveRemote(string id, string name) => Run(id, (s, f) => s.Ok(s.Repo.RemoveRemote(name), $"Remove remote '{name}'", f));
+
+    public object RenameRemote(string id, string oldName, string newName) => Run(id, (s, f) => s.Ok(s.Repo.RenameRemote(oldName, newName), $"Rename remote '{oldName}'", f));
+
+    // Sync with a remote (origin unless the caller picks another)
+    public object Fetch(string id, string remote = "origin") => Run(id, (s, f) => s.Ok(s.Repo.Fetch(true, remote), $"Fetch {remote}", f));
+
+    public object Pull(string id, string remote = "origin") => Run(id, (s, f) => s.Ok(s.Repo.Pull(false, remote), "Pull (merge)", f));
+
+    public object PullRebase(string id, string remote = "origin") => Run(id, (s, f) =>
     {
         var branch = s.CheckedOut();
         if (branch is null) return;
@@ -270,19 +307,19 @@ public class GitManager
             if (!s.Ok(s.Repo.CommitAll(DateTimeOffset.Now + " " + branch.ChangesDescription), "Commit working changes", f)) return;
             // On a failed pull (e.g. rebase conflict) keep the work-in-progress commit; resetting
             // on top of a paused rebase would corrupt it.
-            if (!s.Ok(s.Repo.Pull(true), "Pull (rebase)", f)) return;
+            if (!s.Ok(s.Repo.Pull(true, remote), "Pull (rebase)", f)) return;
             s.FastUnCommit(branch, f);
         }
         else
         {
-            s.Ok(s.Repo.Pull(true), "Pull (rebase)", f);
+            s.Ok(s.Repo.Pull(true, remote), "Pull (rebase)", f);
         }
     });
 
-    public object Push(string id, string branch) => Run(id, (s, f) =>
+    public object Push(string id, string branch, bool forceWithLease, string remote = "origin") => Run(id, (s, f) =>
     {
         RejectOptionLike(branch);
-        s.Ok(s.Repo.Push(branch), $"Push '{branch}'", f);
+        s.Ok(s.Repo.Push(branch, forceWithLease, remote), forceWithLease ? $"Force-push '{branch}'" : $"Push '{branch}'", f);
     });
 
     public object SetUpstream(string id, string branch, string upstreamRef) =>
@@ -312,6 +349,9 @@ public class GitManager
         var target = s.Repo.RemoteTrackingBranchExists(branch) ? $"origin/{branch}" : branch;
         s.Ok(s.Repo.RebaseOnto(target), $"Rebase onto '{target}'", f);
     });
+
+    public object InteractiveRebase(string id, string baseId, GitRepo.RebaseStep[] steps) => Run(id, (s, f) =>
+        s.Ok(s.Repo.InteractiveRebase(baseId, steps), "Interactive rebase", f));
 
     // Paused-operation escape hatches
     public object AbortOperation(string id) => Run(id, (s, f) =>
@@ -344,10 +384,13 @@ public class GitManager
 
     // Browser diff viewer. Read-only, so deliberately NOT via Run() -- that would re-refresh
     // the whole repo on every call, which is wasteful for a file list that never changes the repo.
-    public object GetDiffFiles(string id, string mode, string commit)
+    public object GetDiffFiles(string id, string mode, string commit, string? baseRef = null)
     {
         var state = Get(id);
         if (state is null) return new { failures = new[] { "Repository not found." } };
+        var isCompare = string.Equals(mode, "compare", StringComparison.OrdinalIgnoreCase);
+        if (isCompare && (string.IsNullOrWhiteSpace(baseRef) || string.IsNullOrWhiteSpace(commit)))
+            return new { failures = new[] { "Compare mode needs a base and a target ref." } };
         var isCommitMode = string.Equals(mode, "commit", StringComparison.OrdinalIgnoreCase);
         if (isCommitMode && string.IsNullOrWhiteSpace(commit))
             return new { failures = new[] { "A commit id is required for commit mode." } };
@@ -360,10 +403,10 @@ public class GitManager
             {
                 // A repo with no commits yet makes `git diff HEAD` fail. That must not hide the
                 // untracked list below, which does not depend on HEAD at all.
-                var ns = state.Repo.GetDiffNameStatus(commitId);
+                var ns = isCompare ? state.Repo.GetCompareNameStatus(baseRef!, commit) : state.Repo.GetDiffNameStatus(commitId);
                 if (ns.Succeeded)
                 {
-                    var num = state.Repo.GetDiffNumStat(commitId);
+                    var num = isCompare ? state.Repo.GetCompareNumStat(baseRef!, commit) : state.Repo.GetDiffNumStat(commitId);
                     files = ParseDiffFiles(ns.Output ?? "", num.Succeeded ? num.Output ?? "" : "");
                 }
                 else
@@ -386,10 +429,13 @@ public class GitManager
         return new { failures, files };
     }
 
-    public object GetDiffPatch(string id, string mode, string commit, string path, string? oldPathFromClient = null)
+    public object GetDiffPatch(string id, string mode, string commit, string path, string? oldPathFromClient = null, string? baseRef = null)
     {
         var state = Get(id);
         if (state is null) return new { failures = new[] { "Repository not found." } };
+        var isCompare = string.Equals(mode, "compare", StringComparison.OrdinalIgnoreCase);
+        if (isCompare && (string.IsNullOrWhiteSpace(baseRef) || string.IsNullOrWhiteSpace(commit)))
+            return new { failures = new[] { "Compare mode needs a base and a target ref." } };
         if (string.IsNullOrWhiteSpace(path)) return new { failures = new[] { "A file path is required." } };
 
         // The path is user-supplied, so reject anything that resolves outside the repo directory.
@@ -416,9 +462,11 @@ public class GitManager
         {
             state.RunGuarded(() =>
             {
-                var result = commitId is null && state.Repo.IsUntracked(path)
-                    ? state.Repo.GetUntrackedPatch(path)
-                    : state.Repo.GetDiffPatch(commitId, path, oldPath);
+                var result = isCompare
+                    ? state.Repo.GetComparePatch(baseRef!, commit, path, oldPath)
+                    : commitId is null && state.Repo.IsUntracked(path)
+                        ? state.Repo.GetUntrackedPatch(path)
+                        : state.Repo.GetDiffPatch(commitId, path, oldPath);
                 if (!result.Succeeded) { failures.Add($"Read diff: {result.Message}"); return; }
 
                 // A very large patch would be megabytes of JSON handed to a renderer that cannot
@@ -432,17 +480,68 @@ public class GitManager
 
                 // The old side is read from the old path so a rename shows its real previous text
                 // rather than an empty file.
-                var oldRev = commitId is null ? "HEAD" : $"{commitId}~1";
+                var oldRev = isCompare ? baseRef! : commitId is null ? "HEAD" : $"{commitId}~1";
                 oldContent = state.Repo.GetFileContentByRev(oldRev, oldPath ?? path).Output ?? string.Empty;
                 // Working tree = whatever is on disk right now (this is what shows unstaged edits).
                 // Commit = the file as of that commit.
-                newContent = commitId is null
-                    ? ReadWorkingFile(state.Repo.Directory, path)
-                    : (state.Repo.GetFileContent(commitId, path).Output ?? string.Empty);
+                newContent = isCompare
+                    ? state.Repo.GetFileContentByRev(commit, path).Output ?? string.Empty
+                    : commitId is null
+                        ? ReadWorkingFile(state.Repo.Directory, path)
+                        : (state.Repo.GetFileContent(commitId, path).Output ?? string.Empty);
             });
         }
         catch (Exception ex) { failures.Add(ex.Message); }
         return new { failures, patch, oldContent, newContent, tooLarge };
+    }
+
+    private const int FileHistoryCount = 100;
+
+    /// <summary>Read-only, like the diff reads: who last changed each line of a file, or its commit history.</summary>
+    public object GetFileBlame(string id, string path)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (string.IsNullOrWhiteSpace(path) || !TryResolveInsideRepo(Path.GetFullPath(state.Repo.Directory), path))
+            return new { failures = new[] { "Invalid path." } };
+        var failures = new List<string>();
+        var lines = new List<object>();
+        try
+        {
+            state.RunGuarded(() =>
+            {
+                var result = state.Repo.GetBlame(path);
+                if (!result.Succeeded) { failures.Add($"Blame: {result.Message}"); return; }
+                lines = GitBlameLine.Parse(result.Output ?? "").Select(l => (object)new
+                {
+                    line = l.LineNumber, shortId = l.ShortId, id = l.CommitId, author = l.Author, date = l.Date, summary = l.Summary, content = l.Content,
+                }).ToList();
+            });
+        }
+        catch (Exception ex) { failures.Add(ex.Message); }
+        return new { failures, lines };
+    }
+
+    public object GetFileHistory(string id, string path)
+    {
+        var state = Get(id);
+        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (string.IsNullOrWhiteSpace(path) || !TryResolveInsideRepo(Path.GetFullPath(state.Repo.Directory), path))
+            return new { failures = new[] { "Invalid path." } };
+        var failures = new List<string>();
+        var commits = new List<object>();
+        try
+        {
+            state.RunGuarded(() =>
+            {
+                commits = GitCommitLog.Parse(state.Repo.GetFileHistory(path, FileHistoryCount)).Select(c => (object)new
+                {
+                    id = c.Id, shortId = c.ShortId, authorName = c.AuthorName, date = c.Date, message = c.Message,
+                }).ToList();
+            });
+        }
+        catch (Exception ex) { failures.Add(ex.Message); }
+        return new { failures, commits };
     }
 
     /// <summary>Patches larger than this are refused: they would be megabytes of JSON sent to a
@@ -589,6 +688,17 @@ public class GitManager
         s.FastUnCommit(branch, f);
     });
 
+    public object StagePaths(string id, string[] paths) => Run(id, (s, f) =>
+    {
+        if (paths.Length > 0) s.Ok(s.Repo.Stage(paths), "Stage", f);
+    });
+
+    public object UnstagePaths(string id, string[] paths) => Run(id, (s, f) =>
+    {
+        foreach (var path in paths)
+            s.Ok(s.Repo.UnstagePath(path), $"Unstage '{path}'", f);
+    });
+
     public object Discard(string id, string[] paths) => Run(id, (s, f) =>
     {
         var branch = s.CheckedOut();
@@ -656,6 +766,8 @@ public class GitManager
     }
 
     public object ResetHard(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.ResetHard(commitId), $"Reset to {commitId[..Math.Min(7, commitId.Length)]}", f));
+
+    public object Reset(string id, string commitId, string mode) => Run(id, (s, f) => s.Ok(s.Repo.Reset(commitId, mode), $"Reset ({mode}) to {commitId[..Math.Min(7, commitId.Length)]}", f));
 
     // Delete
     public object DeleteBranch(string id, string branch, bool force, bool local, bool remote, string? remoteName) => Run(id, (s, f) =>
@@ -954,6 +1066,8 @@ public class GitManager
                     RemoteName = a.UpstreamBranch?.Replace("origin/", ""),
                     IsCheckedout = a.IsCurrent,
                     IsPinned = pinned.Contains(a.Name),
+                    AheadCount = a.AheadCount,
+                    BehindCount = a.BehindCount,
                     Changes = changes
                 };
             });
@@ -1110,6 +1224,11 @@ public class GitManager
                     selectedBranch = SelectedBranch ?? CheckedOut()?.Name,
                     checkedOutBranch = CheckedOut()?.Name,
                     isDetached = IsDetached,
+                    conflictedFiles = Repo.GetConflictedFiles(),
+                    // During a rebase "ours" is the branch being rebased onto, "theirs" the commit being replayed.
+                    oursLabel = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",
+                    theirsLabel = OperationState == GitOperationState.Rebasing ? "Keep replayed commit" : "Keep incoming",
+                    remotes = Repo.GetRemotes().Select(r => new { name = r.Name, url = r.Url }).ToList(),
                     pinned = pinned,
                     tree = BuildTree(),
                     commits = Commits(),
@@ -1118,16 +1237,20 @@ public class GitManager
             }
         }
 
-        private List<object> Commits(int skip = 0, int count = CommitCount)
+        private List<object> Commits(int skip = 0, int count = CommitCount, string? query = null, bool allRefs = false)
         {
             var branch = SelectedBranch ?? CheckedOut()?.Name;
             if (branch is null) return new List<object>();
-            var parsed = GitCommitLog.Parse(Repo.GetLog(branch, count, skip));
+            var searching = !string.IsNullOrWhiteSpace(query);
+            RejectOptionLike(branch);
+            var parsed = GitCommitLog.Parse(searching
+                ? Repo.SearchLog(query!, allRefs ? null : branch, count, skip)
+                : Repo.GetLog(branch, count, skip));
             // IsLocal is positional: everything above the remote-tracking ref's tip is
             // unpushed. GitCommitLog.Parse can only mark that boundary on the page that
             // actually contains the origin/ decoration, so a paged log would flag every
             // appended commit as unpushed. Override with the global index when known.
-            var unpushed = Repo.GetUnpushedCount(branch);
+            var unpushed = searching ? -1 : Repo.GetUnpushedCount(branch);
             if (unpushed >= 0)
                 for (var i = 0; i < parsed.Count; i++) parsed[i].IsLocal = skip + i < unpushed;
             return parsed.Select(c => (object)new
@@ -1139,15 +1262,16 @@ public class GitManager
                 date = c.Date,
                 message = c.Message,
                 isLocal = c.IsLocal,
+                parents = c.ParentIds,
             }).ToList();
         }
 
         /// <summary>One page of the selected branch's commits for infinite scroll.</summary>
-        public object GetCommitPage(int skip, int count)
+        public object GetCommitPage(int skip, int count, string? query = null, bool allRefs = false)
         {
             if (count <= 0) count = CommitCount;
             // Ask for one extra to know whether another page exists.
-            var commits = Commits(skip, count + 1);
+            var commits = Commits(skip, count + 1, query, allRefs);
             var hasMore = commits.Count > count;
             if (hasMore) commits = commits.Take(count).ToList();
             return new { commits, hasMore };
@@ -1161,6 +1285,8 @@ public class GitManager
             isPinned = b.IsPinned,
             remoteName = b.RemoteName,
             hasRemote = b.HasRemote,
+            aheadCount = b.AheadCount ?? 0,
+            behindCount = b.BehindCount ?? 0,
             hasChanges = b.HasChanges,
             changesDescription = b.ChangesDescription,
             changes = b.Changes.Select(c => new { path = c.Path, status = c.Status.ToString(), isStaged = c.IsStaged, isUnstaged = c.IsUnstaged }).ToList(),

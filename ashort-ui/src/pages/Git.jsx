@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RefreshCw, Plus, X, Folder, FolderOpen, GitBranch, Tag, Archive, Cloud,
   Pin, Check, ChevronRight, ChevronDown, Play, Trash2, Copy, Upload, Download,
@@ -157,6 +157,16 @@ export default function Git() {
     await run(() => gitApi.addRepo(directory), 'Repository added.')
   }
 
+  async function initRepo(directory) {
+    setAddOpen(false)
+    await run(() => gitApi.initRepo(directory), 'Repository initialized.')
+  }
+
+  async function cloneRepo(url, parentDirectory, name) {
+    setAddOpen(false)
+    await run(() => gitApi.cloneRepo(url, parentDirectory, name), 'Repository cloned.')
+  }
+
   async function closeRepo(id) {
     await run(() => gitApi.closeRepo(id))
   }
@@ -209,7 +219,7 @@ export default function Git() {
 
 
       {addOpen && (
-        <AddRepoDialog onCancel={() => setAddOpen(false)} onAdd={addRepo} />
+        <AddRepoDialog onCancel={() => setAddOpen(false)} onAdd={addRepo} onInit={initRepo} onClone={cloneRepo} />
       )}
 
       {dialog}
@@ -246,6 +256,11 @@ function RepoView({ repo, busy, run, setDialog }) {
   const COMMIT_PAGE_SIZE = 50
   const [extraCommits, setExtraCommits] = useState([])
   const [commitsHasMore, setCommitsHasMore] = useState(true)
+  // Commit search: results replace the list while a query is typed (null = not searching).
+  const [search, setSearch] = useState('')
+  const [searchAllRefs, setSearchAllRefs] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const [searchHasMore, setSearchHasMore] = useState(false)
   const [commitsLoading, setCommitsLoading] = useState(false)
   const commitsBranchRef = useRef(null)
   const commitsLoadingRef = useRef(false)
@@ -262,39 +277,68 @@ function RepoView({ repo, busy, run, setDialog }) {
   }, [repo.id, repo.selectedBranch, firstCommitId])
 
   const loadMoreCommits = useCallback(async () => {
-    if (commitsLoadingRef.current || !commitsHasMore) return
+    const searching = searchResults !== null
+    if (commitsLoadingRef.current || !(searching ? searchHasMore : commitsHasMore)) return
     const branch = commitsBranchRef.current
     if (!branch || branch !== repo.selectedBranch) return
     commitsLoadingRef.current = true
     setCommitsLoading(true)
     try {
-      const skip = (repo.commits?.length ?? 0) + extraCommits.length
-      const r = await gitApi.getCommitPage(repo.id, skip, COMMIT_PAGE_SIZE)
+      const skip = searching ? searchResults.length : (repo.commits?.length ?? 0) + extraCommits.length
+      const r = await gitApi.getCommitPage(repo.id, skip, COMMIT_PAGE_SIZE, searching ? search : '', searchAllRefs)
       // Drop the page if the user switched branches while it was in flight.
       if (commitsBranchRef.current !== repo.selectedBranch) return
-      setExtraCommits((prev) => prev.concat(r.commits || []))
-      setCommitsHasMore(Boolean(r.hasMore))
+      if (searching) {
+        setSearchResults((prev) => prev.concat(r.commits || []))
+        setSearchHasMore(Boolean(r.hasMore))
+      } else {
+        setExtraCommits((prev) => prev.concat(r.commits || []))
+        setCommitsHasMore(Boolean(r.hasMore))
+      }
     } catch {
       // keep what we have; the user can scroll again to retry
     } finally {
       commitsLoadingRef.current = false
       setCommitsLoading(false)
     }
-  }, [repo.id, repo.selectedBranch, repo.commits, extraCommits, commitsHasMore, COMMIT_PAGE_SIZE])
+  }, [repo.id, repo.selectedBranch, repo.commits, extraCommits, commitsHasMore, searchResults, searchHasMore, search, searchAllRefs, COMMIT_PAGE_SIZE])
+
+  // Debounced server-side search; clearing the box restores the normal list.
+  useEffect(() => {
+    if (!search.trim()) { setSearchResults(null); setSearchHasMore(false); return }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const r = await gitApi.getCommitPage(repo.id, 0, COMMIT_PAGE_SIZE, search, searchAllRefs)
+        if (cancelled) return
+        setSearchResults(r.commits || [])
+        setSearchHasMore(Boolean(r.hasMore))
+      } catch {
+        if (!cancelled) setSearchResults([])
+      }
+    }, 300)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [repo.id, repo.selectedBranch, search, searchAllRefs])
+
+  const listHasMore = searchResults !== null ? searchHasMore : commitsHasMore
 
   // Load the next page when the sentinel under the list scrolls into view.
   useEffect(() => {
     const root = commitListRef.current
     const target = commitSentinelRef.current
-    if (!root || !target || !commitsHasMore) return
+    if (!root || !target || !listHasMore) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) loadMoreCommits()
     }, { root, rootMargin: '200px' })
     observer.observe(target)
     return () => observer.disconnect()
-  }, [loadMoreCommits, commitsHasMore, repo.id])
+  }, [loadMoreCommits, listHasMore, repo.id])
 
-  const allCommits = extraCommits.length ? [...(repo.commits || []), ...extraCommits] : (repo.commits || [])
+  const allCommitsRaw = searchResults !== null ? searchResults : extraCommits.length ? [...(repo.commits || []), ...extraCommits] : (repo.commits || [])
+  const allCommits = allCommitsRaw
+  // Lanes only make sense for the plain branch log, not for filtered search results.
+  const graph = useMemo(() => (searchResults === null ? computeGraph(allCommitsRaw) : null), [searchResults, allCommitsRaw])
+  const graphWidth = graph ? Math.max(1, ...graph.map((g) => Math.max(g.before.length, g.after.length, g.col + 1))) : 0
 
   function startResize(e) {
     e.preventDefault()
@@ -383,6 +427,23 @@ function RepoView({ repo, busy, run, setDialog }) {
         </>}
       </div>
 
+      {(repo.conflictedFiles || []).length > 0 && (
+        <div className="section">
+          <div className="section-title"><span>Conflicts ({repo.conflictedFiles.length})</span></div>
+          {repo.conflictedFiles.map((path) => (
+            <div key={path} className="flex gap-8">
+              <span className="mono">{path}</span>
+              <button className="btn btn-ghost btn-sm" disabled={busy}
+                      onClick={() => confirmThen(`${repo.oursLabel} for '${path}'? The other side's changes to this file are discarded.`, repo.oursLabel, () => run(() => gitApi.resolveConflict(repo.id, path, 'ours')))}>{repo.oursLabel}</button>
+              <button className="btn btn-ghost btn-sm" disabled={busy}
+                      onClick={() => confirmThen(`${repo.theirsLabel} for '${path}'? The other side's changes to this file are discarded.`, repo.theirsLabel, () => run(() => gitApi.resolveConflict(repo.id, path, 'theirs')))}>{repo.theirsLabel}</button>
+              <button className="btn btn-ghost btn-sm" disabled={busy} title="Stage the file as it is now, after editing out the conflict markers"
+                      onClick={() => run(() => gitApi.resolveConflict(repo.id, path, null))}>Mark resolved</button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {repo.isInOperation && (
         <div className="operation-banner">
           <>
@@ -417,6 +478,12 @@ function RepoView({ repo, busy, run, setDialog }) {
                     onSubmit={(v) => { setDialog(null); run(() => gitApi.renameRepo(repo.id, v)) }} onClose={() => setDialog(null)} />)}>Rename tab</button>
           <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
                   onClick={() => run(() => gitApi.openDirectory(repo.id))}>Open folder</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                  onClick={() => setDialog(<RemotesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Remotes</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                  onClick={() => setDialog(<WorktreesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Worktrees</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                  onClick={() => setDialog(<SubmodulesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Submodules</button>
           <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
                   onClick={async () => {
                     try {
@@ -486,12 +553,20 @@ function RepoView({ repo, busy, run, setDialog }) {
               <button className="btn btn-ghost btn-icon btn-sm" title={`Dates: ${dateMode} — click to switch`}
                       onClick={toggleDateMode}><Clock /></button>
             </div>
+            <div className="commit-search">
+              <input className="input" value={search} placeholder="Search message, hash or author:name"
+                     onChange={(e) => setSearch(e.target.value)} />
+              <label className="text-secondary">
+                <input type="checkbox" checked={searchAllRefs} onChange={(e) => setSearchAllRefs(e.target.checked)} /> All refs
+              </label>
+            </div>
             <div className="commit-list" ref={commitListRef}>
-              {allCommits.map((c) => (
-                <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode} />
+              {allCommits.map((c, i) => (
+                <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode}
+                           graph={graph?.[i]} graphWidth={graphWidth} getAbove={() => allCommits.slice(0, i)} />
               ))}
               {allCommits.length === 0 && <p className="text-secondary">No commits.</p>}
-              {commitsHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
+              {listHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
               {commitsLoading && <p className="text-secondary commit-loading">Loading more…</p>}
             </div>
           </div>
@@ -752,6 +827,11 @@ function BranchRow({ repo, branch, busy, run, setDialog, onCheckout }) {
       <span className="tree-label" style={{ fontWeight: branch.isCheckedout ? 600 : 400 }}>{branch.name}</span>
       {branch.isCheckedout && <span className="current-badge">current</span>}
       {branch.hasRemote && <Cloud className="icon-muted" />}
+      {(branch.aheadCount > 0 || branch.behindCount > 0) && (
+        <span className="icon-muted" title={`${branch.aheadCount} ahead, ${branch.behindCount} behind upstream`}>
+          {branch.aheadCount > 0 && `↑${branch.aheadCount}`}{branch.aheadCount > 0 && branch.behindCount > 0 && ' '}{branch.behindCount > 0 && `↓${branch.behindCount}`}
+        </span>
+      )}
       {branch.hasChanges && <ChangesBadge branch={branch} />}
       <div className="row-actions always">
         <button className="btn btn-ghost btn-icon btn-sm" disabled={busy} title={branch.isPinned ? 'Unpin' : 'Pin'}
@@ -765,6 +845,144 @@ function BranchRow({ repo, branch, busy, run, setDialog, onCheckout }) {
       )}
     </div>
   )
+}
+
+// Remotes to offer for fetch/pull/push: origin when the repo reports none.
+function remoteNames(repo) {
+  const names = (repo.remotes || []).map((r) => r.name)
+  return names.length ? names : ['origin']
+}
+
+function remoteSuffix(repo, remote) {
+  return remoteNames(repo).length > 1 ? ` (${remote})` : ''
+}
+
+function RemotesDialog({ repo, run, onClose }) {
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const act = (fn) => { onClose(); run(fn) }
+  return (
+    <Dialog title="Remotes" onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Close</button>
+              <button className="btn btn-primary" disabled={!name.trim() || !url.trim()}
+                      onClick={() => act(() => gitApi.addRemote(repo.id, name.trim(), url.trim()))}>Add remote</button>
+            </>}>
+      {(repo.remotes || []).length === 0 && <p className="text-secondary">No remotes.</p>}
+      {(repo.remotes || []).map((r) => (
+        <div key={r.name} className="field">
+          <label>{r.name}</label>
+          <span className="mono">{r.url}</span>
+          <button className="btn btn-ghost btn-sm"
+                  onClick={() => { const n = window.prompt(`Rename '${r.name}' to:`, r.name); if (n && n !== r.name) act(() => gitApi.renameRemote(repo.id, r.name, n.trim())) }}>Rename</button>
+          <button className="btn btn-ghost btn-sm"
+                  onClick={() => confirmThen(`Remove remote '${r.name}'?`, 'Remove Remote', () => act(() => gitApi.removeRemote(repo.id, r.name)))}>Remove</button>
+        </div>
+      ))}
+      <div className="field"><label>New remote name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
+      <div className="field"><label>URL</label><input className="input" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
+    </Dialog>
+  )
+}
+
+const REBASE_ACTIONS = ['pick', 'reword', 'squash', 'fixup', 'drop']
+
+// Todo list for `git rebase -i`: oldest commit first, each with an action; reorder with the arrows.
+function InteractiveRebaseDialog({ repo, base, commits, run, onClose }) {
+  const [steps, setSteps] = useState(() => [...commits].reverse().map((c) => ({ id: c.id, shortId: c.shortId, subject: c.message, action: 'pick', message: c.message })))
+  const update = (i, patch) => setSteps((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  const move = (i, d) => setSteps((s) => { const t = [...s]; [t[i], t[i + d]] = [t[i + d], t[i]]; return t })
+  const first = steps.find((s) => s.action !== 'drop')
+  const invalid = !first || first.action === 'squash' || first.action === 'fixup' || steps.some((s) => s.action === 'reword' && !s.message.trim())
+  return (
+    <Dialog title={`Interactive rebase onto ${base.shortId}`} onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+              <button className="btn btn-primary" disabled={invalid}
+                      onClick={() => confirmThen('Rewrite these commits? Their ids change; pushing them afterwards needs a force push.', 'Rebase', () => {
+                        onClose()
+                        run(() => gitApi.interactiveRebase(repo.id, base.id, steps.map((s) => ({ action: s.action, commitId: s.id, message: s.action === 'reword' ? s.message : null }))))
+                      })}>Start rebase</button>
+            </>}>
+      <p className="text-secondary">Oldest first. The first kept commit cannot be squash or fixup.</p>
+      {steps.map((s, i) => (
+        <div key={s.id} className="flex gap-8">
+          <select value={s.action} onChange={(e) => update(i, { action: e.target.value })}>
+            {REBASE_ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <span className="mono text-secondary">{s.shortId}</span>
+          {s.action === 'reword'
+            ? <input className="input" value={s.message} onChange={(e) => update(i, { message: e.target.value })} />
+            : <span className="commit-message" style={s.action === 'drop' ? { textDecoration: 'line-through' } : undefined}>{s.subject}</span>}
+          <button className="btn btn-ghost btn-icon btn-sm" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+          <button className="btn btn-ghost btn-icon btn-sm" disabled={i === steps.length - 1} onClick={() => move(i, 1)}>↓</button>
+        </div>
+      ))}
+    </Dialog>
+  )
+}
+
+// Linked worktrees and submodules, loaded when the dialog opens.
+function WorktreesDialog({ repo, run, onClose }) {
+  const [items, setItems] = useState(null)
+  const [path, setPath] = useState('')
+  const [branch, setBranch] = useState('')
+  useEffect(() => { gitApi.worktrees(repo.id).then((r) => setItems(r.worktrees || [])).catch(() => setItems([])) }, [repo.id])
+  const act = (fn) => { onClose(); run(fn) }
+  return (
+    <Dialog title="Worktrees" onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Close</button>
+              <button className="btn btn-primary" disabled={!path.trim() || !branch.trim()}
+                      onClick={() => act(() => gitApi.addWorktree(repo.id, path.trim(), branch.trim()))}>Add worktree</button>
+            </>}>
+      {items === null && <p className="text-secondary">Loading…</p>}
+      {(items || []).map((w, i) => (
+        <div key={w.path} className="flex gap-8">
+          <span className="mono">{w.path}</span>
+          <span className="text-secondary">{w.branch || 'detached'}</span>
+          {i > 0 && <button className="btn btn-ghost btn-sm"
+                             onClick={() => confirmThen(`Remove worktree '${w.path}'?`, 'Remove Worktree', () => act(() => gitApi.removeWorktree(repo.id, w.path)))}>Remove</button>}
+        </div>
+      ))}
+      <div className="field"><label>New worktree folder</label><DirectoryPicker value={path} onChange={setPath} /></div>
+      <div className="field"><label>Branch to check out</label><input className="input" value={branch} onChange={(e) => setBranch(e.target.value)} /></div>
+    </Dialog>
+  )
+}
+
+function SubmodulesDialog({ repo, run, onClose }) {
+  const [items, setItems] = useState(null)
+  useEffect(() => { gitApi.submodules(repo.id).then((r) => setItems(r.submodules || [])).catch(() => setItems([])) }, [repo.id])
+  return (
+    <Dialog title="Submodules" onClose={onClose}
+            footer={<>
+              <button className="btn btn-secondary" onClick={onClose}>Close</button>
+              <button className="btn btn-primary" disabled={!items?.length}
+                      onClick={() => { onClose(); run(() => gitApi.updateSubmodules(repo.id), 'Submodules updated.') }}>Update all</button>
+            </>}>
+      {items === null && <p className="text-secondary">Loading…</p>}
+      {items?.length === 0 && <p className="text-secondary">No submodules.</p>}
+      {(items || []).map((m) => (
+        <div key={m.path} className="flex gap-8">
+          <span className="mono">{m.path}</span>
+          <span className="mono text-secondary">{m.commitId.slice(0, 7)}</span>
+          <span className="text-secondary">{m.state}</span>
+        </div>
+      ))}
+    </Dialog>
+  )
+}
+
+function openCompare(repo, base, target) {
+  window.open(`/diff?repo=${encodeURIComponent(repo.id)}&mode=compare&base=${encodeURIComponent(base)}&commit=${encodeURIComponent(target)}`, '_blank', 'noopener')
+}
+
+// Offered only when the remote has commits the branch lacks, i.e. a plain push would be rejected.
+function forcePushItem(branch, repo, run) {
+  return ['Force push (with lease)…', () => confirmThen(
+    `Overwrite '${branch.name}' on the remote with your local branch? It has ${branch.behindCount} commit(s) you don't have; they will be lost on the remote. The push is refused if someone else pushed in the meantime.`,
+    'Force Push', () => run(() => gitApi.push(repo.id, branch.name, true)))]
 }
 
 function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
@@ -787,12 +1005,23 @@ function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
   }
 
   if (isCheckedout) {
-    items.push(['Fetch', () => run(() => gitApi.fetch(repo.id))])
-    items.push(['Pull (Merge)', () => run(() => gitApi.pull(repo.id))])
-    items.push(['Pull (Rebase)', () => run(() => gitApi.pullRebase(repo.id))])
-    items.push(['Push', () => run(() => gitApi.push(repo.id, branch.name))])
+    for (const remote of remoteNames(repo)) {
+      const at = remoteSuffix(repo, remote)
+      items.push([`Fetch${at}`, () => run(() => gitApi.fetch(repo.id, remote))])
+      items.push([`Pull (Merge)${at}`, () => run(() => gitApi.pull(repo.id, remote))])
+      items.push([`Pull (Rebase)${at}`, () => run(() => gitApi.pullRebase(repo.id, remote))])
+      items.push([`Push${at}`, () => run(() => gitApi.push(repo.id, branch.name, false, remote))])
+    }
+    if (branch.behindCount > 0) items.push(forcePushItem(branch, repo, run))
     if (branch.hasChanges) {
       items.push(['Commit…', () => setDialog(<CommitDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
+      const pathsWhere = (predicate) => [...new Set(branch.changes.filter(predicate).map((c) => c.path))]
+      const stagePicker = (title, verb, paths, action) => setDialog(<PathPickerDialog title={title} verb={verb} paths={paths}
+        onSubmit={(picked) => { setDialog(null); onClose(); run(() => action(repo.id, picked)) }} onClose={() => setDialog(null)} />)
+      const unstaged = pathsWhere((c) => c.isUnstaged)
+      const staged = pathsWhere((c) => c.isStaged)
+      if (unstaged.length > 0) items.push(['Stage…', () => stagePicker('Stage files', 'Stage', unstaged, gitApi.stage)])
+      if (staged.length > 0) items.push(['Unstage…', () => stagePicker('Unstage files', 'Unstage', staged, gitApi.unstage)])
       items.push(['Uncommit', () => run(() => gitApi.uncommit(repo.id))])
       items.push(['Open diff viewer', () => window.open(`/diff?repo=${encodeURIComponent(repo.id)}&mode=working`, '_blank', 'noopener')])
       items.push(['Discard…', () => setDialog(<PathPickerDialog title="Discard changes" verb="Discard"
@@ -804,10 +1033,13 @@ function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
       items.push(['Export…', () => setDialog(<ExportDialog repo={repo} run={run} onClose={() => { setDialog(null); onClose() }} />)])
     }
   } else {
+    items.push(['Compare with current', () => openCompare(repo, repo.checkedOutBranch || 'HEAD', branch.name)])
     items.push(['Merge into current', () => confirmThen(`Merge '${branch.name}' into the current branch?`, 'Merge', () => run(() => gitApi.merge(repo.id, branch.name)))])
     items.push(['Squash merge into current…', () => setDialog(<SquashMergeDialog repo={repo} branch={branch} run={run} onClose={() => { setDialog(null); onClose() }} />)])
     items.push(['Rebase current onto this', () => confirmThen(`Fetch and rebase the current branch onto '${branch.name}'?`, 'Rebase', () => run(() => gitApi.rebase(repo.id, branch.name)))])
-    items.push(['Push', () => run(() => gitApi.push(repo.id, branch.name))])
+    for (const remote of remoteNames(repo))
+      items.push([`Push${remoteSuffix(repo, remote)}`, () => run(() => gitApi.push(repo.id, branch.name, false, remote))])
+    if (branch.behindCount > 0) items.push(forcePushItem(branch, repo, run))
     items.push(['Set upstream…', () => setDialog(<PromptDialog title="Set Upstream" label={`Upstream ref for '${branch.name}'`} initial={`origin/${branch.name}`}
       onSubmit={(v) => { setDialog(null); onClose(); run(() => gitApi.setUpstream(repo.id, branch.name, v)) }} onClose={() => setDialog(null)} />)])
   }
@@ -825,12 +1057,57 @@ function BranchMenu({ repo, branch, busy, run, setDialog, pos, onClose }) {
   )
 }
 
-function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode }) {
+// Assigns each commit (newest first) a lane. `lanes` holds the commit id each lane is waiting for;
+// a row records the lanes before it, its own column, and where its parents go.
+function computeGraph(commits) {
+  const lanes = []
+  return commits.map((c) => {
+    const before = [...lanes]
+    let col = lanes.indexOf(c.id)
+    if (col < 0) { col = lanes.indexOf(null); if (col < 0) col = lanes.length }
+    // Other lanes waiting for this same commit merge into it here.
+    const merging = []
+    lanes.forEach((id, i) => { if (id === c.id && i !== col) { merging.push(i); lanes[i] = null } })
+    const parents = c.parents || []
+    lanes[col] = parents[0] ?? null
+    const parentCols = []
+    parents.slice(1).forEach((p) => {
+      let i = lanes.indexOf(p)
+      if (i < 0) { i = lanes.indexOf(null); if (i < 0) i = lanes.length; lanes[i] = p }
+      parentCols.push(i)
+    })
+    while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop()
+    return { before, after: [...lanes], col, merging, parentCols, hadIncoming: before[col] === c.id }
+  })
+}
+
+const LANE_W = 12
+const ROW_H = 24
+
+function GraphCell({ g, width }) {
+  const x = (i) => i * LANE_W + LANE_W / 2
+  const mid = ROW_H / 2
+  return (
+    <svg className="commit-graph" width={width * LANE_W} height={ROW_H} aria-hidden="true">
+      {g.before.map((id, i) => id !== null && i !== g.col && !g.merging.includes(i) && (
+        <line key={`t${i}`} x1={x(i)} y1={0} x2={x(i)} y2={ROW_H} stroke="currentColor" opacity="0.5" />
+      ))}
+      {g.hadIncoming && <line x1={x(g.col)} y1={0} x2={x(g.col)} y2={mid} stroke="currentColor" opacity="0.5" />}
+      {g.merging.map((i) => <line key={`m${i}`} x1={x(i)} y1={0} x2={x(g.col)} y2={mid} stroke="currentColor" opacity="0.5" />)}
+      {g.after[g.col] != null && <line x1={x(g.col)} y1={mid} x2={x(g.col)} y2={ROW_H} stroke="currentColor" opacity="0.5" />}
+      {g.parentCols.map((i) => <line key={`p${i}`} x1={x(g.col)} y1={mid} x2={x(i)} y2={ROW_H} stroke="currentColor" opacity="0.5" />)}
+      <circle cx={x(g.col)} cy={mid} r={4} fill="var(--accent)" />
+    </svg>
+  )
+}
+
+function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph, graphWidth, getAbove }) {
   const [open, setOpen] = useState(false)
   const anchorRef = useRef(null)
   const menuPos = useMenuPosition(anchorRef, open, 200)
   return (
     <div className="commit-row">
+      {graph && <GraphCell g={graph} width={graphWidth} />}
       <span className="mono text-secondary commit-hash">{commit.shortId}</span>
       {commit.isLocal && <Upload className="icon-warn" title="Not pushed to origin yet" />}
       <span className="commit-message" title={commit.message}>{commit.message}</span>
@@ -839,13 +1116,13 @@ function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode }) {
       <button ref={anchorRef} className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="More"
               onClick={() => setOpen((o) => !o)}>⋯</button>
       {open && (
-        <CommitMenu repo={repo} commit={commit} busy={busy} run={run} setDialog={setDialog} toast={toast} pos={menuPos} onClose={() => setOpen(false)} />
+        <CommitMenu repo={repo} commit={commit} getAbove={getAbove} busy={busy} run={run} setDialog={setDialog} toast={toast} pos={menuPos} onClose={() => setOpen(false)} />
       )}
     </div>
   )
 }
 
-function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose }) {
+function CommitMenu({ repo, commit, getAbove, busy, run, setDialog, toast, pos, onClose }) {
   const canMutate = !repo.isInOperation
   const items = []
   if (canMutate) {
@@ -853,8 +1130,19 @@ function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose })
     items.push(['Cherry-pick', () => confirmThen(`Cherry-pick commit ${commit.shortId}?`, 'Cherry-pick', () => run(() => gitApi.cherryPick(repo.id, commit.id)))])
     items.push(['Revert', () => confirmThen(`Revert commit ${commit.shortId}?`, 'Revert', () => run(() => gitApi.revert(repo.id, commit.id)))])
   }
+  items.push(['New branch here…', () => setDialog(<NewBranchDialog repo={repo} run={run} startPoint={commit.id} onClose={() => { setDialog(null); onClose() }} />)])
+  if (canMutate) {
+    const above = getAbove ? getAbove() : []
+    const onCurrentBranch = !repo.isDetached && repo.selectedBranch === repo.checkedOutBranch
+    if (onCurrentBranch && above.length > 0 && above.every((c) => (c.parents || []).length <= 1))
+      items.push(['Interactive rebase from here…', () => setDialog(<InteractiveRebaseDialog repo={repo} base={commit} commits={above} run={run} onClose={() => { setDialog(null); onClose() }} />)])
+    items.push(['Reset (soft) to here', () => confirmThen(`Move the current branch to ${commit.shortId}? Later commits stay staged.`, 'Soft Reset', () => run(() => gitApi.reset(repo.id, commit.id, 'soft')))])
+    items.push(['Reset (mixed) to here', () => confirmThen(`Move the current branch to ${commit.shortId}? Later changes stay in the working tree, unstaged.`, 'Mixed Reset', () => run(() => gitApi.reset(repo.id, commit.id, 'mixed')))])
+    items.push(['Reset (hard) to here', () => confirmThen(`Move the current branch to ${commit.shortId}? This discards later commits and uncommitted changes.`, 'Hard Reset', () => run(() => gitApi.reset(repo.id, commit.id, 'hard')))])
+  }
   items.push(['Create tag…', () => setDialog(<CreateTagDialog repo={repo} commit={commit} run={run} onClose={() => { setDialog(null); onClose() }} />)])
   items.push(['Open diff viewer', () => window.open(`/diff?repo=${encodeURIComponent(repo.id)}&mode=commit&commit=${encodeURIComponent(commit.id)}`, '_blank', 'noopener')])
+  items.push(['Compare with HEAD', () => openCompare(repo, commit.id, 'HEAD')])
   items.push(['Copy hash', () => copyText(commit.id)])
   items.push(['Copy message', () => copyText(commit.message)])
 
@@ -869,16 +1157,46 @@ function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose })
 
 // --- Dialogs ---
 
-function AddRepoDialog({ onCancel, onAdd }) {
+function AddRepoDialog({ onCancel, onAdd, onInit, onClone }) {
+  const [mode, setMode] = useState('open')
   const [dir, setDir] = useState('')
+  const [url, setUrl] = useState('')
+  const [name, setName] = useState('')
+  const isClone = mode === 'clone'
+  const canSubmit = dir.trim() && (!isClone || (url.trim() && name.trim()))
+  const submit = () => {
+    if (isClone) onClone(url.trim(), dir.trim(), name.trim())
+    else if (mode === 'init') onInit(dir.trim())
+    else onAdd(dir.trim())
+  }
   return (
     <Dialog title="Add Repository" onClose={onCancel}
             footer={<>
               <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-              <button className="btn btn-primary" disabled={!dir.trim()} onClick={() => onAdd(dir.trim())}>Add</button>
+              <button className="btn btn-primary" disabled={!canSubmit} onClick={submit}>{isClone ? 'Clone' : mode === 'init' ? 'Initialize' : 'Add'}</button>
             </>}>
       <div className="field">
-        <label>Repository folder</label>
+        <label>Source</label>
+        <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="open">Existing repository</option>
+          <option value="clone">Clone from URL</option>
+          <option value="init">New repository (git init)</option>
+        </select>
+      </div>
+      {isClone && (
+        <>
+          <div className="field">
+            <label>Repository URL</label>
+            <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Folder name</label>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+        </>
+      )}
+      <div className="field">
+        <label>{isClone ? 'Clone into folder' : mode === 'init' ? 'Folder to initialize' : 'Repository folder'}</label>
         <DirectoryPicker value={dir} onChange={setDir} />
       </div>
     </Dialog>
