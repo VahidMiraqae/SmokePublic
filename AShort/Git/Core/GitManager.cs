@@ -821,6 +821,7 @@ public class GitManager
         public List<GitStash> Stashes { get; private set; } = new();
         public List<GitTag> Tags { get; private set; } = new();
         public GitOperationState OperationState { get; private set; } = GitOperationState.None;
+        public bool IsDetached { get; private set; }
         public GitRemoteInfo? RemoteInfo { get; private set; }
         public string Filter { get; set; } = string.Empty;
         public string? SelectedKey { get; set; }
@@ -909,6 +910,7 @@ public class GitManager
                     Stashes = new List<GitStash>();
                     Tags = new List<GitTag>();
                     OperationState = GitOperationState.None;
+                    IsDetached = false;
                     return;
                 }
 
@@ -927,6 +929,12 @@ public class GitManager
             if (!result.Succeeded) return; // keep what we had rather than blank the tree
 
             var parsed = GitBranchDoubleVerbose.ParseSimple(result.Output);
+            // git prints a detached HEAD as "* (HEAD detached at <sha>)", which parses to a branch named
+            // "(HEAD". Name that row "HEAD": it is the ref git itself uses, so selecting it, the commit
+            // log and the working-tree actions all resolve against the detached commit.
+            var detached = parsed.FirstOrDefault(a => a.IsCurrent && a.Name.StartsWith("(HEAD", StringComparison.Ordinal));
+            IsDetached = detached is not null;
+            if (detached is not null) detached.Name = "HEAD";
             var localEntries = parsed.Where(a => !a.Name.StartsWith("remotes/", StringComparison.Ordinal)).ToList();
             var remoteEntries = parsed.Where(a => a.Name.StartsWith("remotes/", StringComparison.Ordinal)).ToList();
 
@@ -1101,6 +1109,7 @@ public class GitManager
                     showSkipButton = OperationState == GitOperationState.Rebasing,
                     selectedBranch = SelectedBranch ?? CheckedOut()?.Name,
                     checkedOutBranch = CheckedOut()?.Name,
+                    isDetached = IsDetached,
                     pinned = pinned,
                     tree = BuildTree(),
                     commits = Commits(),

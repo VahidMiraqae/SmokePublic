@@ -377,8 +377,10 @@ function RepoView({ repo, busy, run, setDialog }) {
     <div className="git-repo-body">
       <div className="current-branch-banner">
         <GitBranch />
-        <span>On branch</span>
-        <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
+        {repo.isDetached ? <span>Detached HEAD</span> : <>
+          <span>On branch</span>
+          <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
+        </>}
       </div>
 
       {repo.isInOperation && (
@@ -847,6 +849,7 @@ function CommitMenu({ repo, commit, busy, run, setDialog, toast, pos, onClose })
   const canMutate = !repo.isInOperation
   const items = []
   if (canMutate) {
+    items.push(['Checkout', () => run(() => gitApi.checkout(repo.id, commit.id), 'Checked out (detached HEAD).')])
     items.push(['Cherry-pick', () => confirmThen(`Cherry-pick commit ${commit.shortId}?`, 'Cherry-pick', () => run(() => gitApi.cherryPick(repo.id, commit.id)))])
     items.push(['Revert', () => confirmThen(`Revert commit ${commit.shortId}?`, 'Revert', () => run(() => gitApi.revert(repo.id, commit.id)))])
   }
