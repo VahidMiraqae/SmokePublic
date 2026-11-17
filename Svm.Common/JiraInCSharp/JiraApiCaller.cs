@@ -28,7 +28,10 @@ public class JiraApiCaller
 
     public string Username { get; set; }
     public string Password { get; set; }
-    public bool IsOk => Myself?.IsOk ?? false;
+    // Myself is read once at login, so a password change or revoked token later in
+    // the session would leave IsOk true. Any 401/403 flips this and ends the session.
+    public bool AuthRejected { get; private set; }
+    public bool IsOk => (Myself?.IsOk ?? false) && !string.IsNullOrEmpty(Myself?.Name) && !AuthRejected;
     public MyselfResponse? Myself { get; private set; }
     public static async Task<JiraApiCaller> Create(string baseUrl, string username, string password)
     {
@@ -200,9 +203,7 @@ public class JiraApiCaller
 
         using var hc = new HttpClient();
         var res = await hc.SendAsync(hreqm);
-        var result = await res.FromJsonToObject<WorklogResponse>(options: new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
-        result.HttpStatusCode = res.StatusCode;
-        return result;
+        return await ReadAsync<WorklogResponse>(res);
     }
 
 
@@ -256,8 +257,38 @@ public class JiraApiCaller
     }
 
 
+    /// <summary>Turns a response into <typeparamref name="U"/> without throwing on a
+    /// non-JSON or empty body (error pages), and records a lost session.</summary>
+    private async Task<U> ReadAsync<U>(HttpResponseMessage res) where U : JiranResponseBase, new()
+    {
+        if (res.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            AuthRejected = true;
+
+        var body = await res.Content.ReadAsStringAsync();
+        U? result = null;
+        string? raw = null;
+        try
+        {
+            result = string.IsNullOrWhiteSpace(body)
+                ? null
+                : body.FromJson<U>(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
+        }
+        catch (JsonException)
+        {
+            // A 2xx with unreadable JSON is a real failure; a 4xx/5xx body is just context.
+            raw = body.Length > 200 ? body[..200] : body;
+        }
+
+        if (result is null)
+        {
+            result = new U { RawError = raw, ParseFailed = raw is not null && res.IsSuccessStatusCode };
+        }
+        result.HttpStatusCode = res.StatusCode;
+        return result;
+    }
+
     public async Task<U> Call<T, U>(Func<JiraApiRepository, JiraApiBase<T, U>> selector, T request)
-        where U : JiranResponseBase
+        where U : JiranResponseBase, new()
     {
         var s = selector(_repo);
         using var hreqm = new HttpRequestMessage();
@@ -265,11 +296,11 @@ public class JiraApiCaller
         hreqm.Headers.Add("Authorization", $"Basic {_auth}");
         hreqm.Headers.Add("Accept", "application/json");
 
-        var props = request.GetType().GetProperties();
+        var props = request!.GetType().GetProperties();
 
         if (s.Method == HttpMethod.Get)
         {
-            var expands = props.Select(a => a.GetCustomAttribute<ExpandAttribute>()).Where(a => a is not null).Select(a => $"expand={a.Value}").ToList();
+            var expands = props.Select(a => a.GetCustomAttribute<ExpandAttribute>()).OfType<ExpandAttribute>().Select(a => $"expand={a.Value}").ToList();
             hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/{s.Address}?{expands.StringJoin("&")}");
         }
         else
@@ -281,8 +312,6 @@ public class JiraApiCaller
 
         using var hc = new HttpClient();
         var res = await hc.SendAsync(hreqm);
-        var result = await res.FromJsonToObject<U>(options: new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
-        result.HttpStatusCode = res.StatusCode;
-        return result;
+        return await ReadAsync<U>(res);
     }
 }

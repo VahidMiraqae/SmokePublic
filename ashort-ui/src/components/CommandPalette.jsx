@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { navLinks } from '../sections.js'
-import { notesApi, shortcutsApi } from '../api.js'
+import { jiraApi, notesApi, shortcutsApi } from '../api.js'
 import { loadTodos } from '../lib/todoWatcher.js'
 
 // Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
@@ -10,7 +10,7 @@ export default function CommandPalette() {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
-  const [data, setData] = useState({ shortcuts: [], notes: [], todos: [] })
+  const [data, setData] = useState({ shortcuts: [], notes: [], todos: [], jira: null })
   const nav = useNavigate()
   const input = useRef(null)
 
@@ -30,11 +30,24 @@ export default function CommandPalette() {
     Promise.all([
       shortcutsApi.list().then((r) => r.shortcuts).catch(() => []),
       notesApi.list().then((r) => r.notes).catch(() => []),
-    ]).then(([shortcuts, notes]) => setData({ shortcuts, notes, todos: loadTodos().filter((t) => !t.done) }))
+      jiraApi.getState().then((s) => (s?.loggedIn ? s : null)).catch(() => null),
+    ]).then(([shortcuts, notes, jira]) => setData({ shortcuts, notes, todos: loadTodos().filter((t) => !t.done), jira }))
   }, [open])
 
   const items = useMemo(() => {
+    // Jira entries need a signed-in session; the page re-reads its state on 'jira-changed'.
+    const changed = () => window.dispatchEvent(new Event('jira-changed'))
+    const jira = data.jira ? [
+      { key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') },
+      { key: 'jrefresh', label: 'Jira: refresh', hint: 'Jira', run: () => jiraApi.refresh().then(changed).catch(() => {}) },
+      ...(data.jira.savedQueries ?? []).map((sq) => ({ key: `jq${sq.name}`, label: `Jira: run query ${sq.name}`, hint: 'Jira', text: sq.jql,
+        run: () => { nav('/jira'); jiraApi.setJql(sq.jql, sq.name).then(changed).catch((e) => alert(e.message)) } })),
+      ...[...(data.jira.tasks ?? []), ...(data.jira.detachedRunning ?? [])].map((t) => ({ key: `jt${t.id}`,
+        label: `Jira: ${t.isTimerRunning ? 'stop' : 'start'} timer ${t.key}`, hint: 'Jira', text: t.summary,
+        run: () => jiraApi.toggleTimer(t.id).then(changed).catch(() => {}) })),
+    ] : [{ key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') }]
     const all = [
+      ...jira,
       ...navLinks.map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
       ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => shortcutsApi.run(s.id).catch(() => {}) })),
       ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.text || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.text}`, run: () => nav('/notes') })),

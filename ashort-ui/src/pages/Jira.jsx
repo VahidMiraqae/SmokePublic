@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
   LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette, Link2, MoreVertical,
-  Pin, PinOff,
+  Pin, PinOff, History, ArrowUp, ArrowDown, Search, Copy, GitBranch,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -22,7 +22,19 @@ export default function Jira() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [colorsOpen, setColorsOpen] = useState(false)
+  const [pastOpen, setPastOpen] = useState(false)
   const [saveQueryOpen, setSaveQueryOpen] = useState(false)
+  // Jira's reason for rejecting the JQL last typed; the input keeps the text so it can be fixed.
+  const [jqlError, setJqlError] = useState('')
+  // Quick filter (browser only), sort, roving row focus and the auto-refresh interval.
+  const [filter, setFilter] = useState('')
+  const [sort, setSort] = useState(null) // { key, dir: 'asc' | 'desc' }; null keeps the JQL order
+  const [focusId, setFocusId] = useState(null)
+  const [autoMinutes, setAutoMinutes] = useState(() => Number(localStorage.getItem('jira.autoRefreshMinutes')) || 0)
+  const filterRef = useRef(null)
+  const stateRef = useRef(null)
+  const busyRef = useRef(false)
+  const refreshingRef = useRef(false)
   const [logTimeTask, setLogTimeTask] = useState(null)
   const [correctTimeTask, setCorrectTimeTask] = useState(null)
   // The open kebab menu: which task, and the viewport coordinates to render at.
@@ -44,12 +56,17 @@ export default function Jira() {
   const receivedAtRef = useRef(Date.now())
   const [now, setNow] = useState(() => Date.now())
 
-  const apply = useCallback((s) => {
+  // keepInput: a background refresh must not overwrite a query the user is typing or hide its error.
+  const apply = useCallback((s, keepInput) => {
     if (!s) return
     receivedAtRef.current = Date.now()
+    stateRef.current = s
     setState(s)
-    setJql(s.jqlSearch ?? DEFAULT_JQL)
-    setSelectedQuery(s.savedQueryName ?? '')
+    if (!keepInput) {
+      setJqlError('')
+      setJql(s.jqlSearch ?? DEFAULT_JQL)
+      setSelectedQuery(s.savedQueryName ?? '')
+    }
     setHost((prev) => (s.host && !prev ? s.host : prev))
     setUsername((prev) => (s.username && !prev ? s.username : prev))
   }, [])
@@ -90,22 +107,78 @@ export default function Jira() {
     return () => clearInterval(pollRef.current)
   }, [anyRunning])
 
-  // Reconcile with the server on focus/visibility rather than continuously.
+  useEffect(() => { busyRef.current = busy }, [busy])
+
+  // Background re-query: never overlaps another refresh or a user action (the server
+  // also refuses to run two at once) and keeps what the user is typing.
+  const backgroundRefresh = useCallback(async () => {
+    if (refreshingRef.current || busyRef.current) return
+    refreshingRef.current = true
+    try { apply(await jiraApi.refresh(), true) } catch { /* the next tick retries */ } finally { refreshingRef.current = false }
+  }, [apply])
+
+  // Whether the rows are older than the chosen interval (always false when auto-refresh is off).
+  const isStale = useCallback(() => {
+    if (!autoMinutes || !stateRef.current?.loggedIn) return false
+    const last = stateRef.current.refreshTriedAtUtc ?? stateRef.current.refreshedAtUtc
+    const at = last ? Date.parse(last) : 0
+    return Date.now() - at >= autoMinutes * 60000
+  }, [autoMinutes])
+
+  // Reconcile with the server on focus/visibility; when data is older than the
+  // interval this re-queries Jira instead of re-reading the cached snapshot.
   useEffect(() => {
     function reconcile() {
       if (document.visibilityState === 'hidden') return
-      jiraApi.getState().then(apply).catch(() => {})
+      if (isStale()) { backgroundRefresh(); return }
+      jiraApi.getState().then((s) => apply(s)).catch(() => {})
     }
     function onVisibility() { if (document.visibilityState === 'visible') reconcile() }
     window.addEventListener('focus', reconcile)
     document.addEventListener('visibilitychange', onVisibility)
+    // Timer: only while the page is visible.
+    const id = autoMinutes
+      ? setInterval(() => { if (document.visibilityState === 'visible' && isStale()) backgroundRefresh() }, 15000)
+      : null
     return () => {
       window.removeEventListener('focus', reconcile)
       document.removeEventListener('visibilitychange', onVisibility)
+      if (id) clearInterval(id)
     }
+  }, [apply, autoMinutes, isStale, backgroundRefresh])
+
+  // Palette actions (refresh, run query, timer) change server state from outside this page.
+  useEffect(() => {
+    const onChanged = () => jiraApi.getState().then((s) => apply(s)).catch(() => {})
+    window.addEventListener('jira-changed', onChanged)
+    return () => window.removeEventListener('jira-changed', onChanged)
   }, [apply])
 
-  async function run(fn, successMessage) {
+  // "/" focuses the quick filter unless the user is already typing somewhere.
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      const el = e.target
+      if (el?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName)) return
+      if (document.querySelector('.dialog-backdrop')) return
+      if (!filterRef.current) return
+      e.preventDefault()
+      filterRef.current.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Esc closes the row menu (dialogs close themselves).
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (e) => { if (e.key === 'Escape') setMenu(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menu])
+
+  // onError, when given, receives the message so it can also stay on screen (rejected JQL).
+  async function run(fn, successMessage, onError) {
     if (busy) return
     setBusy(true)
     try {
@@ -113,6 +186,7 @@ export default function Jira() {
       if (s) apply(s)
       if (successMessage) toast(successMessage)
     } catch (e) {
+      if (onError) onError(e.message)
       toast(e.message, 'error')
     } finally {
       setBusy(false)
@@ -130,7 +204,7 @@ export default function Jira() {
     // a hand-edited query disowns the selection so the dropdown reflects reality.
     const queries = state?.savedQueries ?? []
     const match = queries.find((q) => q.name === selectedQuery && q.jql === jql)
-    await run(() => jiraApi.setJql(jql, match ? match.name : null))
+    await run(() => jiraApi.setJql(jql, match ? match.name : null), undefined, setJqlError)
   }
 
   function pickQuery(name) {
@@ -138,7 +212,7 @@ export default function Jira() {
     const q = state.savedQueries.find((x) => x.name === name)
     if (!q) return
     setJql(q.jql)
-    run(() => jiraApi.setJql(q.jql, q.name))
+    run(() => jiraApi.setJql(q.jql, q.name), undefined, setJqlError)
   }
 
   async function deleteQuery() {
@@ -157,13 +231,13 @@ export default function Jira() {
     await run(() => jiraApi.setPinned(task.id, !task.pinned))
   }
 
-  async function submitLogTime(description) {
+  async function submitLogTime(description, minutes) {
     const task = logTimeTask
     setLogTimeTask(null)
     if (!task) return
     setBusy(true)
     try {
-      const r = await jiraApi.logTime(task.id, description)
+      const r = await jiraApi.logTime(task.id, description, minutes)
       if (r.state) apply(r.state)
       toast(r.message)
     } catch (e) {
@@ -179,7 +253,7 @@ export default function Jira() {
 
   // Copies the ticket URL. clipboard.writeText needs a secure context; a bare
   // http://host page falls back to the legacy copy path, which still works.
-  async function copyLink(url) {
+  async function copyLink(url, what = 'Link') {
     if (!url) return
     try {
       if (navigator.clipboard?.writeText) {
@@ -194,9 +268,9 @@ export default function Jira() {
         document.execCommand('copy')
         document.body.removeChild(ta)
       }
-      toast('Link copied.')
+      toast(`${what} copied.`)
     } catch {
-      toast('Could not copy the link.', 'error')
+      toast(`Could not copy the ${what.toLowerCase()}.`, 'error')
     }
   }
 
@@ -306,6 +380,24 @@ export default function Jira() {
     }))
   }, [state, drift])
 
+  // Quick filter and sort happen in the browser. Pinned rows always stay at the bottom,
+  // in pin order, whatever the sort.
+  const rows = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    let list = tasks
+    if (q) {
+      list = list.filter((t) => [t.key, t.summary, t.status, t.assignee]
+        .some((v) => (v ?? '').toLowerCase().includes(q)))
+    }
+    const top = list.filter((t) => !t.pinned)
+    const bottom = list.filter((t) => t.pinned)
+    if (sort) {
+      const dir = sort.dir === 'desc' ? -1 : 1
+      top.sort((a, b) => dir * compareValues(sortValue(a, sort.key), sortValue(b, sort.key)))
+    }
+    return [...top, ...bottom]
+  }, [tasks, filter, sort])
+
   if (loading) return <Loading label="Jira" />
 
   if (!state?.loggedIn) {
@@ -317,6 +409,9 @@ export default function Jira() {
             <div className="subtitle">Sign in to browse and track your Jira issues.</div>
           </div>
         </div>
+        {state?.sessionLost && (
+          <div className="section"><div className="jira-error" role="alert">{state.refreshError || 'Jira rejected your credentials. Log in again to reconnect.'}</div></div>
+        )}
         <div className="section">
           <form onSubmit={login} style={{ maxWidth: 420 }}>
             <div className="field">
@@ -347,6 +442,27 @@ export default function Jira() {
 
   // Built-in columns declare a fixed cycle; a custom field's cycle comes from its
   // schema type, so a user picker rotates through name formats like Assignee.
+  // asc, then desc, then back to the JQL order.
+  function clickSort(key) {
+    setSort((cur) => {
+      if (!cur || cur.key !== key) return { key, dir: 'asc' }
+      return cur.dir === 'asc' ? { key, dir: 'desc' } : null
+    })
+  }
+
+  // Roving focus: one row is tabbable; arrows move it, Enter/Space start or stop its timer.
+  function onRowKey(e, t) {
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling
+      if (next?.dataset?.id) { setFocusId(next.dataset.id); next.focus() }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      toggleTimer(t.id)
+    }
+  }
+
   const cycleCountFor = (key) => {
     if (VIEW_COUNTS[key]) return VIEW_COUNTS[key]
     const type = typeByKey[key]
@@ -383,6 +499,7 @@ export default function Jira() {
             <CheckCircle2 /> {totals.logged}
           </span>
           <button className="btn btn-secondary btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy} title="Refresh"><RefreshCw /></button>
+          <button className="btn btn-ghost btn-icon" onClick={() => setPastOpen(true)} title="Past days: view and correct tracked time"><History /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.logout())} title="Logout"><LogOut /></button>
         </div>
       </div>
@@ -398,12 +515,38 @@ export default function Jira() {
             {state.savedQueries.map((q) => <option key={q.name} value={q.name}>{q.name}</option>)}
           </select>
           <button className="btn btn-ghost btn-icon" onClick={deleteQuery} disabled={!selectedQuery || busy} title="Delete selected saved query"><Trash2 /></button>
+          <select value={autoMinutes} title="Auto-refresh while this page is visible" style={{ width: 130 }}
+                  onChange={(e) => { const m = Number(e.target.value); setAutoMinutes(m); localStorage.setItem('jira.autoRefreshMinutes', String(m)) }}>
+            <option value={0}>Auto-refresh: off</option>
+            <option value={5}>Every 5 min</option>
+            <option value={15}>Every 15 min</option>
+          </select>
           <button className="btn btn-ghost btn-icon" onClick={() => setColumnsOpen(true)} title="Choose columns"><Columns3 /></button>
           <button className="btn btn-ghost btn-icon" onClick={() => setColorsOpen(true)} title="Status and priority colours"><Palette /></button>
         </div>
       </div>
 
+      {(jqlError || state.refreshError) && (
+        <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
+          <div className="jira-error" role="alert">
+            {jqlError
+              ? `Jira rejected this query: ${jqlError} The table still shows the results of the last query that worked (${state.jqlSearch}).`
+              : state.refreshErrorKind === 'jql'
+                ? `Jira rejected the current query: ${state.refreshError} Rows below may be out of date.`
+                : `${state.refreshError} Rows below may be out of date.`}
+          </div>
+        </div>
+      )}
+
       <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
+        <div className="flex gap-8 items-center" style={{ marginBottom: 8 }}>
+          <Search size={14} />
+          <input ref={filterRef} value={filter} placeholder="Filter rows (press / to focus, Esc clears)"
+                 style={{ flex: 1 }} autoComplete="off" spellCheck={false}
+                 onChange={(e) => setFilter(e.target.value)}
+                 onKeyDown={(e) => { if (e.key === 'Escape') { if (filter) setFilter(''); else e.currentTarget.blur() } }} />
+          {filter && <span className="text-secondary">{rows.length} of {tasks.length}</span>}
+        </div>
         <div className="jira-scroll">
           <table>
             {/* Headerless leading column holds each row's start/stop button,
@@ -421,14 +564,21 @@ export default function Jira() {
                 <th className="jira-col-TimerAction" />
                 {visibleColumns.map((key) => {
                   const cycle = cycleCountFor(key)
+                  const active = sort?.key === key
                   return (
                     <th
                       key={key}
-                      className={`jira-col-${key}${cycle ? ' jira-th-cycle' : ''}`}
-                      onClick={cycle ? () => cycleColumn(key, cycle) : undefined}
-                      title={cycle ? 'Click to change how this column is displayed' : undefined}
+                      className={`jira-col-${key} jira-th-sort`}
+                      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      onClick={(e) => (e.shiftKey && cycle ? cycleColumn(key, cycle) : clickSort(key))}
+                      title={cycle ? 'Click to sort; Shift-click or the arrows button changes how it is displayed' : 'Click to sort'}
                     >
                       {headerByKey[key]}
+                      {active && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                      {cycle ? (
+                        <button type="button" className="jira-th-cycle-btn" title="Change how this column is displayed"
+                                onClick={(e) => { e.stopPropagation(); cycleColumn(key, cycle) }}>{'\u21C4'}</button>
+                      ) : null}
                     </th>
                   )
                 })}
@@ -436,8 +586,10 @@ export default function Jira() {
               </tr>
             </thead>
             <tbody>
-              {tasks.map((t) => (
-                <tr key={t.id}
+              {rows.map((t) => (
+                <tr key={t.id} data-id={t.id} tabIndex={(rows.some((r) => r.id === focusId) ? focusId : rows[0]?.id) === t.id ? 0 : -1}
+                    onFocus={(e) => { if (e.target === e.currentTarget) setFocusId(t.id) }}
+                    onKeyDown={(e) => onRowKey(e, t)}
                     className={[t.isTimerRunning ? 'running' : '', t.pinned ? 'pinned' : ''].filter(Boolean).join(' ')}
                     onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
                   {/* Headerless leading cell: start/stop only, so the time
@@ -470,9 +622,9 @@ export default function Jira() {
                   </td>
                 </tr>
               ))}
-              {tasks.length === 0 && (
+              {rows.length === 0 && (
                 <tr><td colSpan={visibleColumns.length + 2}>
-                  <span className="text-secondary">No issues. Adjust the JQL and refresh.</span>
+                  <span className="text-secondary">{tasks.length > 0 ? 'No rows match the filter.' : 'No issues. Adjust the JQL and refresh.'}</span>
                 </td></tr>
               )}
             </tbody>
@@ -539,17 +691,15 @@ Examples:
       )}
 
       {columnsOpen && (
-        <Dialog title="Columns" onClose={() => setColumnsOpen(false)}>
-          <div className="flex" style={{ flexDirection: 'column', gap: 8 }}>
-            {state.columns.map((c) => (
-              <label key={c.key} className="flex gap-8 items-center">
-                <input type="checkbox" checked={c.visible} disabled={busy}
-                       onChange={(e) => toggleColumn(c.key, e.target.checked)} />
-                {c.header}
-              </label>
-            ))}
-          </div>
-        </Dialog>
+        <ColumnsDialog columns={state.columns} busy={busy}
+                       onClose={() => setColumnsOpen(false)}
+                       onToggle={toggleColumn}
+                       onPreset={(p) => run(() => jiraApi.setColumnPreset(p))} />
+      )}
+
+      {pastOpen && (
+        <PastDaysDialog days={state.pastDays ?? []} busy={busy} onClose={() => setPastOpen(false)}
+                        onSave={(date, taskId, seconds) => run(() => jiraApi.correctDay(date, taskId, seconds), 'Saved.')} />
       )}
 
       {colorsOpen && (
@@ -594,6 +744,18 @@ Examples:
                     onClick={() => { const task = menu.task; setMenu(null); togglePinned(task) }}>
               {menu.task.pinned ? <PinOff /> : <Pin />}
               {menu.task.pinned ? 'Unpin ticket' : 'Pin to bottom'}
+            </button>
+            <button className="jira-menu-item" role="menuitem"
+                    onClick={() => { const task = menu.task; setMenu(null); copyLink(task.issuePageUrl) }}>
+              <Link2 /> Copy link
+            </button>
+            <button className="jira-menu-item" role="menuitem"
+                    onClick={() => { const task = menu.task; setMenu(null); copyLink(task.key, 'Key') }}>
+              <Copy /> Copy key
+            </button>
+            <button className="jira-menu-item" role="menuitem"
+                    onClick={() => { const task = menu.task; setMenu(null); copyLink(branchName(task), 'Branch name') }}>
+              <GitBranch /> Copy branch name
             </button>
             <button className="jira-menu-item" role="menuitem"
                     onClick={() => { const task = menu.task; setMenu(null); setCorrectTimeTask(task) }}>
@@ -1198,19 +1360,129 @@ function CorrectTimeDialog({ task, busy, onCancel, onSave }) {
 }
 
 function LogTimeDialog({ task, onCancel, onLog }) {
-  const [description, setDescription] = useState('')
+  // Whole minutes pending, as the server computes them; the user may log fewer, never more.
+  const maxMinutes = Math.max(1, Math.floor((task.pendingSeconds ?? 0) / 60))
+  // Pre-fill with what was typed last time on this ticket, else the summary.
+  const [description, setDescription] = useState(task.lastDescription || task.summary || '')
+  const [minutes, setMinutes] = useState(maxMinutes)
+  const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= maxMinutes && description.trim()
+  // The server records the real start of the work; without one it assumes the work just ended.
+  const started = task.pendingSinceUtc
+    ? new Date(task.pendingSinceUtc)
+    : new Date(Date.now() - minutes * 60000)
   return (
     <Dialog title="Log time" onClose={onCancel}
             footer={<>
               <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-              <button className="btn btn-primary" disabled={!description.trim()} onClick={() => onLog(description.trim())}>
-                Log {task.logButtonLabel}
+              <button className="btn btn-primary" disabled={!valid} onClick={() => onLog(description.trim(), minutes)}>
+                Log {formatDuration(minutes * 60)}
               </button>
             </>}>
       <div className="field">
-        <label>Description for {task.logButtonLabel} on {task.key}</label>
+        <label>Description for {task.key}</label>
         <input value={description} onChange={(e) => setDescription(e.target.value)} autoFocus />
       </div>
+      <div className="field">
+        <label>Minutes (1 to {maxMinutes})</label>
+        <input type="number" min={1} max={maxMinutes} value={Number.isNaN(minutes) ? '' : minutes}
+               onChange={(e) => setMinutes(e.target.value === '' ? NaN : parseInt(e.target.value, 10))} />
+      </div>
+      <div className="hint" data-testid="log-preview">
+        Will log {formatDuration((Number.isNaN(minutes) ? 0 : minutes) * 60)} on {task.key}, started {started.toLocaleString()}, comment: “{description.trim()}”
+      </div>
+    </Dialog>
+  )
+}
+
+// Branch name for a ticket, e.g. ABC-12-fix-login-bug (lowercase slug, at most 50 characters).
+function branchName(t) {
+  const slug = (t.summary ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '')
+  return slug ? `${t.key}-${slug}` : t.key
+}
+
+// Column key to the row field it sorts by. Custom fields sort by their text value.
+const SORT_FIELDS = {
+  Timer: 'timedSeconds', LoggedInJira: 'loggedTodayByMeSeconds', LogTime: 'pendingSeconds',
+  Summary: 'summary', Key: 'key', Status: 'status', Assignee: 'assignee', Created: 'created',
+  Creator: 'creator', Priority: 'priority', Reporter: 'reporter', IssueType: 'issueType',
+  Project: 'project', Updated: 'updated', DueDate: 'dueDate', Resolution: 'resolution',
+  ResolutionDate: 'resolutionDate', Labels: 'labels', Components: 'components',
+  Versions: 'versions', FixVersions: 'fixVersions', OriginalEstimate: 'originalEstimate',
+  RemainingEstimate: 'remainingEstimate', Attachments: 'attachmentCount', Comments: 'commentCount',
+  Watches: 'watchCount', Votes: 'voteCount', Progress: 'progressPercent', LastViewed: 'lastViewed',
+  Subtasks: 'subtaskCount', IssueLinks: 'issueLinkCount',
+}
+
+const sortValue = (t, key) => (SORT_FIELDS[key] ? t[SORT_FIELDS[key]] : t.customValues?.[key])
+
+// Empty values sort last in either direction would need dir awareness; they sort first-asc/last-desc
+// consistently instead, which is predictable. Numbers compare numerically, text naturally ("ABC-9" < "ABC-10").
+function compareValues(a, b) {
+  const ea = a == null || a === ''
+  const eb = b == null || b === ''
+  if (ea || eb) return ea === eb ? 0 : (ea ? -1 : 1)
+  if (typeof a === 'number' && typeof b === 'number') return a - b
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
+}
+
+// Columns dialog: search box plus presets. "Show all" leaves custom fields alone because
+// requesting every custom field makes the Jira search slow.
+function ColumnsDialog({ columns, busy, onClose, onToggle, onPreset }) {
+  const [q, setQ] = useState('')
+  const shown = columns.filter((c) => c.header.toLowerCase().includes(q.trim().toLowerCase()))
+  return (
+    <Dialog title="Columns" onClose={onClose}>
+      <div className="flex gap-8 items-center" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search columns" autoFocus style={{ flex: 1 }} />
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('all')}
+                title="Show every built-in column (custom fields stay as they are)">Show all</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('compact')}
+                title="Timer, Log Time, Key, Summary and Status only">Compact</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('default')}>Reset to defaults</button>
+      </div>
+      <div className="flex" style={{ flexDirection: 'column', gap: 8 }}>
+        {shown.map((c) => (
+          <label key={c.key} className="flex gap-8 items-center">
+            <input type="checkbox" checked={c.visible} disabled={busy}
+                   onChange={(e) => onToggle(c.key, e.target.checked)} />
+            {c.header}{c.custom ? <span className="text-secondary"> (custom field)</span> : null}
+          </label>
+        ))}
+        {shown.length === 0 && <span className="text-secondary">No column matches.</span>}
+      </div>
+    </Dialog>
+  )
+}
+
+// Recent finished days: pick one, edit minutes per ticket (0 removes the entry).
+function PastDaysDialog({ days, busy, onClose, onSave }) {
+  const [date, setDate] = useState(days[0]?.date ?? '')
+  const [edits, setEdits] = useState({})
+  const day = days.find((d) => d.date === date) ?? days[0]
+  return (
+    <Dialog title="Past days" onClose={onClose}>
+      {days.length === 0 ? <span className="text-secondary">No earlier days tracked yet.</span> : (
+        <>
+          <select value={day.date} onChange={(e) => { setDate(e.target.value); setEdits({}) }} style={{ marginBottom: 8 }}>
+            {days.map((d) => <option key={d.date} value={d.date}>{d.date} - {formatDuration(d.totalSeconds)}</option>)}
+          </select>
+          {day.entries.map((e) => {
+            const key = `${day.date}|${e.taskId}`
+            const minutes = edits[key] ?? Math.round(e.seconds / 60)
+            return (
+              <div key={key} className="flex gap-8 items-center" style={{ marginBottom: 6 }}>
+                <span className="jira-key">{e.key}</span>
+                <span className="text-secondary" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.summary}</span>
+                <input type="number" min={0} value={minutes} style={{ width: 80 }}
+                       onChange={(ev) => setEdits({ ...edits, [key]: ev.target.value === '' ? '' : Number(ev.target.value) })} />
+                <span className="text-secondary">min</span>
+                <button className="btn btn-secondary btn-sm" disabled={busy || minutes === '' || minutes < 0}
+                        onClick={() => onSave(day.date, e.taskId, Math.round(minutes * 60))}>Save</button>
+              </div>
+            )
+          })}
+        </>
+      )}
     </Dialog>
   )
 }

@@ -111,7 +111,20 @@ public class JiraManager : IDisposable
 
     private int _ticksSinceSave;
     private string _currentDay = string.Empty;
+    // Finished days still inside the retention window, so a recent day can be viewed and
+    // corrected. Entries of today live in _timeEntries as before.
+    private const int PastDaysKept = 14;
+    private readonly List<TimeEntry> _pastEntries = new();
     private bool _isRefreshing;
+    // The last refresh failure shown to the user, cleared by the next good one.
+    // Kind is "jql" (Jira rejected the query), "auth" (session lost) or "network".
+    private string? _refreshError;
+    private string? _refreshErrorKind;
+    // When the rows last came from Jira; the UI compares it with the auto-refresh interval.
+    private DateTime? _lastRefreshOkUtc;
+    // Last attempt, success or not: the UI's auto-refresh uses it so a failing Jira is not hammered.
+    private DateTime? _lastRefreshTryUtc;
+    [ThreadStatic] private static bool _rejectingTypedQuery;
 
     public JiraManager()
     {
@@ -149,8 +162,10 @@ public class JiraManager : IDisposable
         _currentDay = TodayKey();
         foreach (var entry in _settings.TaskTimeEntries)
         {
-            if (entry.Date != _currentDay) continue;
-            _timeEntries[entry.TaskId] = entry;
+            if (entry.Date == _currentDay) { _timeEntries[entry.TaskId] = entry; continue; }
+            // Older files may hold earlier days; keep the recent ones, drop the rest.
+            if (string.CompareOrdinal(entry.Date, PastCutoff()) >= 0 && string.CompareOrdinal(entry.Date, _currentDay) < 0)
+                _pastEntries.Add(entry);
         }
 
         _tickTimer = new System.Threading.Timer(_ => OnTick(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
@@ -387,6 +402,8 @@ public class JiraManager : IDisposable
         _caller = null;
         lock (_lock)
         {
+            _refreshError = null;
+            _refreshErrorKind = null;
             _tasks.Clear();
             _detachedRunning.Clear();
         }
@@ -454,23 +471,39 @@ public class JiraManager : IDisposable
         return fields.ToArray();
     }
 
-    public async Task RefreshAsync()
+    /// <summary>Runs the current JQL (or <paramref name="jqlOverride"/> without saving it)
+    /// and merges the rows. Returns the error text on failure, null on success. A rejected
+    /// query leaves the existing rows alone and records the error in the state, so the UI
+    /// can say the rows belong to the previous query instead of silently showing them.</summary>
+    public const string BusyMessage = "A refresh is already running. Try again in a moment.";
+
+    public async Task<string?> RefreshAsync(string? jqlOverride = null, bool waitForRunning = false)
     {
         var caller = _caller;
-        if (caller is null) return;
+        if (caller is null) return null;
+
+        // A refresh that follows a write (worklog, column change) must not be skipped, or the
+        // screen keeps pre-write data: wait for the running one, then run again.
+        for (var i = 0; waitForRunning && i < 300; i++)
+        {
+            lock (_lock) { if (!_isRefreshing) break; }
+            await Task.Delay(100);
+        }
 
         // Overlapping refreshes would reconcile twice from two snapshots and churn the grid.
         lock (_lock)
         {
-            if (_isRefreshing) return;
+            if (_isRefreshing) return jqlOverride is null ? null : BusyMessage;
             _isRefreshing = true;
         }
 
         string jql;
         string[] fields;
+        _rejectingTypedQuery = jqlOverride is not null;
         lock (_lock)
         {
-            jql = _jqlSearch;
+            _lastRefreshTryUtc = DateTime.UtcNow;
+            jql = jqlOverride ?? _jqlSearch;
             fields = BuildFieldList();
         }
 
@@ -483,15 +516,53 @@ public class JiraManager : IDisposable
                 MaxResults = MaxResults
             });
 
-            if (!s.IsOk || s.Issues is null) return;
+            if (!s.IsOk || s.Issues is null)
+            {
+                if (caller.AuthRejected)
+                    return SetRefreshError("auth", "Jira rejected the saved credentials (password changed or token revoked). Log in again to reconnect.");
+                if (s.HttpStatusCode == System.Net.HttpStatusCode.BadRequest)
+                    return SetRefreshError("jql", s.ErrorText());
+                return SetRefreshError("network", $"Jira search failed: {s.ErrorText()}");
+            }
 
             await EnrichWorklogsAsync(s.Issues);
             Merge(s.Issues);
+            lock (_lock) _lastRefreshOkUtc = DateTime.UtcNow;
+            return SetRefreshError(null, null);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return SetRefreshError("network", $"Could not reach Jira: {ex.Message}");
         }
         finally
         {
             lock (_lock) _isRefreshing = false;
         }
+    }
+
+    private string? SetRefreshError(string? kind, string? message)
+    {
+        // A rejected typed query is reported to the caller only; the state keeps describing the saved one.
+        if (message is not null && _rejectingTypedQuery) return message;
+        lock (_lock)
+        {
+            _refreshErrorKind = kind;
+            _refreshError = message;
+        }
+        return message;
+    }
+
+    /// <summary>Runs a typed query and adopts it only if Jira accepts it. Decision: a
+    /// rejected query is NOT saved as the current query (the previous one stays, so a
+    /// restart never loads a query that cannot run). Returns the rejection text, or null.</summary>
+    public async Task<string?> SetJqlAsync(string jql, string? savedQueryName)
+    {
+        var error = await RefreshAsync(jql);
+        if (error is not null) return error;
+
+        JqlSearch = jql;
+        SavedQueryName = savedQueryName;
+        return null;
     }
 
     /// <summary>
@@ -786,6 +857,13 @@ public class JiraManager : IDisposable
             {
                 // Only one task's timer may run at a time.
                 StopAllRunningExcept(taskId);
+                // The first start since the last worklog is when the unlogged work began.
+                // Unlogged time of under a minute (or logged elsewhere in Jira) no longer
+                // belongs to the old start, so a stale start is replaced.
+                var started = _tasks.FirstOrDefault(t => t.Id == taskId);
+                if (started is not null && started.Timed - started.LoggedTodayByMe < TimeSpan.FromMinutes(1))
+                    entry.PendingSinceUtc = null;
+                entry.PendingSinceUtc ??= DateTime.UtcNow;
                 entry.IsRunning = true;
                 entry.RunningSinceUtc = DateTime.UtcNow;
             }
@@ -812,6 +890,8 @@ public class JiraManager : IDisposable
             // A running timer restarts its segment from now, so the corrected total
             // is not double-counted by the time already spent running.
             if (entry.IsRunning) entry.RunningSinceUtc = DateTime.UtcNow;
+            // The old start no longer describes the corrected total.
+            entry.PendingSinceUtc = entry.IsRunning ? DateTime.UtcNow : null;
 
             var task = _tasks.FirstOrDefault(t => t.Id == taskId);
             if (task is not null) task.Timed = TimeSpan.FromSeconds(seconds);
@@ -873,7 +953,7 @@ public class JiraManager : IDisposable
     }
 
     /// <summary>Posts a real worklog entry to Jira (the GitMyWay placeholder, now implemented).</summary>
-    public async Task<(bool Ok, string Message)> LogTimeAsync(string taskId, string description)
+    public async Task<(bool Ok, string Message)> LogTimeAsync(string taskId, string description, int? requestedMinutes = null)
     {
         var caller = _caller;
         if (caller is null) return (false, "Not logged in.");
@@ -897,18 +977,56 @@ public class JiraManager : IDisposable
         // representable there, so drop the remainder instead of posting it.
         var minutes = (int)Math.Floor(pending.TotalMinutes);
         if (minutes <= 0)
+        {
+            lock (_lock) _loggingTaskIds.Remove(taskId);
             return (false, "Less than a minute of unlogged time - nothing to log yet.");
+        }
+
+        // The server stays the authority: a caller may log fewer whole minutes, never more
+        // than the pending time and never zero.
+        if (requestedMinutes is int rm)
+        {
+            if (rm < 1 || rm > minutes)
+            {
+                lock (_lock) _loggingTaskIds.Remove(taskId);
+                return (false, $"Minutes must be between 1 and {minutes}.");
+            }
+            minutes = rm;
+        }
+
+        DateTime started;
+        lock (_lock)
+        {
+            // Real start of the work; without one (older file) assume it ended now.
+            started = _timeEntries.TryGetValue(taskId, out var pe) && pe.PendingSinceUtc is DateTime ps
+                ? ps.ToLocalTime()
+                : DateTime.Now.AddMinutes(-minutes);
+        }
 
         try
         {
             var logged = TimeSpan.FromMinutes(minutes);
-            var res = await caller.AddWorklogAsync(task.Key, minutes * 60, description ?? string.Empty, DateTime.Now);
+            var res = await caller.AddWorklogAsync(task.Key, minutes * 60, description ?? string.Empty, started);
 
             if (!res.IsOk)
                 return (false, $"Jira rejected the worklog ({res.HttpStatusCode}).");
 
+            lock (_lock)
+            {
+                _settings.LastWorklogDescriptions[task.Key] = description ?? string.Empty;
+                if (_timeEntries.TryGetValue(taskId, out var le))
+                {
+                    // What is left (under a minute, or minutes not logged) starts after what was posted.
+                    var left = pending - logged;
+                    le.PendingSinceUtc = left >= TimeSpan.FromMinutes(1) && le.PendingSinceUtc is DateTime ps2
+                        ? ps2 + logged
+                        : (le.IsRunning ? DateTime.UtcNow : null);
+                }
+            }
+            PersistNow();
+
             // Read it back so LoggedTodayByMe (and therefore the pending amount) reflects reality.
-            await RefreshAsync();
+            await RefreshAsync(null, waitForRunning: true);
             return (true, $"Logged {DurationFormat.Format(logged)} to {task.Key}.");
         }
         finally
@@ -984,11 +1102,34 @@ public class JiraManager : IDisposable
                     if (task is not null) task.IsTimerRunning = false;
                 }
 
+                // Keep the finished day for review instead of discarding it.
+                if (entry.ElapsedSeconds >= 1) { entry.PendingSinceUtc = null; _pastEntries.Add(entry); }
                 _timeEntries.Remove(taskId);
             }
         }
 
         PersistNow();
+    }
+
+    private static string PastCutoff() => DateTime.Now.Date.AddDays(-PastDaysKept).ToString("yyyy-MM-dd");
+
+    /// <summary>Sets the tracked seconds of a finished day for one task (0 removes it).
+    /// Today is corrected with <see cref="CorrectTime"/>; only past days inside the window qualify.</summary>
+    public bool CorrectPastTime(string date, string taskId, int seconds)
+    {
+        if (string.IsNullOrWhiteSpace(taskId) || seconds < 0) return false;
+
+        lock (_lock)
+        {
+            if (string.CompareOrdinal(date, TodayKey()) >= 0 || string.CompareOrdinal(date, PastCutoff()) < 0) return false;
+            var entry = _pastEntries.FirstOrDefault(e => e.Date == date && e.TaskId == taskId);
+            if (entry is null) return false;
+            if (seconds == 0) _pastEntries.Remove(entry);
+            else entry.ElapsedSeconds = seconds;
+        }
+
+        PersistNow();
+        return true;
     }
 
     private static double ComputeElapsedSeconds(TimeEntry entry) =>
@@ -1098,6 +1239,40 @@ public class JiraManager : IDisposable
         SaveSettingsLocked();
     }
 
+    /// <summary>Bulk column visibility. "all" shows every built-in column but leaves custom
+    /// fields as they are (BuildFieldList warns that requesting them all makes search slow);
+    /// "default" restores the first-run set; "compact" keeps only the working essentials.</summary>
+    public bool ApplyColumnPreset(string preset)
+    {
+        var builtIn = ColumnDefs.Select(c => c.Key).ToList();
+        lock (_lock)
+        {
+            var custom = (_settings.CustomFields ?? new List<CustomField>()).Select(f => f.Id).ToList();
+            switch (preset)
+            {
+                case "all":
+                    foreach (var k in builtIn) _hiddenColumns.Remove(k);
+                    break;
+                case "default":
+                    _hiddenColumns.Clear();
+                    foreach (var k in ColumnsAddedInV1) _hiddenColumns.Add(k);
+                    foreach (var k in custom) _hiddenColumns.Add(k);
+                    break;
+                case "compact":
+                    var keep = new HashSet<string>(new[] { "Timer", "LogTime", "Key", "Summary", "Status" }, StringComparer.OrdinalIgnoreCase);
+                    _hiddenColumns.Clear();
+                    foreach (var k in builtIn.Where(k => !keep.Contains(k)).Concat(custom)) _hiddenColumns.Add(k);
+                    break;
+                default:
+                    return false;
+            }
+            _settings.HiddenTaskColumns = _hiddenColumns.ToArray();
+        }
+
+        SaveSettingsLocked();
+        return true;
+    }
+
     /// <summary>Records which display variant a cycling column is showing.</summary>
     public void SetColumnView(string key, int view)
     {
@@ -1129,7 +1304,16 @@ public class JiraManager : IDisposable
         lock (_lock)
         {
             var today = TodayKey();
-            _settings.TaskTimeEntries = _timeEntries.Values.Where(e => e.Date == today).ToList();
+            // Remember which issue each entry is for, so past days stay readable.
+            foreach (var e in _timeEntries.Values)
+            {
+                var t = _tasks.FirstOrDefault(x => x.Id == e.TaskId)
+                    ?? (_pinnedTasks.TryGetValue(e.TaskId, out var pt) ? pt : null)
+                    ?? (_detachedRunning.TryGetValue(e.TaskId, out var dt) ? dt : null);
+                if (t is not null) { e.Key = t.Key; e.Summary = t.Summary; }
+            }
+            _pastEntries.RemoveAll(e => string.CompareOrdinal(e.Date, PastCutoff()) < 0);
+            _settings.TaskTimeEntries = _timeEntries.Values.Where(e => e.Date == today).Concat(_pastEntries).ToList();
         }
 
         SaveSettingsLocked();
@@ -1196,6 +1380,8 @@ public class JiraManager : IDisposable
                     loggedInJiraSeconds = (long)t.LoggedInJira.TotalSeconds,
                     jiraLoggedSummary = $"{DurationFormat.Format(t.LoggedTodayByMe)} / {DurationFormat.Format(t.LoggedInJira)}",
                     pendingSeconds = (long)pendingClamped.TotalSeconds,
+                    pendingSinceUtc = _timeEntries.TryGetValue(t.Id, out var pse) ? pse.PendingSinceUtc : null,
+                    lastDescription = _settings.LastWorklogDescriptions.TryGetValue(t.Key, out var ld) ? ld : null,
                     logButtonLabel = DurationFormat.Format(pendingClamped),
                     canLogTime = pendingClamped >= TimeSpan.FromMinutes(1)
                 };
@@ -1253,6 +1439,18 @@ public class JiraManager : IDisposable
             return new
             {
                 loggedIn = IsLoggedIn,
+                // A lost session shows the login form; this says why.
+                sessionLost = _caller?.AuthRejected ?? false,
+                refreshedAtUtc = _lastRefreshOkUtc,
+                refreshTriedAtUtc = _lastRefreshTryUtc,
+                pastDays = _pastEntries.GroupBy(e => e.Date).OrderByDescending(g => g.Key).Select(g => new
+                {
+                    date = g.Key,
+                    totalSeconds = (long)g.Sum(e => e.ElapsedSeconds),
+                    entries = g.Select(e => new { taskId = e.TaskId, key = e.Key ?? e.TaskId, summary = e.Summary, seconds = (long)e.ElapsedSeconds }).ToList()
+                }).ToList(),
+                refreshError = _refreshError,
+                refreshErrorKind = _refreshErrorKind,
                 jiraUser = _caller?.Myself?.DisplayName,
                 host = _settings.Host,
                 username = _settings.Username,

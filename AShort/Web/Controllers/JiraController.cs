@@ -36,6 +36,12 @@ public class JiraColumnRequest
     public bool Visible { get; set; }
 }
 
+public class JiraColumnPresetRequest
+{
+    /// <summary>"all", "default" or "compact".</summary>
+    public string Preset { get; set; } = string.Empty;
+}
+
 public class JiraColumnViewRequest
 {
     public string Key { get; set; } = string.Empty;
@@ -67,6 +73,17 @@ public class JiraLogTimeRequest
 {
     public string TaskId { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    /// <summary>Optional: log fewer whole minutes than are pending. Null logs all pending.</summary>
+    public int? Minutes { get; set; }
+}
+
+public class JiraPastTimeRequest
+{
+    /// <summary>Local date "yyyy-MM-dd" of a finished day.</summary>
+    public string Date { get; set; } = string.Empty;
+    public string TaskId { get; set; } = string.Empty;
+    /// <summary>Corrected total for that day, in seconds; 0 removes the entry.</summary>
+    public int Seconds { get; set; }
 }
 
 public class JiraPinRequest
@@ -106,9 +123,13 @@ public class JiraController : ControllerBase
     [HttpPut("/api/jira/jql")]
     public async Task<IActionResult> SetJql([FromBody] JiraJqlRequest request)
     {
-        _jira.JqlSearch = request.Jql;
-        _jira.SavedQueryName = request.SavedQueryName;
-        await _jira.RefreshAsync();
+        // The query is saved only once Jira accepts it; otherwise report why and keep the old one.
+        var error = await _jira.SetJqlAsync(request.Jql, request.SavedQueryName);
+        if (error == AShort.Jira.Core.JiraManager.BusyMessage)
+            return Conflict(new { error = new { code = "ERR_JIRA_BUSY", message = error } });
+        if (error is not null)
+            return BadRequest(new { error = new { code = "ERR_JIRA_JQL", message = error } });
+
         return Ok(_jira.GetState());
     }
 
@@ -156,6 +177,17 @@ public class JiraController : ControllerBase
         return Ok(_jira.GetState());
     }
 
+    [HttpPut("/api/jira/columns/preset")]
+    public async Task<IActionResult> SetColumnPreset([FromBody] JiraColumnPresetRequest request)
+    {
+        if (!_jira.ApplyColumnPreset(request.Preset))
+            return BadRequest(new { error = new { code = "ERR_JIRA_PRESET", message = "Unknown column preset." } });
+
+        // Newly shown columns need their data; the field list depends on what is visible.
+        await _jira.RefreshAsync(null, waitForRunning: true);
+        return Ok(_jira.GetState());
+    }
+
     /// <summary>Proxies a Jira avatar image. The browser cannot authenticate against
     /// the Jira host, so the request is made server-side with the stored credentials.</summary>
     [HttpGet("/api/jira/avatar")]
@@ -199,10 +231,19 @@ public class JiraController : ControllerBase
         return Ok(_jira.GetState());
     }
 
+    [HttpPost("/api/jira/timer/correct-day")]
+    public IActionResult CorrectDay([FromBody] JiraPastTimeRequest request)
+    {
+        if (!_jira.CorrectPastTime(request.Date, request.TaskId, request.Seconds))
+            return BadRequest(new { error = new { code = "ERR_JIRA_DAY", message = "That day or task is not available for correction." } });
+
+        return Ok(_jira.GetState());
+    }
+
     [HttpPost("/api/jira/logtime")]
     public async Task<IActionResult> LogTime([FromBody] JiraLogTimeRequest request)
     {
-        var (ok, message) = await _jira.LogTimeAsync(request.TaskId, request.Description);
+        var (ok, message) = await _jira.LogTimeAsync(request.TaskId, request.Description, request.Minutes);
         if (!ok)
             return BadRequest(new { error = new { code = "ERR_JIRA_LOGTIME", message } });
 

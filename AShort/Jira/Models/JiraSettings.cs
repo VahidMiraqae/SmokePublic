@@ -43,8 +43,11 @@ public class JiraSettings
     /// was typed by hand.</summary>
     public string? SavedQueryName { get; set; }
 
-    /// <summary>Per-task time tracking, always for today only; older entries are dropped.</summary>
+    /// <summary>Per-task time tracking: today's entries plus the last few days (each entry carries its Date). Older ones are dropped.</summary>
     public List<TimeEntry> TaskTimeEntries { get; set; } = new();
+
+    /// <summary>Last worklog description per issue key, offered again in the Log time dialog.</summary>
+    public Dictionary<string, string> LastWorklogDescriptions { get; set; } = new();
 
     /// <summary>Status name → hex colour (#rrggbb). Seeded from the host's statuses
     /// the first time that host is connected, then user-editable.</summary>
@@ -85,4 +88,14 @@ public class TimeEntry
 
     public bool IsRunning { get; set; }
     public DateTime? RunningSinceUtc { get; set; }
+
+    /// <summary>When the work not yet posted to Jira began: the first timer start since the
+    /// last worklog, kept across stop/start. Null in older files; the worklog then falls back
+    /// to "now minus the minutes logged".</summary>
+    public DateTime? PendingSinceUtc { get; set; }
+
+    /// <summary>Issue key and summary, so a past day can be shown without the issue being loaded.
+    /// Null in older files.</summary>
+    public string? Key { get; set; }
+    public string? Summary { get; set; }
 }

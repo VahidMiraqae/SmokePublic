@@ -249,6 +249,8 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/queries/delete', { method: 'POST', body: JSON.stringify({ name }) }),
   setColumn: (key, visible) =>
     request(backends.ashort, '/api/jira/columns', { method: 'PUT', body: JSON.stringify({ key, visible }) }),
+  setColumnPreset: (preset) =>
+    request(backends.ashort, '/api/jira/columns/preset', { method: 'PUT', body: JSON.stringify({ preset }) }),
   setColumnView: (key, view) =>
     request(backends.ashort, '/api/jira/column-view', { method: 'PUT', body: JSON.stringify({ key, view }) }),
   setColor: (kind, name, color) =>
@@ -259,8 +261,10 @@ export const jiraApi = {
     request(backends.ashort, '/api/jira/timer/toggle', { method: 'POST', body: JSON.stringify({ taskId }) }),
   correctTime: (taskId, seconds) =>
     request(backends.ashort, '/api/jira/timer/correct', { method: 'POST', body: JSON.stringify({ taskId, seconds }) }),
-  logTime: (taskId, description) =>
-    request(backends.ashort, '/api/jira/logtime', { method: 'POST', body: JSON.stringify({ taskId, description }) }),
+  correctDay: (date, taskId, seconds) =>
+    request(backends.ashort, '/api/jira/timer/correct-day', { method: 'POST', body: JSON.stringify({ date, taskId, seconds }) }),
+  logTime: (taskId, description, minutes) =>
+    request(backends.ashort, '/api/jira/logtime', { method: 'POST', body: JSON.stringify({ taskId, description, minutes }) }),
 }
 
 // --- Git client (runs on the AShort backend) ---

@@ -1,7 +1,14 @@
+import { useEffect } from 'react'
 import { X } from 'lucide-react'
 
 // Minimal modal dialog: header with title + close, body, optional footer.
 export default function Dialog({ title, onClose, children, footer, className }) {
+  // Esc closes the dialog.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
