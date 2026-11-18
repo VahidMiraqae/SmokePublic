@@ -16,6 +16,9 @@ public static class KvStore
 {
     private static readonly string Dir = Path.Combine(AppDir.Root, "data");
     private static readonly object Lock = new();
+    // Files that All() could not read. Writes to them are refused, so an in-memory copy that never saw the file cannot replace it.
+    // Kept until the process restarts, because a later read would not tell whether a page that loaded without the file is still open.
+    private static readonly HashSet<string> Unreadable = new(StringComparer.OrdinalIgnoreCase);
 
     private static string PathFor(string key)
     {
@@ -33,20 +36,91 @@ public static class KvStore
             foreach (var f in Directory.GetFiles(Dir, "*.json"))
             {
                 try { result[Path.GetFileNameWithoutExtension(f)] = JsonDocument.Parse(File.ReadAllText(f)).RootElement.Clone(); }
-                catch { /* skip unreadable */ }
+                catch (JsonException) { JsonFile.SetAside(f); }
+                catch { Unreadable.Add(Path.GetFullPath(f)); } // locked or unreadable right now
             }
         }
         return result;
     }
 
-    public static void Put(string key, JsonElement value)
+    /// <summary>Stores the value and returns its version tag.</summary>
+    public static string Put(string key, JsonElement value)
     {
         lock (Lock)
         {
-            Directory.CreateDirectory(Dir);
-            File.WriteAllText(PathFor(key), value.GetRawText());
+            var path = PathFor(key);
+            RefuseIfUnreadable(key, path);
+            var text = value.GetRawText();
+            JsonFile.WriteAtomic(path, text);
+            return Tag(text);
         }
     }
+
+    /// <summary>Returns the stored value (null when absent) and a version tag that changes whenever the stored text changes.</summary>
+    public static (JsonElement Value, string Tag) Get(string key)
+    {
+        lock (Lock)
+        {
+            var path = PathFor(key);
+            var text = File.Exists(path) ? File.ReadAllText(path) : null;
+            if (text is null) return (Parse(null), Tag(null));
+            try { return (Parse(text), Tag(text)); }
+            catch (JsonException) { JsonFile.SetAside(path); return (Parse(null), Tag(null)); }
+        }
+    }
+
+    /// <summary>Writes only if the stored text still has the version the caller read, and returns the new version tag. Otherwise throws <see cref="KvConflictException"/>.</summary>
+    public static string PutIfMatch(string key, JsonElement value, string tag)
+    {
+        lock (Lock)
+        {
+            var path = PathFor(key);
+            RefuseIfUnreadable(key, path);
+            var current = File.Exists(path) ? File.ReadAllText(path) : null;
+            if (!string.Equals(Tag(current), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
+            var text = value.GetRawText();
+            JsonFile.WriteAtomic(path, text);
+            return Tag(text);
+        }
+    }
+
+    /// <summary>Read-modify-write under the store lock. The callback gets the stored text (null when absent) and returns the new text, or null to leave the file unchanged.</summary>
+    public static void Update(string key, Func<string?, string?> change)
+    {
+        lock (Lock)
+        {
+            var path = PathFor(key);
+            RefuseIfUnreadable(key, path);
+            var current = File.Exists(path) ? File.ReadAllText(path) : null;
+            var next = change(current);
+            if (next is not null) JsonFile.WriteAtomic(path, next);
+        }
+    }
+
+    private static void RefuseIfUnreadable(string key, string path)
+    {
+        if (Unreadable.Contains(Path.GetFullPath(path)))
+            throw new KvUnavailableException($"'{key}' could not be read when AShort started, so it is not saved. Close any program that has the file open, then restart AShort.");
+    }
+
+    private static string Tag(string? text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? "")));
+
+    private static JsonElement Parse(string? text)
+    {
+        using var doc = JsonDocument.Parse(text ?? "null");
+        return doc.RootElement.Clone();
+    }
+}
+
+public sealed class KvConflictException : Exception
+{
+    public KvConflictException() : base("The value was changed by another window. Reload and try again.") { }
+}
+
+/// <summary>A write was refused because the stored file could not be read when the store was loaded.</summary>
+public sealed class KvUnavailableException : Exception
+{
+    public KvUnavailableException(string message) : base(message) { }
 }
 
 public sealed class NotificationEntry
@@ -69,14 +143,13 @@ public static class NotificationLog
     {
         if (_items != null) return _items;
         try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<NotificationEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch { _items = new(); }
+        catch (JsonException) { JsonFile.SetAside(FilePath); _items = new(); }
         return _items;
     }
 
     private static void Save()
     {
-        Directory.CreateDirectory(AppDir.Root);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(_items));
+        JsonFile.WriteAtomic(FilePath, JsonSerializer.Serialize(_items));
     }
 
     public static void Add(string title, string body)
@@ -117,15 +190,35 @@ public static class VaultStore
     {
         if (_items != null) return _items;
         try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<VaultEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch { _items = new(); }
+        catch (JsonException) { JsonFile.SetAside(FilePath); _items = new(); }
         return _items;
     }
 
     private static void Save()
     {
-        Directory.CreateDirectory(AppDir.Root);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(_items));
+        JsonFile.WriteAtomic(FilePath, JsonSerializer.Serialize(_items));
     }
+
+    /// <summary>Applies a change and saves it. If anything fails, the list goes back to its previous state, so memory never disagrees with the file.</summary>
+    private static void Change(Action apply)
+    {
+        var before = Items().Select(Clone).ToList();
+        try
+        {
+            apply();
+            Save();
+        }
+        catch
+        {
+            var items = Items();
+            items.Clear();
+            items.AddRange(before);
+            throw;
+        }
+    }
+
+    private static VaultEntry Clone(VaultEntry e) =>
+        new() { Id = e.Id, Name = e.Name, Username = e.Username, Url = e.Url, Notes = e.Notes, Protected = e.Protected };
 
     private static string Protect(string s) =>
         Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
@@ -143,15 +236,17 @@ public static class VaultStore
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.");
         lock (Lock)
         {
-            var item = id == null ? null : Items().FirstOrDefault(i => i.Id == id);
-            if (item == null)
+            Change(() =>
             {
-                item = new VaultEntry { Id = Guid.NewGuid().ToString("N") };
-                Items().Add(item);
-            }
-            item.Name = name.Trim(); item.Username = username; item.Url = url; item.Notes = notes;
-            if (!string.IsNullOrEmpty(secret)) item.Protected = Protect(secret);
-            Save();
+                var item = id == null ? null : Items().FirstOrDefault(i => i.Id == id);
+                if (item == null)
+                {
+                    item = new VaultEntry { Id = Guid.NewGuid().ToString("N") };
+                    Items().Add(item);
+                }
+                item.Name = name.Trim(); item.Username = username; item.Url = url; item.Notes = notes;
+                if (!string.IsNullOrEmpty(secret)) item.Protected = Protect(secret);
+            });
         }
     }
 
@@ -165,7 +260,28 @@ public static class VaultStore
         }
     }
 
-    public static void Remove(string id) { lock (Lock) { Items().RemoveAll(i => i.Id == id); Save(); } }
+    /// <summary>Moves the secret to the trash. Its encrypted value is kept as it is.</summary>
+    public static void Remove(string id)
+    {
+        lock (Lock)
+        {
+            var item = Items().FirstOrDefault(i => i.Id == id);
+            if (item == null) return;
+            var entry = TrashStore.Add("secret", item.Name, Clone(item));
+            try { Change(() => Items().RemoveAll(i => i.Id == id)); }
+            catch { TrashStore.Remove(entry.Id); throw; }
+        }
+    }
+
+    /// <summary>Puts a deleted secret back, with its encrypted value. An entry whose id is already present is not added twice.</summary>
+    public static void Restore(VaultEntry entry)
+    {
+        lock (Lock)
+        {
+            if (Items().Any(i => i.Id == entry.Id)) return;
+            Change(() => Items().Add(entry));
+        }
+    }
 
     public static (string? Username, string? Secret)? RevealByName(string name)
     {
@@ -192,74 +308,91 @@ public static class VaultStore
     }
 }
 
-public sealed class ClipEntry
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Text { get; set; } = string.Empty;
-    public bool Pinned { get; set; }
-    public DateTime TimeUtc { get; set; } = DateTime.UtcNow;
-}
-
 /// <summary>Text clipboard history, captured by a UI-thread timer started in App. Newest first.</summary>
 public static class ClipboardHistory
 {
-    private const int Max = 200, MaxLen = 20_000;
+    // Password managers set this format on what they copy, and so does AShort's Vault copy. Content with it is never kept.
+    private const string ExcludeFormat = "ExcludeClipboardContentFromMonitorProcessing";
     private static readonly string FilePath = Path.Combine(AppDir.Root, "clipboard.json");
     private static readonly object Lock = new();
-    private static List<ClipEntry>? _items;
-    private static string? _last;
+    private static ClipboardState? _state;
+    private static uint _seq; // clipboard sequence number at the last check
     private static System.Windows.Threading.DispatcherTimer? _timer;
 
-    public static bool Paused { get; set; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
-    private static List<ClipEntry> Items()
+    public static bool Paused
     {
-        if (_items != null) return _items;
-        try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<ClipEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch { _items = new(); }
-        return _items;
+        get { lock (Lock) return State().Paused; }
+        set { lock (Lock) { State().Paused = value; Save(); } }
     }
 
-    private static void Save()
-    {
-        Directory.CreateDirectory(AppDir.Root);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(_items));
-    }
+    // Throws if the file cannot be read right now. Nothing is saved then, so the file is not overwritten.
+    private static ClipboardState State() => _state ??= ClipboardRules.Load(FilePath);
+
+    private static void Save() => ClipboardRules.Save(FilePath, State());
 
     /// <summary>Call on the UI thread.</summary>
     public static void Start()
     {
         _timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _timer.Tick += (_, _) => Poll();
+        _timer.Tick += (_, _) => { try { Expire(); Poll(); } catch (IOException) { } }; // file busy: try again on the next tick
         _timer.Start();
+    }
+
+    // Removes unpinned entries that are too old. Saves only when something was removed.
+    private static void Expire()
+    {
+        lock (Lock)
+        {
+            if (ClipboardRules.RemoveExpired(State().Items, DateTime.UtcNow)) Save();
+        }
     }
 
     private static void Poll()
     {
-        if (Paused) return;
+        // The sequence number changes on every copy, even of the same text. If it has not changed, nothing was copied.
+        var seq = GetClipboardSequenceNumber();
+        if (seq == _seq) return;
+        if (Paused) { _seq = seq; return; } // copies made while paused are never read or kept
         string? text;
-        try { text = System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : null; }
-        catch { return; } // clipboard busy
-        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxLen || text == _last) return;
-        _last = text;
+        try
+        {
+            text = System.Windows.Clipboard.ContainsData(ExcludeFormat) || !System.Windows.Clipboard.ContainsText()
+                ? null
+                : System.Windows.Clipboard.GetText();
+        }
+        catch { return; } // clipboard busy: try again on the next tick
+        _seq = seq;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > ClipboardRules.MaxLen) return;
         lock (Lock)
         {
-            var items = Items();
-            var existing = items.FirstOrDefault(i => i.Text == text);
-            if (existing != null) { items.Remove(existing); existing.TimeUtc = DateTime.UtcNow; items.Insert(0, existing); }
-            else items.Insert(0, new ClipEntry { Text = text });
-            while (items.Count > Max)
-            {
-                var drop = items.FindLastIndex(i => !i.Pinned);
-                if (drop < 0) break;
-                items.RemoveAt(drop);
-            }
+            ClipboardRules.Add(State().Items, text, DateTime.UtcNow);
             Save();
         }
     }
 
-    public static List<ClipEntry> All() { lock (Lock) return Items().ToList(); }
-    public static void Remove(string id) { lock (Lock) { Items().RemoveAll(i => i.Id == id); Save(); } }
-    public static void TogglePin(string id) { lock (Lock) { var i = Items().FirstOrDefault(x => x.Id == id); if (i != null) { i.Pinned = !i.Pinned; Save(); } } }
-    public static void ClearUnpinned() { lock (Lock) { Items().RemoveAll(i => !i.Pinned); Save(); } }
+    public static List<ClipEntry> All() { lock (Lock) return State().Items.ToList(); }
+    public static void Remove(string id) { lock (Lock) { State().Items.RemoveAll(i => i.Id == id); Save(); } }
+    public static void TogglePin(string id) { lock (Lock) { var i = State().Items.FirstOrDefault(x => x.Id == id); if (i != null) { i.Pinned = !i.Pinned; Save(); } } }
+    public static void ClearUnpinned() { lock (Lock) { State().Items.RemoveAll(i => !i.Pinned); Save(); } }
+
+    /// <summary>
+    /// Puts text on the clipboard without keeping it in AShort's history or Windows clipboard history. The formats ask
+    /// password managers and the cloud clipboard not to keep it, and the monitor above skips it. Call on the UI thread.
+    /// </summary>
+    public static void CopyWithoutHistory(string text)
+    {
+        var data = new System.Windows.DataObject();
+        data.SetText(text);
+        data.SetData(ExcludeFormat, new MemoryStream(new byte[] { 0 }));
+        data.SetData("CanIncludeInClipboardHistory", new MemoryStream(BitConverter.GetBytes(0)));
+        data.SetData("CanUploadToCloudClipboard", new MemoryStream(BitConverter.GetBytes(0)));
+        for (var attempt = 1; ; attempt++)
+        {
+            try { System.Windows.Clipboard.SetDataObject(data, true); return; }
+            catch (System.Runtime.InteropServices.COMException) when (attempt < 10) { System.Threading.Thread.Sleep(50); } // clipboard busy
+        }
+    }
 }

@@ -32,11 +32,32 @@ public class DataController : ControllerBase
     [HttpGet("/api/data")]
     public IActionResult GetAll() => Ok(KvStore.All());
 
+    [HttpGet("/api/data/{key}")]
+    public IActionResult GetOne(string key)
+    {
+        try
+        {
+            var (value, tag) = KvStore.Get(key);
+            Response.Headers["ETag"] = $"\"{tag}\"";
+            return Ok(value);
+        }
+        catch (ArgumentException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+    }
+
     [HttpPut("/api/data/{key}")]
     public IActionResult Put(string key, [FromBody] JsonElement value)
     {
-        try { KvStore.Put(key, value); return Ok(new { ok = true }); }
+        try
+        {
+            // With If-Match the write only succeeds if the stored value is still the one the caller read.
+            var ifMatch = Request.Headers["If-Match"].ToString().Trim('"');
+            var tag = ifMatch.Length == 0 ? KvStore.Put(key, value) : KvStore.PutIfMatch(key, value, ifMatch);
+            Response.Headers["ETag"] = $"\"{tag}\"";
+            return Ok(new { ok = true });
+        }
         catch (ArgumentException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+        catch (KvConflictException ex) { return StatusCode(412, new { error = new { message = ex.Message } }); }
+        catch (KvUnavailableException ex) { return StatusCode(423, new { error = new { message = ex.Message } }); }
     }
 
     // --- backup ---
@@ -112,6 +133,16 @@ public class DataController : ControllerBase
         return s == null ? NotFound() : Ok(new { secret = s });
     }
 
+    /// <summary>Copies the secret on this PC's clipboard, so the copy carries the formats that keep it out of clipboard history.</summary>
+    [HttpPost("/api/vault/{id}/copy")]
+    public async Task<IActionResult> VaultCopy(string id)
+    {
+        var s = VaultStore.Reveal(id);
+        if (s == null) return NotFound();
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => ClipboardHistory.CopyWithoutHistory(s));
+        return NoContent();
+    }
+
     [HttpGet("/api/vault/by-name/{name}")]
     public IActionResult VaultByName(string name)
     {
@@ -120,7 +151,15 @@ public class DataController : ControllerBase
     }
 
     [HttpDelete("/api/vault/{id}")]
-    public IActionResult VaultRemove(string id) { VaultStore.Remove(id); return Ok(new { items = VaultStore.List() }); }
+    public IActionResult VaultRemove(string id)
+    {
+        try
+        {
+            VaultStore.Remove(id);
+            return Ok(new { items = VaultStore.List() });
+        }
+        catch (Exception ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+    }
 
     private IActionResult VaultSave(string? id, VaultRequest r)
     {
@@ -129,6 +168,6 @@ public class DataController : ControllerBase
             VaultStore.Upsert(id, r.Name ?? string.Empty, r.Username ?? string.Empty, r.Url ?? string.Empty, r.Notes ?? string.Empty, r.Secret);
             return Ok(new { items = VaultStore.List() });
         }
-        catch (ArgumentException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+        catch (Exception ex) { return BadRequest(new { error = new { message = ex.Message } }); }
     }
 }

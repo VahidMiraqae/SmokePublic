@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using AShort.Data;
 
 namespace AShort.Shortcuts;
 
@@ -41,18 +42,14 @@ public sealed class ShortcutStore
     {
         Validate(input);
         input.Id = Guid.NewGuid().ToString("N");
-        lock (_lock)
-        {
-            _items.Add(input);
-            Save();
-        }
+        Change(() => _items.Add(input));
         return input;
     }
 
     public void Update(string id, Shortcut input)
     {
         Validate(input);
-        lock (_lock)
+        Change(() =>
         {
             var item = Find(id);
             item.Name = input.Name;
@@ -60,15 +57,29 @@ public sealed class ShortcutStore
             item.Target = input.Target;
             item.Args = input.Args;
             item.Color = input.Color;
-            Save();
-        }
+        });
     }
 
+    /// <summary>Moves the shortcut to the trash.</summary>
     public void Remove(string id)
     {
         lock (_lock)
         {
-            if (_items.RemoveAll(s => s.Id == id) > 0) Save();
+            var item = _items.FirstOrDefault(s => s.Id == id);
+            if (item == null) return;
+            var entry = TrashStore.Add("shortcut", item.Name, Clone(item));
+            try { Change(() => _items.Remove(item)); }
+            catch { TrashStore.Remove(entry.Id); throw; }
+        }
+    }
+
+    /// <summary>Puts a deleted shortcut back. A shortcut whose id is already present is not added twice.</summary>
+    public void Restore(Shortcut item)
+    {
+        lock (_lock)
+        {
+            if (_items.Any(s => s.Id == item.Id)) return;
+            Change(() => _items.Add(item));
         }
     }
 
@@ -118,29 +129,38 @@ public sealed class ShortcutStore
 
     private static List<Shortcut> Load()
     {
+        if (!File.Exists(StorePath)) return new List<Shortcut>();
         try
         {
-            if (!File.Exists(StorePath)) return new List<Shortcut>();
             return JsonSerializer.Deserialize<List<Shortcut>>(File.ReadAllText(StorePath)) ?? new List<Shortcut>();
         }
-        catch
+        catch (JsonException)
         {
+            // Keep the unreadable file so the next save cannot overwrite it.
+            JsonFile.SetAside(StorePath);
             return new List<Shortcut>();
         }
     }
 
-    private void Save()
+    // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the file.
+    private void Change(Action apply)
     {
-        try
+        lock (_lock)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            var tmp = StorePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_items, Indented));
-            File.Move(tmp, StorePath, overwrite: true);
-        }
-        catch
-        {
-            // Persistence is best effort.
+            var before = _items.Select(Clone).ToList();
+            apply();
+            try
+            {
+                Save();
+            }
+            catch
+            {
+                _items.Clear();
+                _items.AddRange(before);
+                throw;
+            }
         }
     }
+
+    private void Save() => JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items, Indented));
 }

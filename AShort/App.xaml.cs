@@ -76,6 +76,7 @@ public partial class App : System.Windows.Application
         }
 
         AShort.Data.ClipboardHistory.Start();
+        AShort.Data.TodoReminders.Start();
 
         _mainWindow = new MainWindow();
         _mainWindow.Show();

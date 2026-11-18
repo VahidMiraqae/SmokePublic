@@ -23,7 +23,8 @@ public class NotesController : ControllerBase
     [HttpPut("/api/notes/{id}")]
     public IActionResult Update(string id, [FromBody] Note input)
     {
-        _store.Upsert(id, input);
+        if (_store.Upsert(id, input) == null)
+            return NotFound(new { error = new { code = "ERR_NOT_FOUND", message = "Note not found. It may have been deleted." } });
         return Ok(new { notes = _store.GetAll() });
     }
 

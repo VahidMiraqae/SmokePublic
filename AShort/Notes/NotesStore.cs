@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json;
 
+using AShort.Data;
+
 namespace AShort.Notes;
 
 public sealed class Note
@@ -41,11 +43,13 @@ public sealed class NotesStore
             return _items.OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedUtc).ToList();
     }
 
-    public Note Upsert(string? id, Note input)
+    public Note? Upsert(string? id, Note input)
     {
         lock (_lock)
         {
             var note = id == null ? null : _items.FirstOrDefault(n => n.Id == id);
+            // An update for a missing id must not re-create the note under a new id.
+            if (note == null && id != null) return null;
             if (note == null)
             {
                 note = new Note { Id = Guid.NewGuid().ToString("N") };
@@ -61,13 +65,46 @@ public sealed class NotesStore
         }
     }
 
+    /// <summary>Moves the note to the trash.</summary>
     public void Delete(string id)
     {
         lock (_lock)
         {
-            _items.RemoveAll(n => n.Id == id);
-            Save();
+            var note = _items.FirstOrDefault(n => n.Id == id);
+            if (note == null) return;
+            var entry = TrashStore.Add("note", Label(note), note);
+            try
+            {
+                _items.Remove(note);
+                Save();
+            }
+            catch
+            {
+                _items.Add(note);
+                TrashStore.Remove(entry.Id);
+                throw;
+            }
         }
+    }
+
+    /// <summary>Puts a deleted note back. A note whose id is already present is not added twice.</summary>
+    public void Restore(Note note)
+    {
+        lock (_lock)
+        {
+            if (_items.Any(n => n.Id == note.Id)) return;
+            _items.Add(note);
+            try { Save(); }
+            catch { _items.Remove(note); throw; }
+        }
+    }
+
+    private static string Label(Note note)
+    {
+        var source = string.IsNullOrWhiteSpace(note.Title) ? note.Body : note.Title;
+        var text = (source ?? string.Empty).Trim();
+        if (text.Length == 0) return "(empty note)";
+        return text.Length > 60 ? text[..60] + "..." : text;
     }
 
     private void Save()

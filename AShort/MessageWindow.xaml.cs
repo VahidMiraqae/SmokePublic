@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using AShort.Data;
 using AShort.Services;
 
 namespace AShort;
@@ -23,7 +24,7 @@ public partial class MessageWindow : Window
 
     private void CopyButton_Click(object sender, RoutedEventArgs e)
     {
-        System.Windows.Clipboard.SetText(BodyText.Text);
+        ClipboardHistory.CopyWithoutHistory(BodyText.Text);
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)
