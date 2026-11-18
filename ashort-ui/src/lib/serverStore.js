@@ -10,17 +10,38 @@ const MIGRATE = [
 
 const cache = {}
 const timers = {}
+const tags = {}               // key -> version tag from the load or the last save; sent as If-Match
+const pending = {}            // key -> value not yet confirmed by the server
+const retries = {}            // key -> retry timer after a failed save
+const attempts = {}           // key -> failed saves in a row, for the retry delay
+const saving = {}             // key -> true while a save is in flight
+const blocked = {}            // key -> true after a version conflict; nothing more is written for it until reload
+const failed = new Set()      // keys whose last save failed
+const localCopies = new Set() // migrated keys: the old browser copy is removed once the server has confirmed the value
+let reloadAsked = false
 
+// Rejects when the backend cannot be reached; main.jsx then shows an offline message instead of the app.
 export async function initStore() {
-  try { Object.assign(cache, await dataApi.getAll()) } catch { /* backend unreachable: start empty */ }
+  Object.assign(cache, await dataApi.getAll())
+  // Versions are read once, at load. A later save is refused if another window changed the value since then.
+  // A key that cannot be read gets no version; the server refuses writes to such a key anyway.
+  const keys = [...new Set([...Object.keys(cache), ...MIGRATE])]
+  const versions = await Promise.allSettled(keys.map((key) => dataApi.getVersioned(key)))
+  versions.forEach((v, i) => { if (v.status === 'fulfilled') tags[keys[i]] = v.value.tag })
   for (const key of MIGRATE) {
     const old = localStorage.getItem(key)
     if (old === null) continue
-    if (!(key in cache)) {
-      try { kvSet(key, JSON.parse(old)) } catch { /* ignore bad value */ }
-    }
-    localStorage.removeItem(key)
+    if (key in cache) { localStorage.removeItem(key); continue } // the server already has data for this key
+    let value
+    try { value = JSON.parse(old) } catch { localStorage.removeItem(key); continue } // unreadable old value
+    kvSet(key, value)
+    localCopies.add(key) // the old copy is removed only after the server confirms the save
   }
+}
+
+// Replaces the in-memory value without saving it; used after a versioned write has been saved.
+export function kvReplace(key, value) {
+  cache[key] = value
 }
 
 export function kvGet(key, fallback) {
@@ -29,6 +50,77 @@ export function kvGet(key, fallback) {
 
 export function kvSet(key, value) {
   cache[key] = value
+  pending[key] = value
   clearTimeout(timers[key])
-  timers[key] = setTimeout(() => dataApi.put(key, value).catch(() => {}), 300)
+  timers[key] = setTimeout(() => save(key), 300)
 }
+
+// Records a save the server confirmed: the new version, the pending value cleared unless a newer one arrived,
+// the old browser copy removed for migrated keys, and a recovery notice when saves had been failing.
+function confirmSaved(key, value, tag) {
+  tags[key] = tag
+  attempts[key] = 0
+  if (pending[key] === value) delete pending[key]
+  if (localCopies.delete(key)) localStorage.removeItem(key)
+  if (failed.delete(key) && failed.size === 0) notify('Changes saved.', 'success')
+}
+
+async function save(key) {
+  clearTimeout(retries[key])
+  if (saving[key] || blocked[key] || !(key in pending)) return
+  saving[key] = true
+  const value = pending[key]
+  let saved = false
+  try {
+    const { tag } = await dataApi.putVersioned(key, value, tags[key])
+    confirmSaved(key, value, tag)
+    saved = true
+  } catch (err) {
+    if (err.status === 412) {
+      blocked[key] = true
+      failed.delete(key)
+      askToReload()
+    } else {
+      const retryable = !err.status || err.status >= 500
+      const reason = (err.status ? err.message : 'AShort is not responding').replace(/\.?$/, '.')
+      if (failed.size === 0) notify(`Couldn't save. ${reason}${retryable ? ' Retrying…' : ''}`, 'error')
+      failed.add(key)
+      if (retryable) {
+        attempts[key] = (attempts[key] || 0) + 1
+        retries[key] = setTimeout(() => save(key), Math.min(30000, 1000 * 2 ** (attempts[key] - 1)))
+      }
+    }
+  } finally {
+    saving[key] = false
+  }
+  // A newer value was set while this save was in flight.
+  if (saved && key in pending) save(key)
+}
+
+// A version conflict means another window saved this data after this page loaded. Saving over it would lose that
+// change, so nothing more is written for the key until the page reloads.
+function askToReload() {
+  if (!reloadAsked) {
+    reloadAsked = true
+    if (confirm('This data was changed in another window, so your last change here was not saved.\n\nReload to see the latest version? Unsaved changes in this window will be lost.')) {
+      location.reload()
+      return
+    }
+  }
+  notify('Not saved: this data was changed in another window. Reload to continue.', 'error')
+}
+
+// Shown as a toast by Toast.jsx. This module runs outside React, so it reports through an event.
+function notify(message, type) {
+  window.dispatchEvent(new CustomEvent('ashort:notice', { detail: { message, type } }))
+}
+
+// Changes still waiting when the page closes are sent with keepalive, so the request outlives the page.
+window.addEventListener('pagehide', () => {
+  for (const key of Object.keys(pending)) {
+    if (blocked[key] || saving[key]) continue
+    const value = pending[key]
+    // The page can come back from the back/forward cache, so a flushed save is recorded like any other.
+    dataApi.putVersioned(key, value, tags[key], { keepalive: true }).then(({ tag }) => confirmSaved(key, value, tag), () => {})
+  }
+})

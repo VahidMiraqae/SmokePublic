@@ -41,11 +41,14 @@ export default function Shortcuts() {
     setForm({ name: s.name, kind: s.kind, target: s.target, args: s.args, color: s.color || '' })
   }
 
-  const remove = (id) => run(() => shortcutsApi.remove(id), {
-    onSuccess: (r) => {
-      setItems(r.shortcuts)
-    },
-  })
+  const remove = (s) => {
+    if (!confirm(`Move shortcut "${s.name}" to the trash?`)) return
+    run(() => shortcutsApi.remove(s.id), {
+      onSuccess: (r) => {
+        setItems(r.shortcuts)
+      },
+    })
+  }
 
   const q = query.trim().toLowerCase()
   const shown = q && items
@@ -91,7 +94,7 @@ export default function Shortcuts() {
                   {pinned.includes(s.id) ? <PinOff /> : <Pin />}
                 </button>
                 <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => edit(s)}><Pencil /></button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => remove(s.id)}><Trash2 /></button>
+                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => remove(s)}><Trash2 /></button>
               </>
             }
           />

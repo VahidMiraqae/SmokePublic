@@ -38,6 +38,7 @@ function getToken(backend) {
 }
 
 async function request(backend, url, options = {}) {
+  const { withTag, ...init } = options
   const token = getToken(backend)
   const headers = {
     // Only advertise a JSON body when there is one. Sending this header on a
@@ -47,14 +48,17 @@ async function request(backend, url, options = {}) {
     ...options.headers,
   }
 
-  const res = await fetch(`${backend.base}${url}`, { ...options, headers })
+  const res = await fetch(`${backend.base}${url}`, { ...init, headers })
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: res.statusText } }))
-    throw new Error(err.error?.message || res.statusText)
+    const error = new Error(err.error?.message || res.statusText)
+    error.status = res.status
+    throw error
   }
   if (res.status === 204) return null
-  return res.json()
+  const body = await res.json()
+  return withTag ? { value: body, tag: res.headers.get('ETag') } : body
 }
 
 // --- Automation Manager client ---
@@ -176,7 +180,16 @@ export const timeTrackerApi = {
 
 export const dataApi = {
   getAll: () => request(backends.ashort, '/api/data'),
+  // Value plus the version tag to pass back to putIfMatch.
+  getVersioned: (key) => request(backends.ashort, `/api/data/${encodeURIComponent(key)}`, { withTag: true }),
   put: (key, value) => request(backends.ashort, `/api/data/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(value) }),
+  // Saves and returns the new version tag. With a tag, the save is refused (412) if the stored value changed since the tag was read.
+  putVersioned: (key, value, tag, options = {}) => request(backends.ashort, `/api/data/${encodeURIComponent(key)}`, {
+    method: 'PUT', body: JSON.stringify(value), withTag: true, ...options, headers: tag ? { 'If-Match': tag } : {},
+  }),
+  // Fails with status 412 if the saved value changed since the tag was read.
+  putIfMatch: (key, value, tag) =>
+    request(backends.ashort, `/api/data/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(value), headers: { 'If-Match': tag } }),
   importBackup: (file) => request(backends.ashort, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
 }
 
@@ -199,6 +212,7 @@ export const vaultApi = {
   add: (v) => request(backends.ashort, '/api/vault', { method: 'POST', body: JSON.stringify(v) }),
   update: (id, v) => request(backends.ashort, `/api/vault/${id}`, { method: 'PUT', body: JSON.stringify(v) }),
   secret: (id) => request(backends.ashort, `/api/vault/${id}/secret`),
+  copy: (id) => request(backends.ashort, `/api/vault/${id}/copy`, { method: 'POST' }),
   remove: (id) => request(backends.ashort, `/api/vault/${id}`, { method: 'DELETE' }),
 }
 
@@ -213,6 +227,28 @@ export const shortcutsApi = {
     request(backends.ashort, `/api/shortcuts/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
   remove: (id) => request(backends.ashort, `/api/shortcuts/${id}`, { method: 'DELETE' }),
   run: (id) => request(backends.ashort, `/api/shortcuts/${id}/run`, { method: 'POST' }),
+}
+
+// --- Environment variables, ports and processes, Trash (run on the AShort backend) ---
+export const envApi = {
+  list: () => request(backends.ashort, '/api/env'),
+  setUser: (name, value) =>
+    request(backends.ashort, `/api/env/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  removeUser: (name) => request(backends.ashort, `/api/env/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+}
+
+export const portsApi = {
+  listPorts: () => request(backends.ashort, '/api/ports'),
+  listProcesses: () => request(backends.ashort, '/api/processes'),
+  stopProcess: (pid) => request(backends.ashort, `/api/processes/${pid}`, { method: 'DELETE' }),
+}
+
+export const trashApi = {
+  list: () => request(backends.ashort, '/api/trash'),
+  add: (entries) => request(backends.ashort, '/api/trash', { method: 'POST', body: JSON.stringify({ entries }) }),
+  restore: (id) => request(backends.ashort, `/api/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  remove: (id) => request(backends.ashort, `/api/trash/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  empty: () => request(backends.ashort, '/api/trash', { method: 'DELETE' }),
 }
 
 // --- JSON viewer (runs on the AShort backend) ---

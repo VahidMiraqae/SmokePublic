@@ -97,7 +97,10 @@ export default function Notes() {
 
   const done = (r) => { setNotes(r.notes); setEditing(null) }
   const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: done })
-  const remove = (id) => run(() => notesApi.remove(id), { onSuccess: done })
+  const remove = (id) => {
+    if (!confirm('Move this note to the trash?')) return
+    run(() => notesApi.remove(id), { onSuccess: done })
+  }
 
   const importRef = useRef(null)
 

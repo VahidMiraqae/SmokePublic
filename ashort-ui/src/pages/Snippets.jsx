@@ -4,6 +4,7 @@ import PageHeader from '../components/PageHeader.jsx'
 import Dialog from '../components/Dialog.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { kvGet, kvSet } from '../lib/serverStore.js'
+import { trashApi } from '../api.js'
 
 const KEY = 'ashort.snippets'
 const empty = { name: '', tags: '', text: '' }
@@ -23,7 +24,12 @@ export default function Snippets() {
     commit(editId ? list.map((s) => (s.id === editId ? item : s)) : [...list, item])
     close()
   }
-  const copy = (s) => navigator.clipboard.writeText(s.text).then(() => toast('Copied', 'success'))
+  const copy = (s) => navigator.clipboard.writeText(s.text).then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
+  const remove = async (s) => {
+    if (!confirm(`Move snippet "${s.name}" to the trash?`)) return
+    try { await trashApi.add([{ kind: 'snippet', label: s.name, item: s }]) } catch (e) { return toast(`Not moved to the trash: ${e.message}`, 'error') }
+    commit(list.filter((x) => x.id !== s.id))
+  }
 
   const needle = q.trim().toLowerCase()
   const shown = list
@@ -48,14 +54,14 @@ export default function Snippets() {
           </div>
           <button className="btn btn-ghost btn-sm btn-icon" title="Copy" onClick={(e) => { e.stopPropagation(); copy(s) }}><Copy /></button>
           <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={(e) => { e.stopPropagation(); setEditId(s.id); setForm({ name: s.name, tags: s.tags, text: s.text }) }}><Pencil /></button>
-          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={(e) => { e.stopPropagation(); commit(list.filter((x) => x.id !== s.id)) }}><Trash2 /></button>
+          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={(e) => { e.stopPropagation(); remove(s) }}><Trash2 /></button>
         </div>
       ))}
       {shown.length === 0 && <p className="text-secondary">{needle ? 'No matching snippets.' : 'No snippets yet.'}</p>}
       {form && (
         <Dialog title={editId ? 'Edit snippet' : 'New snippet'} onClose={close}
           footer={<><button className="btn btn-secondary" onClick={close}>Cancel</button>
-            <button className="btn btn-primary" onClick={save} disabled={!form.name.trim() || !form.text}>Save</button></>}>
+            <button className="btn btn-primary" onClick={save} disabled={!form.name.trim() || !form.text.trim()}>Save</button></>}>
           <div className="field"><label>Name</label><input className="input" autoFocus {...f('name')} /></div>
           <div className="field"><label>Tags</label><input className="input" placeholder="git, docker" {...f('tags')} /></div>
           <div className="field"><label>Text</label><textarea className="input" rows={8} spellCheck={false} style={{ fontFamily: 'monospace' }} {...f('text')} /></div>

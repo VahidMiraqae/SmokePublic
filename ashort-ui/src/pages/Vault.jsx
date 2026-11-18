@@ -7,6 +7,8 @@ import { vaultApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 
 const empty = { name: '', username: '', url: '', notes: '', secret: '' }
+const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }
 
 export default function Vault() {
   const toast = useToast()
@@ -23,8 +25,12 @@ export default function Vault() {
       setItems(r.items); close()
     } catch (e) { toast(e.message, 'error') }
   }
+  const remove = async (item) => {
+    if (!confirm(`Move secret "${item.name}" to the trash?`)) return
+    try { const r = await vaultApi.remove(item.id); setItems(r.items) } catch (e) { toast(e.message, 'error') }
+  }
   const copy = async (id) => {
-    try { await navigator.clipboard.writeText((await vaultApi.secret(id)).secret); toast('Copied', 'success') } catch (e) { toast(e.message, 'error') }
+    try { await vaultApi.copy(id); toast('Copied', 'success') } catch (e) { toast(e.message, 'error') }
   }
   const reveal = async (id) => {
     if (shown[id] !== undefined) return setShown((s) => { const n = { ...s }; delete n[id]; return n })
@@ -37,19 +43,21 @@ export default function Vault() {
     <>
       <PageHeader title="Vault" subtitle="Passwords and tokens, encrypted on this PC with your Windows account."
         actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add secret</button>} />
-      {items.map((i) => (
-        <div key={i.id} className="flex gap-8 items-center" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 500 }}>{i.name}</div>
-            <div className="text-secondary" style={{ fontSize: 12 }}>{[i.username, i.url].filter(Boolean).join(' · ')}</div>
+      <div style={grid}>
+        {items.map((i) => (
+          <div key={i.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</div>
+            <div className="text-secondary" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[i.username, i.url].filter(Boolean).join(' · ')}</div>
             {shown[i.id] !== undefined && <code style={{ wordBreak: 'break-all' }}>{shown[i.id] || '(empty)'}</code>}
+            <div className="flex gap-6 items-center" style={{ marginTop: 'auto' }}>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Copy secret" onClick={() => copy(i.id)}><Copy /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Show / hide" onClick={() => reveal(i.id)}><Eye /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => { setEditId(i.id); setForm({ ...empty, name: i.name, username: i.username, url: i.url, notes: i.notes }) }}><Pencil /></button>
+              <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => remove(i)}><Trash2 /></button>
+            </div>
           </div>
-          <button className="btn btn-ghost btn-sm btn-icon" title="Copy secret" onClick={() => copy(i.id)}><Copy /></button>
-          <button className="btn btn-ghost btn-sm btn-icon" title="Show / hide" onClick={() => reveal(i.id)}><Eye /></button>
-          <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => { setEditId(i.id); setForm({ ...empty, name: i.name, username: i.username, url: i.url, notes: i.notes }) }}><Pencil /></button>
-          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => vaultApi.remove(i.id).then((r) => setItems(r.items))}><Trash2 /></button>
-        </div>
-      ))}
+        ))}
+      </div>
       {items.length === 0 && <p className="text-secondary">No secrets yet.</p>}
       {form && (
         <Dialog title={editId ? 'Edit secret' : 'New secret'} onClose={close}
