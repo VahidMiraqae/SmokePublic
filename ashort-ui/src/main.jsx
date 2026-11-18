@@ -35,11 +35,28 @@ const Backup = lazy(() => import('./pages/Backup.jsx'))
 const Notes = lazy(() => import('./pages/Notes.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
+const Environment = lazy(() => import('./pages/Environment.jsx'))
+const Ports = lazy(() => import('./pages/Ports.jsx'))
+const Trash = lazy(() => import('./pages/Trash.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
 
 initTheme()
+
+// Shown instead of the app when the AShort backend cannot be reached. The app is not rendered then,
+// so nothing can be saved over an empty list.
+function showOffline() {
+  const root = document.getElementById('root')
+  root.style.cssText = 'display:flex;min-height:100vh;align-items:center;justify-content:center;flex-direction:column;gap:12px'
+  const message = document.createElement('p')
+  message.textContent = 'AShort is not running. Start AShort, then retry.'
+  const retry = document.createElement('button')
+  retry.className = 'btn btn-primary'
+  retry.textContent = 'Retry'
+  retry.onclick = () => location.reload()
+  root.append(message, retry)
+}
 
 initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -89,6 +106,9 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             {/* Service section */}
             <Route path="service" element={<Service />} />
+            <Route path="env" element={<Environment />} />
+            <Route path="ports" element={<Ports />} />
+            <Route path="trash" element={<Trash />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
@@ -96,4 +116,4 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,
-))
+), showOffline)

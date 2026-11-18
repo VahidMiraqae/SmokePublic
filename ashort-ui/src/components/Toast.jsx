@@ -30,6 +30,13 @@ export function ToastProvider({ children }) {
 
   useEffect(() => clear, [clear])
 
+  // Save problems from the data store arrive as events, because that code runs outside React.
+  useEffect(() => {
+    const onNotice = (e) => show(e.detail.message, e.detail.type)
+    window.addEventListener('ashort:notice', onNotice)
+    return () => window.removeEventListener('ashort:notice', onNotice)
+  }, [show])
+
   return (
     <ToastContext.Provider value={show}>
       {children}

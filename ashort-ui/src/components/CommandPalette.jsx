@@ -50,7 +50,7 @@ export default function CommandPalette() {
       ...jira,
       ...navLinks.map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
       ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => shortcutsApi.run(s.id).catch(() => {}) })),
-      ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.text || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.text}`, run: () => nav('/notes') })),
+      ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.body || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.body}`, run: () => nav('/notes') })),
       ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
     ]
     const s = q.trim().toLowerCase()

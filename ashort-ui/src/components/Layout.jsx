@@ -7,7 +7,6 @@ import { serviceApi } from '../api.js'
 import { useToast } from './Toast.jsx'
 import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
-import '../lib/todoWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
 import Dialog from './Dialog.jsx'
 
