@@ -1,4 +1,4 @@
-import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable } from 'lucide-react'
+import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog } from 'lucide-react'
 
 
 
@@ -29,6 +29,7 @@ export const navLinks = [
   { to: '/json', label: 'JSON', icon: Braces },
   { to: '/smtp', label: 'SMTP', icon: Mail },
   { to: '/meriam', label: 'Static Meriam', icon: Ruler },
+  { to: '/gears', label: 'Gears', icon: Cog },
   { to: '/service', label: 'Service', icon: Cpu },
   { to: '/env', label: 'Environment', icon: Variable },
   { to: '/ports', label: 'Ports', icon: Network },
