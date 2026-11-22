@@ -72,6 +72,35 @@
 .eng-axis { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
 .eng-tick { font-size: 11px; fill: var(--text-secondary); }
 
+/* Schematics: beam supports, loads and reactions. */
+.eng-schematic { touch-action: none; }
+.eng-label { font-size: 12px; fill: var(--text); }
+.eng-beam { fill: var(--text-secondary); }
+.eng-wall { fill: var(--border-strong); }
+.eng-pin { fill: var(--text); }
+.eng-load line { stroke: var(--text); stroke-width: 2; }
+.eng-load polygon { fill: var(--text); }
+.eng-load-line { stroke: var(--text); stroke-width: 1.5; }
+.eng-reaction line { stroke: var(--accent); stroke-width: 2; }
+.eng-reaction polygon { fill: var(--accent); }
+.eng-dim { stroke: var(--text-secondary); stroke-width: 1; }
+.eng-hit { stroke: transparent; stroke-width: 18; }
+.eng-drag { cursor: ew-resize; }
+
+/* Animated projectile: trajectory, ball and playback controls. */
+.eng-path { fill: none; stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.eng-ground { stroke: var(--text-secondary); stroke-width: 1.5; }
+.eng-ball { fill: var(--accent); }
+
+/* Mass on a spring with a damper. */
+.eng-spring { fill: none; stroke: var(--text-secondary); stroke-width: 2; }
+.eng-rod { stroke: var(--text); stroke-width: 2; }
+.eng-cylinder { fill: var(--surface); stroke: var(--text); stroke-width: 1.5; }
+.eng-mass { fill: var(--accent); }
+.eng-controls { display: flex; align-items: center; gap: 10px; margin-top: 10px; max-width: 640px; }
+.eng-scrub { flex: 1; min-width: 0; }
+.eng-readout { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
 .eng-table td, .eng-table th { vertical-align: top; }
 .eng-table td { padding: 8px 12px; }
 .eng-formula { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 13px; }

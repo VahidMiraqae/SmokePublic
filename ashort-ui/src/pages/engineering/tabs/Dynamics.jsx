@@ -13,6 +13,7 @@ import {
   inertiaThinRod,
   inertiaRodAboutEnd,
 } from '../calc/dynamics.js'
+import { MassSpringDiagram, ProjectileDiagram } from '../diagrams.jsx'
 
 export default function Dynamics() {
   return (
@@ -85,6 +86,9 @@ function Projectile() {
       ) : (
         <Results rows={[]} message="Enter a speed of zero or more and a positive g." />
       )}
+      {r && r.range > 0 && r.maxHeight > 0 && angle > 0 && angle < 90 && (
+        <ProjectileDiagram v0={v0} angleDeg={angle} g={g} {...r} />
+      )}
     </Calc>
   )
 }
@@ -151,6 +155,7 @@ function Vibration() {
         <Num form={form} name="c" label="Damping c (N·s/m)" />
       </div>
       <Results rows={rows} message={message} />
+      {v && <MassSpringDiagram m={m} k={k} c={c} wn={v.wn} zeta={v.zeta} />}
     </Calc>
   )
 }

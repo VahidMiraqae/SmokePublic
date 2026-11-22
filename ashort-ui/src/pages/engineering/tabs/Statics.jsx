@@ -1,4 +1,5 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
+import { BeamDiagram } from '../diagrams.jsx'
 import {
   simplySupportedPoint,
   simplySupportedUniform,
@@ -103,6 +104,9 @@ function Beam() {
         <Num form={form} name="I" label="Second moment I (m⁴)" />
       </div>
       <Results rows={rows} message={message} />
+      {!message && (
+        <BeamDiagram kase={kase} L={L} a={a} P={P} w={w} onMoveLoad={(v) => form.set('a', String(v))} />
+      )}
     </Calc>
   )
 }
