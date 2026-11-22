@@ -270,6 +270,71 @@ export const jsonApi = {
     request(backends.ashort, '/api/json/file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
 }
 
+// --- LAN file sharing (runs on the AShort backend; visitors use the share listener) ---
+export const shareApi = {
+  state: () => request(backends.ashort, '/api/share/state'),
+  setServer: (on) =>
+    request(backends.ashort, '/api/share/server', { method: 'POST', body: JSON.stringify({ on }) }),
+  create: (name) =>
+    request(backends.ashort, '/api/share/shares', { method: 'POST', body: JSON.stringify({ name }) }),
+  rename: (id, name) =>
+    request(backends.ashort, `/api/share/shares/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  remove: (id) =>
+    request(backends.ashort, `/api/share/shares/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  tree: (id, path) =>
+    request(backends.ashort, `/api/share/tree?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path || '')}`),
+  mkdir: (id, path, name) =>
+    request(backends.ashort, '/api/share/mkdir', { method: 'POST', body: JSON.stringify({ id, path, name }) }),
+  removeItem: (id, path) =>
+    request(backends.ashort, `/api/share/item?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
+  renameItem: (id, path, name) =>
+    request(backends.ashort, '/api/share/rename', { method: 'POST', body: JSON.stringify({ id, path, name }) }),
+  // Plain URLs for opening and downloading: a navigation cannot send the bearer header, and loopback needs none.
+  fileUrl: (id, path, inline) =>
+    `${backends.ashort.base}/api/share/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}${inline ? '&inline=true' : ''}`,
+  zipUrl: (id, path) =>
+    `${backends.ashort.base}/api/share/zip?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`,
+}
+
+// Uploads use XHR: FormData must not carry a JSON content type, and it reports progress.
+// `items` are { file, rel } pairs; rel is the picked folder path (webkitRelativePath or a
+// dropped entry's path), which tells the server which folder the file belongs to.
+function uploadCancelled() {
+  return Object.assign(new Error('Upload cancelled.'), { name: 'AbortError' })
+}
+
+export function shareUpload(id, path, items, onProgress, signal) {
+  if (signal?.aborted) return Promise.reject(uploadCancelled())
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    for (const { file, rel } of items) {
+      form.append('file', file)
+      form.append('folder', rel || '')
+    }
+    const url = `${backends.ashort.base}/api/share/upload?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path || '')}`
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    const token = getToken(backends.ashort)
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    if (onProgress) {
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total) }
+    }
+    xhr.onload = () => {
+      let body = null
+      try { body = JSON.parse(xhr.responseText) } catch { /* non-JSON error page */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body)
+      else reject(new Error(body?.error?.message || `Upload failed (${xhr.status})`))
+    }
+    xhr.onerror = () => reject(new Error('Upload failed: the connection was lost.'))
+    xhr.onabort = () => reject(uploadCancelled())
+    // Cancelling aborts the request before the server acts on it, so no part of the batch is saved.
+    const stop = () => xhr.abort()
+    signal?.addEventListener('abort', stop, { once: true })
+    xhr.onloadend = () => signal?.removeEventListener('abort', stop)
+    xhr.send(form)
+  })
+}
+
 // --- Jira client (runs on the AShort backend) ---
 export const jiraApi = {
   getState: () => request(backends.ashort, '/api/jira/state'),

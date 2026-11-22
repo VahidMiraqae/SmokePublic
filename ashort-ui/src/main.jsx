@@ -39,6 +39,7 @@ const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 const Environment = lazy(() => import('./pages/Environment.jsx'))
 const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
+const Share = lazy(() => import('./pages/Share.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -111,6 +112,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />
             <Route path="trash" element={<Trash />} />
+            <Route path="share" element={<Share />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

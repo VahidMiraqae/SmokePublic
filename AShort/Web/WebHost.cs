@@ -44,6 +44,11 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<AShort.Shortcuts.ShortcutStore>();
         builder.Services.AddSingleton<AShort.Notes.NotesStore>();
 
+        // LAN file sharing: its own listener on another port, so the AShort API itself stays on loopback.
+        var shareStore = new AShort.Share.ShareStore();
+        builder.Services.AddSingleton(shareStore);
+        builder.Services.AddSingleton(new AShort.Share.ShareServer(shareStore));
+
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
 
@@ -68,6 +73,16 @@ public sealed class WebHost : IAsyncDisposable
         _app.MapFallbackToFile("index.html");
 
         await _app.StartAsync();
+
+        // Reopen the share listener if it was left on. A failure is shown by the Share page.
+        if (shareStore.ServerOn)
+        {
+            _ = Task.Run(async () =>
+            {
+                try { await _app.Services.GetRequiredService<AShort.Share.ShareServer>().StartAsync(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Share server failed to start: " + ex.Message); }
+            });
+        }
 
         // Best-effort background login with any saved Jira credentials, so the Jira section is
         // ready when the UI opens. Failures are silent -- the UI prompts to log in.
@@ -96,6 +111,7 @@ public sealed class WebHost : IAsyncDisposable
     {
         if (_app is not null)
         {
+            try { await _app.Services.GetRequiredService<AShort.Share.ShareServer>().DisposeAsync(); } catch { }
             await _app.StopAsync();
             await _app.DisposeAsync();
             _app = null;

@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="AutomationService/AutomationService.csproj" />
   <Project Path="AShort/AShort.csproj" />
+  <Project Path="AShort.Tests/AShort.Tests.csproj" />
 </Solution>
