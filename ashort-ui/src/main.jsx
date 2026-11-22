@@ -20,6 +20,7 @@ const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
 const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
 const GearStudio = lazy(() => import('./pages/gear/GearStudio.jsx'))
+const Engineering = lazy(() => import('./pages/engineering/Engineering.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
@@ -106,6 +107,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="smtp" element={<Smtp />} />
             <Route path="meriam/*" element={<Meriam />} />
             <Route path="gears" element={<GearStudio />} />
+            <Route path="engineering/*" element={<Engineering />} />
 
             {/* Service section */}
             <Route path="service" element={<Service />} />

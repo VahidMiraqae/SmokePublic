@@ -1,0 +1,83 @@
+/* Engineering section. Flat like the rest of the shell: tabs as a text row,
+   each tool as a bordered block, results as a plain definition list. Colours
+   come from the app theme tokens, so light and dark mode both work. */
+
+.eng { max-width: 960px; }
+
+.eng-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.eng-tabs a {
+  padding: 8px 0 9px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.eng-tabs a:hover { color: var(--text); }
+.eng-tabs a.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+
+.eng-body { padding-top: 12px; }
+
+.eng-calc { border-top: 1px solid var(--border); padding: 22px 0; }
+.eng-calc:first-child { border-top: none; padding-top: 6px; }
+.eng-calc h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.eng-note { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
+
+.eng-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px 14px;
+  max-width: 900px;
+}
+.eng-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.eng-wide { grid-column: 1 / -1; }
+.eng-label { font-size: 12px; color: var(--text-secondary); }
+
+.eng-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 16px;
+  margin: 16px 0 0;
+  max-width: 900px;
+}
+.eng-result { border-top: 1px solid var(--border); padding-top: 8px; min-width: 0; }
+.eng-result dt { font-size: 12px; color: var(--text-secondary); }
+.eng-result dd {
+  margin: 3px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.eng-unit { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
+.eng-msg { margin: 14px 0 0; font-size: 13px; }
+
+.eng-plot {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin-top: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.eng-curve { fill: none; stroke: var(--accent); stroke-width: 2; }
+.eng-axis { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+.eng-tick { font-size: 11px; fill: var(--text-secondary); }
+
+.eng-table td, .eng-table th { vertical-align: top; }
+.eng-table td { padding: 8px 12px; }
+.eng-formula { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 13px; }
+
+/* Two-level navigation: area groups above, the tools of the active group below. */
+.eng-groups { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 10px; }
+.eng-groups a { padding: 2px 0; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
+.eng-groups a:hover { color: var(--text); }
+.eng-groups a.active { color: var(--text); font-weight: 600; }
