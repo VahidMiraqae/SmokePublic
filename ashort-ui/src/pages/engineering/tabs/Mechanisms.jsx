@@ -1,5 +1,6 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
 import Plot from '../plot.jsx'
+import { CamDiagram, FourBarDiagram, PlanetaryDiagram, SliderCrankDiagram } from '../diagrams.jsx'
 import { arm2FK, arm2IK, arm2Jacobian, camCycloidal, camSHM, fourBar, grashof, planetary, sliderCrank } from '../calc/mechanisms.js'
 
 export default function Mechanisms() {
@@ -66,6 +67,7 @@ function FourBar() {
         />
       </div>
       <Results rows={rows} message={message} />
+      {pos && pos.reachable === 1 && <FourBarDiagram a={a} b={b} c={c} d={d} p={pos} branch={branch} theta={theta} />}
     </Calc>
   )
 }
@@ -98,6 +100,7 @@ function SliderCrank() {
       ) : (
         <Results rows={[]} message="Enter a positive crank radius, a rod length longer than it, and numeric angle and speed." />
       )}
+      {valid && <SliderCrankDiagram r={r} l={l} thetaDeg={theta} />}
     </Calc>
   )
 }
@@ -154,6 +157,7 @@ function CamRise() {
             ]}
           />
           <Plot xs={xs} ys={ys} xLabel="θ (deg)" yLabel="s (m)" />
+          <CamDiagram h={h} s={p.s} thetaDeg={theta} beta={beta} sAt={(t) => law({ h, betaDeg: beta, omega, thetaDeg: t }).s} />
         </>
       ) : (
         <Results rows={[]} message="Enter a positive rise and rise angle, a cam speed, and an angle from 0 up to β." />
@@ -187,6 +191,7 @@ function Planetary() {
         <Num form={form} name="wR" label="Ring speed ω_R (rpm)" />
       </div>
       <Results rows={rows} message={valid ? '' : 'Enter positive tooth counts and numeric speeds.'} />
+      {valid && NS < NR && <PlanetaryDiagram NS={NS} NR={NR} />}
     </Calc>
   )
 }

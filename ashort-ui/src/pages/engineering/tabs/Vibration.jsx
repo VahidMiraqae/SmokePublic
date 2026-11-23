@@ -1,5 +1,6 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
 import Plot from '../plot.jsx'
+import { IsolationDiagram, ShaftDiagram } from '../diagrams.jsx'
 import {
   forcedResponse,
   transmissibility,
@@ -124,6 +125,7 @@ function Isolation() {
       ) : (
         <Results rows={[]} message="Enter positive m and k, and non-negative c, F0 and ω." />
       )}
+      {t && <IsolationDiagram F0={F0} TR={t.TR} force={t.force} r={t.r} />}
     </Calc>
   )
 }
@@ -243,6 +245,7 @@ function Critical() {
       ) : (
         <Results rows={[]} message="Enter positive m, L, E and I. For a simply supported shaft, a must be between 0 and L." />
       )}
+      {valid && <ShaftDiagram simple={isSimple} a={a} L={L} m={m} />}
     </Calc>
   )
 }

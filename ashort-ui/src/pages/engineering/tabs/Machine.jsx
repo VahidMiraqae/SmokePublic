@@ -1,4 +1,5 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
+import { GearPairDiagram } from '../diagrams.jsx'
 import {
   boltStressArea,
   boltPreloadFromTorque,
@@ -220,6 +221,7 @@ function Gears() {
       ) : (
         <Results rows={[]} message="Enter positive tooth counts, an efficiency above 0 up to 1, and non-negative speed and torque." />
       )}
+      {valid && <GearPairDiagram N1={N1} N2={N2} />}
     </Calc>
   )
 }

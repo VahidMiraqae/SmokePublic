@@ -1,4 +1,5 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
+import { PlaneWallDiagram, CylinderWallDiagram, ExchangerDiagram } from '../diagrams.jsx'
 import {
   planeWall,
   cylinderWall,
@@ -68,6 +69,7 @@ function PlaneWall() {
         rows={r ? [['Heat flow q', fmt(r.q), 'W'], ['Thermal resistance R', fmt(r.R), 'K/W']] : []}
         message={valid ? '' : 'Enter positive k, A and L, and both temperatures.'}
       />
+      {r && <PlaneWallDiagram L={L} T1={T1} T2={T2} q={r.q} />}
     </Calc>
   )
 }
@@ -97,6 +99,7 @@ function CylinderWall() {
         rows={r ? [['Heat flow q', fmt(r.q), 'W'], ['Thermal resistance R', fmt(r.R), 'K/W']] : []}
         message={valid ? '' : 'Enter positive values, with the outer radius larger than the inner.'}
       />
+      {r && <CylinderWallDiagram r1={r1} r2={r2} T1={T1} T2={T2} q={r.q} />}
     </Calc>
   )
 }
@@ -612,6 +615,7 @@ function Effectiveness() {
         }
         message={valid ? '' : 'Enter UA of zero or more, positive capacity rates with Cmin not above Cmax, and both inlet temperatures.'}
       />
+      {r && <ExchangerDiagram arrangement={arrangement} ThIn={ThIn} TcIn={TcIn} Q={r.Q} eps={r.eps} />}
     </Calc>
   )
 }

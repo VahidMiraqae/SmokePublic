@@ -1,5 +1,6 @@
 import { Calc, Num, Results, fmt, useForm } from '../common.jsx'
 import Plot from '../plot.jsx'
+import { PIDDiagram } from '../diagrams.jsx'
 import {
   bodeSecondOrder,
   routhHurwitz,
@@ -157,6 +158,7 @@ function PidTuning() {
       ) : (
         <Results rows={[]} message="Enter a positive ultimate gain and period." />
       )}
+      {valid && <PIDDiagram />}
     </Calc>
   )
 }

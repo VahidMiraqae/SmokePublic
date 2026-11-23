@@ -83,6 +83,13 @@
 .eng-load-line { stroke: var(--text); stroke-width: 1.5; }
 .eng-reaction line { stroke: var(--accent); stroke-width: 2; }
 .eng-reaction polygon { fill: var(--accent); }
+.eng-flow line { stroke: var(--accent); stroke-width: 2; }
+.eng-flow polygon { fill: var(--accent); }
+.eng-teeth { stroke: var(--text-secondary); stroke-width: 6; }
+.eng-cold line { stroke: var(--text-secondary); stroke-width: 2; }
+.eng-cold polygon { fill: var(--text-secondary); }
+.eng-slab { fill: var(--surface); stroke: var(--text-secondary); stroke-width: 1.5; }
+.eng-profile { stroke: var(--accent); stroke-width: 2; fill: none; }
 .eng-dim { stroke: var(--text-secondary); stroke-width: 1; }
 .eng-hit { stroke: transparent; stroke-width: 18; }
 .eng-drag { cursor: ew-resize; }

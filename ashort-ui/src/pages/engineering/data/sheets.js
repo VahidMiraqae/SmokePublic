@@ -12,6 +12,11 @@ import { SHEET_ADDITIONS as ALGEBRA } from './sheets-algebra.js'
 import { SHEET_ADDITIONS as FLUIDS_HEAT } from './sheets-fluids-heat.js'
 import { SHEET_ADDITIONS as ELEMENTS } from './sheets-elements.js'
 import { SHEET_ADDITIONS as ELEMENTS2 } from './sheets-elements2.js'
+import { SHEET_ADDITIONS as JOINTS } from './sheets-joints.js'
+import { SHEET_ADDITIONS as SYSTEMS } from './sheets-systems.js'
+import { SHEET_ADDITIONS as STABILITY } from './sheets-stability.js'
+import { SHEET_ADDITIONS as ELECTRICAL } from './sheets-electrical.js'
+import { SHEET_ADDITIONS as ELECTRONICS } from './sheets-electronics.js'
 
 const BASE_SHEETS = [
   {
@@ -225,6 +230,11 @@ const BASE_SHEETS = [
 // Area files add rows to the sheet with the same id, or create a new sheet.
 const ADDITIONS = [
   ...VIBRATION,
+  ...JOINTS,
+  ...SYSTEMS,
+  ...STABILITY,
+  ...ELECTRICAL,
+  ...ELECTRONICS,
   ...POWER,
   ...STRENGTH,
   ...MECHANISMS,

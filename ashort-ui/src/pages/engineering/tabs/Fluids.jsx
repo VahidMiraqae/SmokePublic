@@ -1,6 +1,7 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
 import { hydrostatic, reynolds, pipeFlow, venturiFlow, pumpPower, drag, terminalVelocity } from '../calc/fluids.js'
 import { suddenExpansionK, minorLoss, parallelPipes, normalDepth, liftDrag, flatPlateBoundary } from '../calc/fluids2.js'
+import { HydrostaticDiagram, ParallelPipesDiagram, VenturiDiagram } from '../diagrams.jsx'
 
 export default function Fluids() {
   return (
@@ -44,6 +45,7 @@ function Hydrostatic() {
         ]}
         message={valid ? '' : 'Enter a positive density and a depth of zero or more.'}
       />
+      {valid && <HydrostaticDiagram h={h} gauge={gauge} />}
     </Calc>
   )
 }
@@ -151,6 +153,7 @@ function Venturi() {
       ) : (
         <Results rows={[]} message="Enter a throat diameter smaller than the pipe diameter." />
       )}
+      {r && <VenturiDiagram dP={dP} D1={D1} D2={D2} />}
     </Calc>
   )
 }
@@ -330,6 +333,7 @@ function ParallelPipes() {
         }
         message={valid ? (solved ? '' : 'No solution in the head range 1e-9 to 1e4 m for this flow.') : 'Enter positive flows, lengths, diameters, density and viscosity.'}
       />
+      {solved && <ParallelPipesDiagram Q={Q} D1={D1} D2={D2} r={r} />}
     </Calc>
   )
 }

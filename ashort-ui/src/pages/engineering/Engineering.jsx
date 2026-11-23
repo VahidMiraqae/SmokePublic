@@ -20,6 +20,11 @@ import MathTools from './tabs/MathTools.jsx'
 import Algebra from './tabs/Algebra.jsx'
 import Units from './tabs/Units.jsx'
 import CheatSheets from './tabs/CheatSheets.jsx'
+import Joints from './tabs/Joints.jsx'
+import Systems from './tabs/Systems.jsx'
+import Stability from './tabs/Stability.jsx'
+import Electrical from './tabs/Electrical.jsx'
+import Electronics from './tabs/Electronics.jsx'
 import './engineering.css'
 
 // "Engineering" section: mounted at /engineering/* by main.jsx. Mechanical
@@ -37,6 +42,7 @@ const GROUPS = [
       { to: 'vibration', label: 'Vibration', element: <Vibration /> },
       { to: 'mechanisms', label: 'Mechanisms', element: <Mechanisms /> },
       { to: 'controls', label: 'Controls', element: <Controls /> },
+      { to: 'stability', label: 'Buckling and Bode', element: <Stability /> },
     ],
   },
   {
@@ -46,12 +52,14 @@ const GROUPS = [
       { to: 'power', label: 'Power cycles', element: <Power /> },
       { to: 'fluids', label: 'Fluids', element: <Fluids /> },
       { to: 'heat', label: 'Heat transfer', element: <Heat /> },
+      { to: 'systems', label: 'Pumps, fins and psychrometrics', element: <Systems /> },
     ],
   },
   {
     label: 'Design',
     tabs: [
       { to: 'machine', label: 'Machine design', element: <Machine /> },
+      { to: 'joints', label: 'Joints, bearings and springs', element: <Joints /> },
       {
         to: 'elements',
         label: 'Machine elements',
@@ -65,6 +73,13 @@ const GROUPS = [
       { to: 'manufacturing', label: 'Manufacturing', element: <Manufacturing /> },
       { to: 'materials', label: 'Materials', element: <Materials /> },
       { to: 'measurement', label: 'Measurement', element: <Measurement /> },
+    ],
+  },
+  {
+    label: 'Electrical',
+    tabs: [
+      { to: 'electrical', label: 'Electrical', element: <Electrical /> },
+      { to: 'electronics', label: 'Electronics', element: <Electronics /> },
     ],
   },
   {

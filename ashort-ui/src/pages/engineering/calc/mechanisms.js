@@ -51,6 +51,10 @@ export function fourBar({ a, b, c, d, thetaDeg, branch = 1 }) {
     reachable: 1,
     theta3Deg: Math.atan2(By - Ay, Bx - Ax) / DEG, // coupler angle, B - A
     theta4Deg: Math.atan2(By, Bx - d) / DEG, // follower angle, B - O4
+    ax: Ax,
+    ay: Ay,
+    bx: Bx,
+    by: By,
   }
 }
 

@@ -1,5 +1,5 @@
 import { Calc, Choice, Num, Results, fmt, ok, useForm } from '../common.jsx'
-import { BeamDiagram } from '../diagrams.jsx'
+import { BeamDiagram, SectionDiagram, VesselDiagram } from '../diagrams.jsx'
 import {
   simplySupportedPoint,
   simplySupportedUniform,
@@ -166,6 +166,7 @@ function Section() {
         )}
       </div>
       <Results rows={rows} message={message} />
+      {!message && <SectionDiagram shape={shape} b={b} h={h} d={d} D={D} />}
     </Calc>
   )
 }
@@ -244,6 +245,7 @@ function ThinWall() {
         <Num form={form} name="t" label="Wall thickness t (mm)" />
       </div>
       <Results rows={rows} message={message} />
+      {message === '' && <VesselDiagram {...thinCylinderStress({ p, r, t })} />}
     </Calc>
   )
 }

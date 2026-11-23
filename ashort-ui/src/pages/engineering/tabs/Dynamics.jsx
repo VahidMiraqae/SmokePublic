@@ -13,7 +13,7 @@ import {
   inertiaThinRod,
   inertiaRodAboutEnd,
 } from '../calc/dynamics.js'
-import { MassSpringDiagram, ProjectileDiagram } from '../diagrams.jsx'
+import { CircularDiagram, CollisionDiagram, InclineDiagram, MassSpringDiagram, ProjectileDiagram } from '../diagrams.jsx'
 
 export default function Dynamics() {
   return (
@@ -118,6 +118,7 @@ function Circular() {
       ) : (
         <Results rows={[]} message="Enter a positive radius and speed." />
       )}
+      {c && <CircularDiagram r={r} v={v} a={c.centripetal} />}
     </Calc>
   )
 }
@@ -190,6 +191,7 @@ function Collision() {
       ) : (
         <Results rows={[]} message="Enter positive masses, velocities, and e between 0 and 1." />
       )}
+      {c && <CollisionDiagram m1={m1} v1={v1} m2={m2} v2={v2} v1f={c.v1f} v2f={c.v2f} />}
     </Calc>
   )
 }
@@ -220,6 +222,7 @@ function Incline() {
       ) : (
         <Results rows={[]} message="Enter an angle between 0 and 90 deg, and non-negative friction values." />
       )}
+      {r && <InclineDiagram thetaDeg={theta} slides={r.slides} />}
     </Calc>
   )
 }
@@ -255,6 +258,7 @@ function Rolling() {
       ) : (
         <Results rows={[]} message="Enter an angle between 0 and 90 deg, and a positive distance." />
       )}
+      {r && <InclineDiagram thetaDeg={theta} ball />}
     </Calc>
   )
 }
