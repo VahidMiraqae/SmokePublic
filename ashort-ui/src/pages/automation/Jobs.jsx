@@ -8,6 +8,13 @@ import ErrorText from '../../components/ErrorText.jsx'
 import ListRow from '../../components/ListRow.jsx'
 import StatusDot from '../../components/StatusDot.jsx'
 import ActionButtons from '../../components/ActionButtons.jsx'
+import { fmtDateTime } from '../../lib/dateFmt.js'
+
+function resultLabel(status) {
+  if (status === 'Success') return 'Succeeded'
+  if (status === 'Failure') return 'Failed'
+  return status
+}
 
 export default function Jobs() {
   const [jobs, setJobs] = useState([])
@@ -89,14 +96,20 @@ export default function Jobs() {
     <div>
       <div className="flex-between mb-16">
         <span className="text-secondary">{jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}</span>
-        <div className="flex gap-6">
-          <button className="btn btn-secondary btn-icon" onClick={handleImportJob} title="Import job"><Download /></button>
-          <Link to="/automation/job/new" className="btn btn-primary btn-icon" title="New job"><Plus /></Link>
+        <div className="flex gap-8">
+          <button className="btn btn-ghost" onClick={handleImportJob}>
+            <Download /> Import
+          </button>
+          <Link to="/automation/job/new" className="btn btn-primary">
+            <Plus /> New job
+          </Link>
         </div>
       </div>
 
       {jobs.length === 0 ? (
-        <p className="text-secondary">No jobs yet. Create one to get started.</p>
+        <p className="text-secondary">
+          No jobs yet. <Link to="/automation/job/new">Create a job</Link> or import one.
+        </p>
       ) : (
         <div className="list">
           {jobs.map((job) => (
@@ -108,19 +121,27 @@ export default function Jobs() {
                   <div className="flex gap-8 items-center">
                     <StatusDot running={job.enabled} title={job.enabled ? 'Enabled' : 'Disabled'} />
                     <Link to={`/automation/job/${job.id}`} style={{ fontWeight: 500, color: 'inherit' }}>{job.name}</Link>
+                    {!job.enabled && <span className="text-secondary" style={{ fontSize: 13 }}>Disabled</span>}
                   </div>
-                  <div className="text-secondary">
-                    Last: {job.lastRunTime ? new Date(job.lastRunTime).toLocaleString() : 'never'}
-                    {job.lastRunStatus ? ` · ${job.lastRunStatus}` : ''}
-                    {job.nextRunTime ? ` · Next: ${new Date(job.nextRunTime).toLocaleString()}` : ''}
+                  <div className="text-secondary" style={{ fontSize: 13, marginTop: 2 }}>
+                    {job.lastRunTime ? (
+                      <span className={job.lastRunStatus === 'Failure' ? 'text-danger' : undefined}>
+                        Last run {fmtDateTime(job.lastRunTime)}{job.lastRunStatus ? ` · ${resultLabel(job.lastRunStatus)}` : ''}
+                      </span>
+                    ) : 'Never run'}
+                    {job.enabled && job.nextRunTime ? ` · Next ${fmtDateTime(job.nextRunTime)}` : ''}
                   </div>
                 </div>
+              }
+              trailing={
+                <button className="btn btn-secondary btn-sm" onClick={() => handleRun(job.id)}>
+                  <Play /> Run
+                </button>
               }
               actions={
                 <ActionButtons
                   bare
                   items={[
-                    { key: 'run', icon: Play, title: 'Run', onClick: () => handleRun(job.id) },
                     { key: 'toggle', icon: job.enabled ? PowerOff : Power, title: job.enabled ? 'Disable' : 'Enable', onClick: () => handleToggle(job) },
                     { key: 'export', icon: Upload, title: 'Export', onClick: () => handleExportJob(job.id) },
                     { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(job.id, job.name), variant: 'danger' },

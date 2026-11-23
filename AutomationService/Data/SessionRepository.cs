@@ -55,7 +55,7 @@ public class SessionRepository
         _db.SaveChanges();
     }
 
-    public List<SessionSummary> GetSessions(string? jobId, DateTime? from, DateTime? to, string? result, string? q, int page, int pageSize)
+    public List<SessionSummary> GetSessions(string? jobId, DateTime? from, DateTime? to, string? result, string? q, int page, int pageSize, out int total)
     {
         IQueryable<SessionEntity> query = _db.Sessions;
 
@@ -81,7 +81,7 @@ public class SessionRepository
                     (tl.StdOut != null && tl.StdOut.Contains(q) || tl.StdErr != null && tl.StdErr.Contains(q))));
         }
 
-        var total = query.Count();
+        total = query.Count();
         var sessions = query
             .OrderByDescending(s => s.StartTime)
             .Skip((page - 1) * pageSize)
@@ -90,6 +90,7 @@ public class SessionRepository
             {
                 SessionId = s.Id,
                 JobId = s.JobId,
+                JobName = _db.Jobs.Where(j => j.Id == s.JobId).Select(j => j.Name).FirstOrDefault() ?? "",
                 StartTime = s.StartTime,
                 EndTime = s.EndTime,
                 Result = s.Result,

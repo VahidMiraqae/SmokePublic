@@ -173,8 +173,8 @@ public class JobsController : ControllerBase
     {
         var fromDate = from != null ? DateTime.Parse(from) : (DateTime?)null;
         var toDate = to != null ? DateTime.Parse(to) : (DateTime?)null;
-        var sessions = _sessionRepo.GetSessions(id, fromDate, toDate, result, null, page, pageSize);
-        return Ok(new { items = sessions, totalCount = sessions.Count });
+        var sessions = _sessionRepo.GetSessions(id, fromDate, toDate, result, null, page, pageSize, out var total);
+        return Ok(new { items = sessions, totalCount = total });
     }
 
     /// <summary>

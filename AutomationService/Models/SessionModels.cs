@@ -39,6 +39,7 @@ public class SessionSummary
 {
     public string SessionId { get; set; } = string.Empty;
     public string JobId { get; set; } = string.Empty;
+    public string JobName { get; set; } = string.Empty;
     public string StartTime { get; set; } = string.Empty;
     public string? EndTime { get; set; }
     public string? Result { get; set; }

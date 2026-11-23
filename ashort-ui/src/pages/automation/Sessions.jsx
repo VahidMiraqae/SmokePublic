@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { FileSpreadsheet, FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
@@ -6,10 +6,44 @@ import Loading from '../../components/Loading.jsx'
 import ErrorText from '../../components/ErrorText.jsx'
 import { useDebouncedValue } from '../../lib/debounce.js'
 import { useStaleGuard } from '../../lib/useStaleGuard.js'
+import { fmtDateTime } from '../../lib/dateFmt.js'
+import { formatDuration } from '../../lib/duration.js'
+
+const PAGE_SIZE = 25
+
+const RESULT_FILTERS = [
+  { value: '', label: 'All' },
+  { value: 'Failure', label: 'Failed' },
+  { value: 'Success', label: 'Succeeded' },
+  { value: 'Interrupted', label: 'Interrupted' },
+]
+
+function resultLabel(result) {
+  if (result === 'Success') return 'Succeeded'
+  if (result === 'Failure') return 'Failed'
+  if (!result) return 'Running'
+  return result
+}
+
+function durationOf(start, end) {
+  if (!start || !end) return null
+  const ms = new Date(end) - new Date(start)
+  return Number.isNaN(ms) || ms < 0 ? null : formatDuration(ms / 1000)
+}
+
+function listParams(page, result, q) {
+  const params = { pageSize: PAGE_SIZE, page }
+  if (result) params.result = result
+  if (q) params.q = q
+  return params
+}
 
 export default function Sessions() {
   const [sessions, setSessions] = useState([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(null)
   const [resultFilter, setResultFilter] = useState('')
   const [search, setSearch] = useState('')
@@ -27,12 +61,11 @@ export default function Sessions() {
     ;(async () => {
       try {
         setError(null)
-        const params = { pageSize: 50 }
-        if (resultFilter) params.result = resultFilter
-        if (debouncedSearch) params.q = debouncedSearch
-        const data = await managerApi.getSessions(params)
+        const data = await managerApi.getSessions(listParams(1, resultFilter, debouncedSearch))
         if (guard.isStale(token)) return
         setSessions(data.items || [])
+        setTotal(data.totalCount ?? 0)
+        setPage(1)
       } catch (e) {
         if (guard.isStale(token)) return
         setError(e.message)
@@ -42,110 +75,261 @@ export default function Sessions() {
     })()
   }, [resultFilter, debouncedSearch, guard])
 
-  async function viewDetail(sessionId) {
-    // Bumping the token on close also discards a detail request still in
-    // flight, so the panel cannot reappear after the row was collapsed.
-    if (selected === sessionId) { setSelected(null); setDetail(null); detailGuard.next(); return }
+  async function loadMore() {
+    const next = page + 1
     const token = guard.next()
+    setLoadingMore(true)
     try {
-      setSelected(sessionId)
+      const data = await managerApi.getSessions(listParams(next, resultFilter, debouncedSearch))
+      if (guard.isStale(token)) return
+      setSessions((prev) => [...prev, ...(data.items || [])])
+      setTotal(data.totalCount ?? total)
+      setPage(next)
+    } catch (e) {
+      if (guard.isStale(token)) return
+      toast(e.message, 'error')
+    } finally {
+      if (!guard.isStale(token)) setLoadingMore(false)
+    }
+  }
+
+  async function loadDetail(sessionId) {
+    const token = detailGuard.next()
+    try {
       const data = await managerApi.getSession(sessionId)
       if (detailGuard.isStale(token)) return
       setDetail(data)
     } catch (e) {
       if (detailGuard.isStale(token)) return
+      setSelected(null)
+      setDetail(null)
       toast(e.message, 'error')
     }
   }
 
-  async function handleExport(format) {
-    window.open(absoluteUrl(backends.manager, `/sessions/export?format=${format}`), '_blank')
+  function toggle(sessionId) {
+    if (selected === sessionId) {
+      detailGuard.next()
+      setSelected(null)
+      setDetail(null)
+      return
+    }
+    setSelected(sessionId)
+    setDetail(null)
+    loadDetail(sessionId)
+  }
+
+  function refreshDetail() {
+    setDetail(null)
+    loadDetail(selected)
+  }
+
+  function handleExport(format) {
+    const qs = new URLSearchParams({ format })
+    if (resultFilter) qs.set('result', resultFilter)
+    window.open(absoluteUrl(backends.manager, `/sessions/export?${qs}`), '_blank')
   }
 
   if (loading) return <Loading label="sessions" />
 
+  const filtered = resultFilter || debouncedSearch
+
   return (
     <div>
-      <div className="flex gap-8 mb-16">
-        <select value={resultFilter} onChange={(e) => setResultFilter(e.target.value)} style={{ width: 'auto' }}>
-          <option value="">All results</option>
-          <option value="Success">Success</option>
-          <option value="Failure">Failure</option>
-          <option value="Interrupted">Interrupted</option>
-        </select>
-        <input placeholder="Search output…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('csv')} title="Export CSV"><FileSpreadsheet /></button>
-        <button className="btn btn-secondary btn-icon" onClick={() => handleExport('txt')} title="Export TXT"><FileText /></button>
+      <div className="flex gap-8 mb-16" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="segmented">
+          {RESULT_FILTERS.map((f) => (
+            <button
+              key={f.value}
+              className={`segmented-item${resultFilter === f.value ? ' active' : ''}`}
+              onClick={() => setResultFilter(f.value)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <input
+          placeholder="Search output…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 260 }}
+        />
+        <div className="flex gap-8" style={{ marginLeft: 'auto' }}>
+          <button className="btn btn-ghost" onClick={() => handleExport('csv')}>
+            <FileSpreadsheet /> CSV
+          </button>
+          <button className="btn btn-ghost" onClick={() => handleExport('txt')}>
+            <FileText /> TXT
+          </button>
+        </div>
       </div>
 
       <ErrorText message={error} />
-      {sessions.length === 0 && !error && <p className="text-secondary">No sessions found.</p>}
+      {!error && sessions.length === 0 && (
+        <p className="text-secondary">
+          {filtered ? 'No sessions match these filters.' : 'No runs yet. Each job run appears here.'}
+        </p>
+      )}
 
       {sessions.length > 0 && (
-        <table>
+        <>
+          <div className="text-secondary" style={{ marginBottom: 8 }}>
+            {sessions.length < total
+              ? `Showing ${sessions.length} of ${total}`
+              : `${total} session${total === 1 ? '' : 's'}`}
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th>Started</th>
+                <th>Duration</th>
+                <th>Trigger</th>
+                <th>Result</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {sessions.map((s) => {
+                const open = selected === s.sessionId
+                return (
+                  <Fragment key={s.sessionId}>
+                    <tr onClick={() => toggle(s.sessionId)} style={{ cursor: 'pointer' }}>
+                      <td>{s.jobName || s.jobId?.slice(0, 8)}</td>
+                      <td>{fmtDateTime(s.startTime)}</td>
+                      <td className="text-secondary">
+                        {durationOf(s.startTime, s.endTime) ?? (s.result ? '—' : 'running')}
+                      </td>
+                      <td className="text-secondary">{s.triggerType}</td>
+                      <td className={s.result === 'Failure' ? 'text-danger' : undefined}>
+                        {resultLabel(s.result)}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          className="btn btn-ghost btn-icon"
+                          aria-expanded={open}
+                          aria-label={open ? 'Hide details' : 'Show details'}
+                          onClick={(e) => { e.stopPropagation(); toggle(s.sessionId) }}
+                        >
+                          {open ? <ChevronUp /> : <ChevronDown />}
+                        </button>
+                      </td>
+                    </tr>
+                    {open && (
+                      <tr>
+                        <td colSpan={6} style={{ background: 'var(--surface-2, transparent)' }}>
+                          <SessionSteps detail={detail} onRefresh={refreshDetail} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+          {sessions.length < total && (
+            <div style={{ marginTop: 16 }}>
+              <button className="btn btn-secondary" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function SessionSteps({ detail, onRefresh }) {
+  if (!detail) return <p className="text-secondary" style={{ margin: '12px 0' }}>Loading steps…</p>
+
+  const tasks = detail.tasks || []
+  const failed = tasks.find((t) => t.result === 'Failed')
+  const duration = durationOf(detail.startTime, detail.endTime)
+
+  let summary
+  if (!detail.result) summary = 'Still running'
+  else if (failed) summary = `Failed at step ${failed.orderInSession + 1}: ${failed.taskName}`
+  else if (detail.result === 'Interrupted') summary = 'Interrupted before finishing'
+  else summary = 'Succeeded'
+
+  return (
+    <div style={{ padding: '12px 0' }}>
+      <div className="flex" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 16 }}>
+        <div>
+          <strong className={failed ? 'text-danger' : undefined}>{summary}</strong>
+          <div className="text-secondary" style={{ fontSize: 13, marginTop: 2 }}>
+            {[detail.jobName, detail.triggerType, fmtDateTime(detail.startTime), duration].filter(Boolean).join(' · ')}
+          </div>
+        </div>
+        <button className="btn btn-ghost" onClick={onRefresh}>Refresh</button>
+      </div>
+
+      {tasks.length === 0 ? (
+        <p className="text-secondary" style={{ marginTop: 12 }}>No steps recorded.</p>
+      ) : (
+        <table style={{ marginTop: 12 }}>
           <thead>
             <tr>
-              <th>Job</th>
-              <th>Trigger</th>
-              <th>Start</th>
+              <th style={{ width: 40 }}>#</th>
+              <th>Step</th>
               <th>Result</th>
-              <th></th>
+              <th>Time</th>
+              <th>Exit</th>
             </tr>
           </thead>
           <tbody>
-            {sessions.map((s) => (
-              <tr key={s.sessionId}>
-                <td>{s.jobId?.slice(0, 8)}</td>
-                <td>{s.triggerType}</td>
-                <td>{new Date(s.startTime).toLocaleString()}</td>
-                <td>{s.result || 'Running'}</td>
-                <td style={{ textAlign: 'right' }}>
-                  <button className="btn btn-ghost btn-icon" onClick={() => viewDetail(s.sessionId)} title={selected === s.sessionId ? 'Hide details' : 'Show details'}>
-                    {selected === s.sessionId ? <ChevronUp /> : <ChevronDown />}
-                  </button>
-                </td>
-              </tr>
+            {tasks.map((t) => (
+              <StepRows key={t.orderInSession} task={t} openByDefault={t.result === 'Failed'} />
             ))}
           </tbody>
         </table>
       )}
-
-      {detail && (
-        <div className="section">
-          <h2 className="section-title">Session {selected?.slice(0, 8)}</h2>
-          <div className="text-secondary mb-16">
-            {detail.jobName} · {detail.triggerType} · {detail.result || 'Running'}
-            {detail.startTime ? ` · Start: ${new Date(detail.startTime).toLocaleString()}` : ''}
-            {detail.endTime ? ` · End: ${new Date(detail.endTime).toLocaleString()}` : ''}
-          </div>
-          {detail.tasks?.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Task</th>
-                  <th>Result</th>
-                  <th>Exit</th>
-                  <th>Output</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.tasks.map((t) => (
-                  <tr key={t.orderInSession}>
-                    <td>{t.orderInSession}</td>
-                    <td>{t.taskName}</td>
-                    <td>{t.result}</td>
-                    <td>{t.exitCode ?? '-'}</td>
-                    <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t.stdOut || t.stdErr || '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
     </div>
+  )
+}
+
+function StepRows({ task, openByDefault }) {
+  const [showOutput, setShowOutput] = useState(openByDefault)
+  const hasOutput = Boolean(task.stdOut || task.stdErr)
+
+  return (
+    <>
+      <tr>
+        <td className="text-secondary">{task.orderInSession + 1}</td>
+        <td>
+          {task.taskName}
+          {hasOutput && (
+            <button
+              className="btn btn-ghost"
+              style={{ marginLeft: 8, padding: '0 6px', fontSize: 12 }}
+              onClick={() => setShowOutput((v) => !v)}
+            >
+              {showOutput ? 'Hide output' : 'Show output'}
+            </button>
+          )}
+        </td>
+        <td className={task.result === 'Failed' ? 'text-danger' : 'text-secondary'}>{task.result}</td>
+        <td className="text-secondary">{durationOf(task.startTime, task.endTime) ?? '—'}</td>
+        <td className="text-secondary">{task.exitCode ?? '—'}</td>
+      </tr>
+      {hasOutput && showOutput && (
+        <tr>
+          <td></td>
+          <td colSpan={4}>
+            {task.stdOut && (
+              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto', margin: '4px 0', fontSize: 12 }}>
+                {task.stdOut}
+              </pre>
+            )}
+            {task.stdErr && (
+              <pre className="text-danger" style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto', margin: '4px 0', fontSize: 12 }}>
+                {task.stdErr}
+              </pre>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   )
 }

@@ -1,4 +1,5 @@
-﻿using AutomationService.Data;
+﻿using System.Globalization;
+using AutomationService.Data;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutomationService.Controllers;
@@ -34,10 +35,12 @@ public class SessionsController : ControllerBase
     public IActionResult GetAll([FromQuery] string? jobId, [FromQuery] string? from, [FromQuery] string? to,
         [FromQuery] string? result, [FromQuery] string? q, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
-        var fromDate = from != null ? DateTime.Parse(from) : (DateTime?)null;
-        var toDate = to != null ? DateTime.Parse(to) : (DateTime?)null;
-        var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, q, page, pageSize);
-        return Ok(new { items = sessions, totalCount = sessions.Count });
+        if (!TryParseUtc(from, out var fromDate) || !TryParseUtc(to, out var toDate))
+            return BadRequest(new { error = new { code = "ERR_INVALID_DATE", message = "from and to must be ISO 8601 date-times." } });
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, q, page, pageSize, out var total);
+        return Ok(new { items = sessions, totalCount = total, page, pageSize });
     }
 
     /// <summary>
@@ -60,8 +63,9 @@ public class SessionsController : ControllerBase
     [HttpDelete]
     public IActionResult DeleteOlderThan([FromQuery] string olderThan)
     {
-        var date = DateTime.Parse(olderThan);
-        _sessionRepo.DeleteSessionsOlderThan(date);
+        if (!TryParseUtc(olderThan, out var date) || date == null)
+            return BadRequest(new { error = new { code = "ERR_INVALID_DATE", message = "olderThan must be an ISO 8601 date-time." } });
+        _sessionRepo.DeleteSessionsOlderThan(date.Value);
         return NoContent();
     }
 
@@ -77,9 +81,9 @@ public class SessionsController : ControllerBase
     public IActionResult Export([FromQuery] string? jobId, [FromQuery] string? from, [FromQuery] string? to,
         [FromQuery] string? result, [FromQuery] string format = "csv")
     {
-        var fromDate = from != null ? DateTime.Parse(from) : (DateTime?)null;
-        var toDate = to != null ? DateTime.Parse(to) : (DateTime?)null;
-        var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, null, 1, 10000);
+        if (!TryParseUtc(from, out var fromDate) || !TryParseUtc(to, out var toDate))
+            return BadRequest(new { error = new { code = "ERR_INVALID_DATE", message = "from and to must be ISO 8601 date-times." } });
+        var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, null, 1, 10000, out _);
 
         if (format == "txt")
         {
@@ -136,5 +140,17 @@ public class SessionsController : ControllerBase
         var total = detail.Tasks.Count;
         var percentage = total > 0 ? (int)(completed * 100.0 / total) : 100;
         return Ok(new { sessionId, status = detail.Result ?? "Running", completionPercentage = percentage, tasks = detail.Tasks });
+    }
+
+    /// <summary>
+    /// Parses an optional ISO 8601 date-time and normalises it to UTC, matching the UTC times stored for sessions.
+    /// </summary>
+    private static bool TryParseUtc(string? value, out DateTime? utc)
+    {
+        utc = null;
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) return false;
+        utc = parsed.UtcDateTime;
+        return true;
     }
 }
