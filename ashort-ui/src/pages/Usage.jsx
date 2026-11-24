@@ -4,7 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import { kvGet, kvRefresh, kvSet } from '../lib/serverStore.js'
 import {
-  DAY_NAMES, DEFAULT, USAGE_KEY as KEY, WINDOWS, analyse, fmt, hm, pad, toneColor,
+  DAY_NAMES, DEFAULT, USAGE_KEY as KEY, WINDOWS, analyse, fmt, hm, pad, toneColor, wholeUsage,
 } from '../lib/usagePlanner.js'
 
 const REFRESH_MS = 30 * 1000
@@ -198,6 +198,7 @@ export default function Usage() {
   // Refresh when the section is opened, every 30 seconds while the page is visible,
   // and when the page becomes visible again.
   useEffect(() => { refresh() }, [pathname, refresh])
+  const whole = wholeUsage(WINDOWS.map((win) => ({ win, a: analyse(win, data[win.key], now, data.active) })))
   useEffect(() => {
     const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
     const tick = setInterval(onVisible, REFRESH_MS)
@@ -217,6 +218,33 @@ export default function Usage() {
           <button className="btn btn-secondary" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
         </>} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
+        <div style={{ ...card, gridColumn: '1 / -1' }}>
+          <div style={{ fontWeight: 600, marginBottom: 10 }}>Whole usage</div>
+          {!whole && <div className="text-secondary">Enter a reset time and the percent used to see the whole usage.</div>}
+          {whole && (
+            <>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, alignItems: 'end' }}>
+                <div>
+                  <div className="text-secondary">Real usage</div>
+                  <div style={big}>{whole.used}%</div>
+                </div>
+                <div>
+                  <div className="text-secondary">On pace</div>
+                  <div style={big}>{whole.onPace.toFixed(0)}%</div>
+                </div>
+                <div>
+                  <div className="text-secondary">Gap</div>
+                  <div style={{ ...big, color: toneColor[whole.status.tone] }}>
+                    {whole.gap > 0 ? '+' : ''}{whole.gap.toFixed(0)}
+                  </div>
+                </div>
+              </div>
+              <div style={{ color: toneColor[whole.status.tone], fontWeight: 500, marginTop: 8 }}>
+                {whole.status.text} <span className="text-secondary">Set by {whole.label.toLowerCase()}.</span>
+              </div>
+            </>
+          )}
+        </div>
         {WINDOWS.map((win) => (
           <WindowCard key={win.key} win={win} now={now} cfg={data[win.key]} sched={data.active}
             onChange={(cfg) => setData({ ...data, [win.key]: cfg })} />
@@ -224,7 +252,7 @@ export default function Usage() {
         <ActiveHours value={data.active} now={now} onChange={(active) => setData({ ...data, active })} />
       </div>
       <p className="text-secondary" style={{ marginTop: 12 }}>
-        The suggested time is when the share of the window that has passed equals the share of your allowance already used.
+        The suggested time is when the share of the window that has passed covers the share of your allowance already used, plus a 10% reserve.
         Starting then, your usage stays in step with the reset. Pace only counts your active days and hours,
         so idle days do not make the weekly window look under-used.
       </p>

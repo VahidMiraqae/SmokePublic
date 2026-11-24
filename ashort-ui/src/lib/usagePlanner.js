@@ -12,6 +12,8 @@ export const DEFAULT = {
   active: { start: '08:00', end: '18:00', days: [6, 0, 1, 2, 3] },
 }
 export const pad = (n) => String(n).padStart(2, '0')
+// Percentage points kept back from the allowance. Resume and budget leave this much unused.
+export const RESERVE_PCT = 10
 
 // Next moment after `now` at the given "HH:mm" local time. `day` is a weekday
 // index (0 = Sunday) or null for the next occurrence of that clock time.
@@ -97,17 +99,28 @@ export function analyse(win, cfg, now, sched) {
   const remaining = 100 - pct
   const elapsedPct = (activeBetween(start, now, sched) / activeTotal) * 100
   const activeHoursLeft = Math.max(activeBetween(now, resetAt, sched) / HOUR, 1 / 60)
-  const perHour = remaining / activeHoursLeft
-  // You may use again once the active time in the window matches the share already used.
-  const resumeAt = timeAtActive(start, resetAt, (activeTotal * pct) / 100, sched)
+  const perHour = Math.max(0, remaining - RESERVE_PCT) / activeHoursLeft
+  // Resume once the active time in the window covers the share already used plus the reserve.
+  const target = pct === 0 ? 0 : Math.min(100, pct + RESERVE_PCT)
+  const resumeAt = timeAtActive(start, resetAt, (activeTotal * target) / 100, sched)
   const aheadBy = pct - elapsedPct
   let status
   if (remaining <= 0) status = { text: 'Allowance used up. Wait for the reset.', tone: 'danger' }
-  else if (aheadBy > 15) status = { text: 'Burning too fast. Slow down.', tone: 'danger' }
-  else if (aheadBy > 5) status = { text: 'Slightly ahead of pace.', tone: 'warn' }
-  else if (aheadBy < -15) status = { text: 'Plenty of headroom.', tone: 'ok' }
-  else status = { text: 'On pace.', tone: 'ok' }
+  else if (aheadBy > 5) status = { text: 'Too fast. Slow down now.', tone: 'danger' }
+  else if (aheadBy > 0) status = { text: 'Ahead of pace. Ease off.', tone: 'warn' }
+  else if (aheadBy > -RESERVE_PCT) status = { text: 'On pace. Keep the reserve.', tone: 'ok' }
+  else status = { text: 'Under pace. Headroom left.', tone: 'ok' }
   return { resetAt, resumeAt, used: pct, remaining, left, elapsedPct, perHour, status, now: resumeAt <= now }
+}
+
+// Whole usage across all windows: the window furthest ahead of its pace gives the
+// real usage and the on-pace share. `pairs` is [{ win, a }] from analyse().
+export function wholeUsage(pairs) {
+  const valid = pairs.filter((p) => p.a && !p.a.tooFar && !p.a.noActive)
+  if (valid.length === 0) return null
+  const gapOf = (p) => p.a.used - p.a.elapsedPct
+  const { win, a } = valid.reduce((x, y) => (gapOf(y) > gapOf(x) ? y : x))
+  return { used: a.used, onPace: a.elapsedPct, gap: a.used - a.elapsedPct, label: win.label, status: a.status }
 }
 
 export const toneColor = { ok: '#16a34a', warn: '#d97706', danger: '#dc2626' }

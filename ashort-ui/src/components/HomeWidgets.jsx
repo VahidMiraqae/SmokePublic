@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Copy } from 'lucide-react'
 import { timeTrackerApi } from '../api.js'
 import { kvGet } from '../lib/serverStore.js'
-import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm } from '../lib/usagePlanner.js'
+import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../lib/usagePlanner.js'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
 
@@ -37,10 +37,21 @@ export function UsageWidget() {
     week: { ...DEFAULT.week, ...saved.week },
     active: { ...DEFAULT.active, ...saved.active },
   }
+  const pairs = WINDOWS.map((win) => ({ win, a: analyse(win, data[win.key], now, data.active) }))
+  const whole = wholeUsage(pairs)
   return (
     <Widget name="Usage" to="/usage">
-      {WINDOWS.map((win) => {
-        const a = analyse(win, data[win.key], now, data.active)
+      {whole && (
+        <div style={{ marginBottom: 12 }}>
+          <div className="text-secondary">Whole usage</div>
+          <div>
+            <span style={{ fontSize: 22, fontWeight: 600 }}>{whole.used}% used</span>
+            <span className="text-secondary"> · on pace {whole.onPace.toFixed(0)}%</span>
+          </div>
+          <div style={{ color: toneColor[whole.status.tone] }}>{whole.status.text}</div>
+        </div>
+      )}
+      {pairs.map(({ win, a }) => {
         return (
           <div key={win.key} style={{ marginBottom: 10 }}>
             <div className="text-secondary">{win.label}</div>
