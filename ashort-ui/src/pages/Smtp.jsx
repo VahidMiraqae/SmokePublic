@@ -1,11 +1,17 @@
 import { useRef, useState } from 'react'
-import { Play, ScanSearch, Square } from 'lucide-react'
+import { Copy, Eye, EyeOff, Pencil, Play, Plus, Save, ScanSearch, Square, Trash2 } from 'lucide-react'
 import { smtpApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageHeader from '../components/PageHeader.jsx'
+import Dialog from '../components/Dialog.jsx'
 
 const STORAGE_KEY = 'ashort.smtp.form'
+// Profiles live on the AShort backend (data folder), not in the browser. The password is never part of a profile.
+const PROFILES_KEY = 'ashort.smtp.profiles'
+const ACTIVE_KEY = 'ashort.smtp.active'
+const uid = () => Math.random().toString(36).slice(2, 10)
 
 const defaults = {
   host: '',
@@ -34,6 +40,36 @@ function load() {
   }
 }
 
+// Everything except the password, normalised against the defaults so profiles saved by an older version compare equal.
+const settingsOf = (form) => {
+  const { password, ...rest } = form
+  return Object.fromEntries(Object.keys(defaults).filter((k) => k !== 'password').map((k) => [k, rest[k] ?? defaults[k]]))
+}
+const sameSettings = (a, b) => JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b))
+
+// The report is for pasting into a ticket or mail: every step and reply, nothing secret (the password is never in a result).
+function reportText(result) {
+  const s = result.server
+  const lines = [
+    `${result.success ? 'SUCCESS' : 'FAILED'} — ${result.summary} (${result.durationMs} ms)`,
+    result.diagnosis && `Diagnosis: ${result.diagnosis}`,
+    s && `Server: ${s.host}:${s.port}${s.resolvedIp ? ` (${s.resolvedIp})` : ''}`,
+    '',
+    ...result.steps.flatMap((st) => [
+      `${st.ok ? '[ok]  ' : '[FAIL]'} ${st.name}${st.code != null ? ` ${st.code}` : ''} (${st.durationMs} ms)`,
+      ...(st.detail ? st.detail.split('\n').map((l) => `       ${l}`) : []),
+    ]),
+  ]
+  const tls = s?.tls
+  if (tls) lines.push('', `TLS: ${tls.protocol} · ${tls.cipher}`)
+  if (tls?.certificate) {
+    const c = tls.certificate
+    lines.push(`Certificate: ${c.subject}`, `Issuer: ${c.issuer}`, `Valid: ${c.notBefore} → ${c.notAfter}`,
+      `SAN: ${c.san.join(', ')}`, `Chain: ${c.chainStatus}`)
+  }
+  return lines.filter((l) => l !== null && l !== undefined && l !== false).join('\n')
+}
+
 const presets = [
   { label: 'STARTTLS 587', port: 587, security: 'starttls' },
   { label: 'SSL/TLS 465', port: 465, security: 'tls' },
@@ -41,10 +77,66 @@ const presets = [
 ]
 
 export default function Smtp() {
-  const [form, setForm] = useState(load)
+  const [profiles, setProfiles] = useState(() => kvGet(PROFILES_KEY, []))
+  const [activeId, setActiveId] = useState(() => {
+    const id = kvGet(ACTIVE_KEY, null)
+    return kvGet(PROFILES_KEY, []).some((p) => p.id === id) ? id : null
+  })
+  const [form, setForm] = useState(() => {
+    const p = kvGet(PROFILES_KEY, []).find((x) => x.id === kvGet(ACTIVE_KEY, null))
+    return p ? { ...defaults, ...p.settings, password: '' } : load()
+  })
   const [result, setResult] = useState(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const [nameDialog, setNameDialog] = useState(null) // { mode: 'new' | 'rename', name }
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
+
+  const active = profiles.find((p) => p.id === activeId) || null
+  const dirty = !!active && !sameSettings(form, { ...defaults, ...active.settings })
+
+  const commitProfiles = (next) => { setProfiles(next); kvSet(PROFILES_KEY, next) }
+  const chooseProfile = (id) => { setActiveId(id); kvSet(ACTIVE_KEY, id) }
+
+  function selectProfile(id) {
+    if (id === (activeId || '')) return
+    if (dirty && !confirm(`Discard the unsaved changes to "${active.name}"?`)) return
+    if (!id) return chooseProfile(null) // keep the current form as an unsaved one
+    const p = profiles.find((x) => x.id === id)
+    if (!p) return
+    setForm({ ...defaults, ...p.settings, password: '' }) // the password is typed again for each profile
+    setResult(null)
+    setScan(null)
+    chooseProfile(id)
+  }
+
+  function saveProfile() {
+    if (!active) return setNameDialog({ mode: 'new', name: '' })
+    commitProfiles(profiles.map((p) => (p.id === active.id ? { ...p, settings: settingsOf(form) } : p)))
+    toast(`Saved "${active.name}"`, 'success')
+  }
+
+  function confirmName() {
+    const name = nameDialog.name.trim()
+    if (!name) return
+    if (nameDialog.mode === 'rename') {
+      commitProfiles(profiles.map((p) => (p.id === active.id ? { ...p, name } : p)))
+    } else {
+      const p = { id: uid(), name, settings: settingsOf(form) }
+      commitProfiles([...profiles, p])
+      chooseProfile(p.id)
+    }
+    setNameDialog(null)
+  }
+
+  function removeProfile() {
+    if (!active || !confirm(`Delete the profile "${active.name}"? The form keeps its current values.`)) return
+    commitProfiles(profiles.filter((p) => p.id !== active.id))
+    chooseProfile(null)
+  }
+
+  const nameTaken = nameDialog && profiles.some((p) => p.name.toLowerCase() === nameDialog.name.trim().toLowerCase()
+    && !(nameDialog.mode === 'rename' && p.id === activeId))
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }))
   const text = (key) => ({ value: form[key], onChange: (e) => set(key, e.target.value) })
@@ -95,21 +187,30 @@ export default function Smtp() {
     setScanning(false)
   }
 
-  const valid = form.host.trim() && (!form.send || (form.from.trim() && form.to.trim()))
+  // With a login that is an address, an empty From falls back to it: most servers only accept their own address.
+  const fromAddress = form.from.trim() || (form.authenticate && form.username.includes('@') ? form.username.trim() : '')
+  const valid = form.host.trim() && (!form.send || (fromAddress && form.to.trim()))
+  const missing = !form.host.trim() ? 'Enter a host.'
+    : form.send && !fromAddress ? 'Enter a From address.'
+    : form.send && !form.to.trim() ? 'Enter a To address.'
+    : form.authenticate && !form.username.trim() ? 'Enter a username.' : ''
 
   async function start() {
-    if (!valid) return
+    if (!valid || busy) return
     const { password, ...persist } = form
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(persist)) } catch { /* ignore */ }
     setResult(null)
     await run(
-      () => smtpApi.test({ ...form, port: Number(form.port) || 25, timeoutSeconds: Number(form.timeoutSeconds) || 20 }),
+      () => smtpApi.test({ ...form, from: fromAddress, port: Number(form.port) || 25, timeoutSeconds: Number(form.timeoutSeconds) || 20 }),
       { onSuccess: setResult },
     )
   }
 
+  const copyReport = () => navigator.clipboard.writeText(reportText(result))
+    .then(() => toast('Report copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
+
   return (
-    <div>
+    <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.tagName !== 'BUTTON') { e.preventDefault(); start() } }}>
       <PageHeader
         title="SMTP"
         subtitle="Test an SMTP server and see every step of the conversation."
@@ -125,12 +226,40 @@ export default function Smtp() {
               title="Probe every valid port / security / TLS version combination">
               <ScanSearch /> {scanning ? 'Scanning…' : 'Test all configurations'}
             </button>
-            <button className="btn btn-primary" onClick={start} disabled={!valid || busy}>
-            <Play /> {busy ? 'Testing…' : 'Run test'}
+            <button className="btn btn-primary" onClick={start} disabled={!valid || busy}
+              title={missing || 'Run the test (Ctrl+Enter)'}>
+              <Play /> {busy ? 'Testing…' : 'Run test'}
             </button>
           </>
         }
       />
+
+      <div className="section">
+        <h2 className="section-title">Profile</h2>
+        <div className="flex gap-6 items-center wrap">
+          <select className="input" style={{ minWidth: 240 }} value={activeId || ''} onChange={(e) => selectProfile(e.target.value)}>
+            <option value="">{profiles.length ? '(no profile — unsaved settings)' : '(no profiles yet)'}</option>
+            {[...profiles].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+          <button className="btn btn-secondary btn-sm" onClick={saveProfile} disabled={!!active && !dirty}
+            title={active ? 'Save the changes to this profile' : 'Save the current settings as a new profile'}>
+            <Save /> {active ? 'Save' : 'Save as profile…'}
+          </button>
+          {active && (
+            <>
+              <button className="btn btn-secondary btn-sm" onClick={() => setNameDialog({ mode: 'new', name: `${active.name} copy` })}
+                title="Save the current settings as a new profile"><Plus /> Save as new…</button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Rename"
+                onClick={() => setNameDialog({ mode: 'rename', name: active.name })}><Pencil /></button>
+              <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete profile" onClick={removeProfile}><Trash2 /></button>
+            </>
+          )}
+          {dirty && <span className="text-secondary">Unsaved changes</span>}
+        </div>
+        <div className="hint">Profiles keep everything except the password, which you type again for each test.</div>
+      </div>
 
       <div className="section">
         <h2 className="section-title">Server</h2>
@@ -196,7 +325,13 @@ export default function Smtp() {
             </div>
             <div className="field">
               <label>Password</label>
-              <input type="password" {...text('password')} autoComplete="new-password" />
+              <div className="flex gap-6 items-center">
+                <input type={showPassword ? 'text' : 'password'} style={{ flex: 1 }} {...text('password')} autoComplete="new-password" />
+                <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => setShowPassword((s) => !s)}
+                  title={showPassword ? 'Hide password' : 'Show password'}>
+                  {showPassword ? <EyeOff /> : <Eye />}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -214,7 +349,7 @@ export default function Smtp() {
             <div className="grid-2 mt-8">
               <div className="field">
                 <label>From</label>
-                <input {...text('from')} placeholder="me@example.com" />
+                <input {...text('from')} placeholder={form.authenticate && form.username.includes('@') ? form.username : 'me@example.com'} />
               </div>
               <div className="field">
                 <label>To</label>
@@ -237,7 +372,21 @@ export default function Smtp() {
       </div>
 
       {scan && <ScanResults rows={scan} />}
-      {result && <Result result={result} />}
+      {result && <Result result={result} onCopy={copyReport} />}
+
+      {nameDialog && (
+        <Dialog title={nameDialog.mode === 'rename' ? 'Rename profile' : 'New profile'} onClose={() => setNameDialog(null)}
+          footer={<><button className="btn btn-secondary" onClick={() => setNameDialog(null)}>Cancel</button>
+            <button className="btn btn-primary" onClick={confirmName} disabled={!nameDialog.name.trim() || nameTaken}>Save</button></>}>
+          <div className="field">
+            <label>Name</label>
+            <input className="input" autoFocus value={nameDialog.name}
+              onChange={(e) => setNameDialog({ ...nameDialog, name: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Enter' && nameDialog.name.trim() && !nameTaken) { e.stopPropagation(); confirmName() } }} />
+            {nameTaken && <div className="hint">A profile with this name already exists.</div>}
+          </div>
+        </Dialog>
+      )}
     </div>
   )
 }
@@ -280,13 +429,16 @@ function ScanResults({ rows }) {
   )
 }
 
-function Result({ result }) {
+function Result({ result, onCopy }) {
   const { server } = result
   const tls = server?.tls
   const cert = tls?.certificate
   return (
     <div className="section">
-      <h2 className="section-title">Result</h2>
+      <h2 className="section-title flex gap-8 items-center">
+        Result
+        <button className="btn btn-ghost btn-sm" onClick={onCopy} title="Copy every step and reply as text"><Copy /> Copy report</button>
+      </h2>
       <p style={{ fontWeight: 600, color: result.success ? 'var(--success, #16a34a)' : 'var(--danger, #dc2626)' }}>
         {result.success ? 'Success' : 'Failed'} — {result.summary} ({result.durationMs} ms)
       </p>

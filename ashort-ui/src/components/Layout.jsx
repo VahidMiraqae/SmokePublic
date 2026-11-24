@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { Sun, Moon, Settings } from 'lucide-react'
-import { navLinks } from '../sections.js'
+import { homeLink, navGroups, settingsLinks } from '../sections.js'
 import { getTheme, applyTheme } from '../theme.js'
 import { serviceApi } from '../api.js'
 import { useToast } from './Toast.jsx'
@@ -70,15 +70,24 @@ export default function Layout() {
           </div>
         </div>
         <nav>
-          {navLinks.map((link) => {
-            const Icon = link.icon
-            return (
-              <NavLink key={link.to} to={link.to} end={link.end}>
-                {Icon && <Icon />}
-                {link.label}
-              </NavLink>
-            )
-          })}
+          <NavLink to={homeLink.to} end={homeLink.end}>
+            <homeLink.icon />
+            {homeLink.label}
+          </NavLink>
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              <div className="nav-group-title">{group.label}</div>
+              {group.links.map((link) => {
+                const Icon = link.icon
+                return (
+                  <NavLink key={link.to} to={link.to} end={link.end}>
+                    {Icon && <Icon />}
+                    {link.label}
+                  </NavLink>
+                )
+              })}
+            </div>
+          ))}
         </nav>
       </aside>
       <main className="content">
@@ -102,6 +111,18 @@ export default function Layout() {
             Run at Startup
           </label>
           <div className="hint">Start AShort automatically when you sign in to Windows.</div>
+          <div className="nav-group-title">Admin pages</div>
+          <div className="settings-links">
+            {settingsLinks.map((link) => {
+              const Icon = link.icon
+              return (
+                <NavLink key={link.to} to={link.to} onClick={() => setSettingsOpen(false)}>
+                  {Icon && <Icon />}
+                  {link.label}
+                </NavLink>
+              )
+            })}
+          </div>
         </Dialog>
       )}
     </div>

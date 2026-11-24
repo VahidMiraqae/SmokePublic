@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Copy } from 'lucide-react'
+import { timeTrackerApi } from '../api.js'
+import { kvGet } from '../lib/serverStore.js'
+import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm } from '../lib/usagePlanner.js'
+import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
+import { useToast } from './Toast.jsx'
+
+const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
+const title = { fontWeight: 600, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }
+const toneColor = { ok: '#16a34a', warn: '#d97706', danger: '#dc2626' }
+const hms = (sec) => {
+  sec = Math.max(0, Math.floor(sec))
+  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+function Widget({ name, to, children }) {
+  return (
+    <div style={card}>
+      <div style={title}><span>{name}</span><Link to={to} className="text-secondary">Open</Link></div>
+      {children}
+    </div>
+  )
+}
+
+// Next start time for each window, from the same planner the Usage page uses.
+export function UsageWidget() {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30 * 1000)
+    return () => clearInterval(t)
+  }, [])
+  const saved = kvGet(USAGE_KEY, {})
+  const data = {
+    five: { ...DEFAULT.five, ...saved.five },
+    week: { ...DEFAULT.week, ...saved.week },
+    active: { ...DEFAULT.active, ...saved.active },
+  }
+  return (
+    <Widget name="Usage" to="/usage">
+      {WINDOWS.map((win) => {
+        const a = analyse(win, data[win.key], now, data.active)
+        return (
+          <div key={win.key} style={{ marginBottom: 10 }}>
+            <div className="text-secondary">{win.label}</div>
+            {!a || a.tooFar || a.noActive ? (
+              <div className="text-secondary">{a?.noActive ? 'No active hours in this window.' : 'Set it on the Usage page.'}</div>
+            ) : (
+              <>
+                <div>
+                  <span style={{ fontSize: 22, fontWeight: 600 }}>{a.now ? 'Now' : fmt(a.resumeAt, now)}</span>
+                  <span className="text-secondary"> {a.now ? 'continue' : 'start using next'} · {a.used.toFixed(0)}% used · reset in {hm(a.left)}</span>
+                </div>
+                <div style={{ color: toneColor[a.status.tone] }}>{a.status.text}</div>
+              </>
+            )}
+          </div>
+        )
+      })}
+    </Widget>
+  )
+}
+
+// Today's Time Tracker status, read-only. Refreshes every 15 seconds like the Time page.
+export function TimeWidget() {
+  const [snap, setSnap] = useState(null)
+  const [error, setError] = useState('')
+  const [fetchedAt, setFetchedAt] = useState(0)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const load = () => timeTrackerApi.status()
+      .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
+      .catch((e) => setError(e.message))
+    load()
+    const a = setInterval(load, 15000)
+    const b = setInterval(() => setNow(Date.now()), 1000)
+    return () => { clearInterval(a); clearInterval(b) }
+  }, [])
+  const since = (now - fetchedAt) / 1000
+  const STATUS = ['Not started', 'Working', 'On break', 'Day ended']
+  return (
+    <Widget name="Time" to="/timetracker">
+      {error && <div style={{ color: '#dc2626' }}>{error}</div>}
+      {snap && (
+        <>
+          <div style={{ fontSize: 22, fontWeight: 600 }}>{STATUS[snap.status] || 'Unknown'}</div>
+          <div className="text-secondary">
+            Worked {hms(snap.totalWorkSeconds + (snap.status === 1 ? since : 0))} · breaks {snap.breakCount}
+          </div>
+        </>
+      )}
+    </Widget>
+  )
+}
+
+// Open todos. Ticking one marks it done, the same save the Todos page makes.
+export function TodosWidget() {
+  const toast = useToast()
+  const [list, setList] = useState(loadTodos)
+  useEffect(() => {
+    const r = () => setList(loadTodos())
+    window.addEventListener(TODOS_EVENT, r)
+    return () => window.removeEventListener(TODOS_EVENT, r)
+  }, [])
+  const open = list.filter((t) => !t.done).slice(0, 6)
+  const toggle = (t) => mutateTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))
+    .catch((e) => toast(`Todo not saved: ${e.message}`, 'error'))
+  return (
+    <Widget name={`Todos (${list.filter((t) => !t.done).length} open)`} to="/todos">
+      {open.length === 0 && <div className="text-secondary">Nothing open.</div>}
+      {open.map((t) => (
+        <label key={t.id} className="flex gap-8 items-center" style={{ padding: '3px 0' }}>
+          <input type="checkbox" checked={false} onChange={() => toggle(t)} />
+          <span>{t.text}</span>
+        </label>
+      ))}
+    </Widget>
+  )
+}
+
+// Snippets you can copy with one click.
+export function SnippetsWidget() {
+  const toast = useToast()
+  const list = kvGet('ashort.snippets', [])
+  const copy = (s) => navigator.clipboard.writeText(s.text)
+    .then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
+  return (
+    <Widget name="Snippets" to="/snippets">
+      {list.length === 0 && <div className="text-secondary">No snippets yet.</div>}
+      {list.slice(0, 6).map((s) => (
+        <div key={s.id} className="flex gap-8 items-center" style={{ justifyContent: 'space-between', padding: '3px 0' }}>
+          <span>{s.name}</span>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => copy(s)} title="Copy"><Copy /></button>
+        </div>
+      ))}
+    </Widget>
+  )
+}

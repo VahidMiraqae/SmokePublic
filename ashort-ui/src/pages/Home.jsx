@@ -4,6 +4,7 @@ import { probeBackends } from '../api.js'
 import PageHeader from '../components/PageHeader.jsx'
 import StatusDot from '../components/StatusDot.jsx'
 import ListRow from '../components/ListRow.jsx'
+import { UsageWidget, TimeWidget, TodosWidget, SnippetsWidget } from '../components/HomeWidgets.jsx'
 
 const MANAGER_OPENAPI = 'http://127.0.0.1:5252/swagger/v1/swagger.json'
 
@@ -77,6 +78,13 @@ export default function Home() {
         {managerOnline === false && (
           <p className="text-secondary mt-8">The service is not installed or not running.</p>
         )}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
+        <UsageWidget />
+        <TimeWidget />
+        <TodosWidget />
+        <SnippetsWidget />
       </div>
     </div>
   )

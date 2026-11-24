@@ -125,6 +125,11 @@ body {
 .btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .sidebar a { display: flex; align-items: center; gap: 9px; }
 .sidebar a svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.nav-group-title { margin: 14px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary, #6b7280); }
+.settings-links { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.settings-links a { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.settings-links a:hover { background: #f3f4f6; }
+.settings-links a svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .list-row .text-secondary svg { width: 13px; height: 13px; vertical-align: -2px; }
 .icon-muted { color: var(--text-secondary); }
 

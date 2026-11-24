@@ -1,40 +1,62 @@
-import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator } from 'lucide-react'
+import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator, Gauge } from 'lucide-react'
 
+// Navigation is grouped. "Daily" holds what is used most days; "Work" holds
+// development tools; "Tools" holds utilities and calculators. Occasional
+// admin pages live in the Settings dialog (settingsLinks) so the sidebar stays short.
+// Every page is still reachable from the command palette (navLinks).
 
+export const homeLink = { to: '/', label: 'Home', end: true, icon: HomeIcon }
 
-// Flat, persistent navigation. No groups, no nesting; every destination
-// is one click from anywhere.
+export const navGroups = [
+  {
+    label: 'Daily',
+    links: [
+      { to: '/timetracker', label: 'Time', icon: Timer },
+      { to: '/usage', label: 'Usage', icon: Gauge },
+      { to: '/todos', label: 'Todos', icon: ListChecks },
+      { to: '/notes', label: 'Notes', icon: StickyNote },
+      { to: '/clipboard', label: 'Clipboard', icon: Clipboard },
+      { to: '/snippets', label: 'Snippets', icon: Code2 },
+      { to: '/clocks', label: 'Clocks', icon: Clock },
+      { to: '/shortcuts', label: 'Shortcuts', icon: Rocket },
+    ],
+  },
+  {
+    label: 'Work',
+    links: [
+      { to: '/hoster', label: 'Hoster', icon: Server },
+      { to: '/git', label: 'Git', icon: GitBranch },
+      { to: '/jira', label: 'Jira', icon: ClipboardList },
+      { to: '/turns', label: 'Turns', icon: Repeat },
+      { to: '/automation', label: 'Automation', end: true, icon: Workflow },
+      { to: '/http', label: 'HTTP', icon: Send },
+      { to: '/json', label: 'JSON', icon: Braces },
+    ],
+  },
+  {
+    label: 'Tools',
+    links: [
+      { to: '/tools', label: 'Tools', icon: Wrench },
+      { to: '/vault', label: 'Vault', icon: KeyRound },
+      { to: '/engineering', label: 'Engineering', icon: Calculator },
+      { to: '/gears', label: 'Gears', icon: Cog },
+      { to: '/meriam', label: 'Static Meriam', icon: Ruler },
+    ],
+  },
+]
 
-export const navLinks = [
-  { to: '/', label: 'Home', end: true, icon: HomeIcon },
-  { to: '/hoster', label: 'Hoster', icon: Server },
-  { to: '/git', label: 'Git', icon: GitBranch },
-  { to: '/jira', label: 'Jira', icon: ClipboardList },
-  { to: '/turns', label: 'Turns', icon: Repeat },
-
-  { to: '/automation', label: 'Automation', end: true, icon: Workflow },
-
-  { to: '/timetracker', label: 'Time', icon: Timer },
-  { to: '/clipboard', label: 'Clipboard', icon: Clipboard },
-  { to: '/snippets', label: 'Snippets', icon: Code2 },
-  { to: '/tools', label: 'Tools', icon: Wrench },
-  { to: '/vault', label: 'Vault', icon: KeyRound },
-  { to: '/notifications', label: 'Notifications', icon: History },
-  { to: '/backup', label: 'Backup', icon: Archive },
-  { to: '/share', label: 'Share', icon: FolderUp },
-  { to: '/todos', label: 'Todos', icon: ListChecks },
-  { to: '/http', label: 'HTTP', icon: Send },
-  { to: '/clocks', label: 'Clocks', icon: Clock },
-  { to: '/notes', label: 'Notes', icon: StickyNote },
-  { to: '/shortcuts', label: 'Shortcuts', icon: Rocket },
-  { to: '/json', label: 'JSON', icon: Braces },
-  { to: '/smtp', label: 'SMTP', icon: Mail },
-  { to: '/meriam', label: 'Static Meriam', icon: Ruler },
-  { to: '/gears', label: 'Gears', icon: Cog },
-  { to: '/engineering', label: 'Engineering', icon: Calculator },
+// Occasional pages, opened from the Settings dialog.
+export const settingsLinks = [
   { to: '/service', label: 'Service', icon: Cpu },
   { to: '/env', label: 'Environment', icon: Variable },
   { to: '/ports', label: 'Ports', icon: Network },
+  { to: '/notifications', label: 'Notifications', icon: History },
+  { to: '/backup', label: 'Backup', icon: Archive },
+  { to: '/share', label: 'Share', icon: FolderUp },
   { to: '/trash', label: 'Trash', icon: Trash2 },
+  { to: '/smtp', label: 'SMTP', icon: Mail },
   { to: '/toast', label: 'Toast', icon: Bell },
 ]
+
+// Every destination, for the command palette.
+export const navLinks = [homeLink, ...navGroups.flatMap((g) => g.links), ...settingsLinks]

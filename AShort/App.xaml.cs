@@ -78,8 +78,8 @@ public partial class App : System.Windows.Application
         AShort.Data.ClipboardHistory.Start();
         AShort.Data.TodoReminders.Start();
 
+        // Start in the tray: the window stays hidden until opened from the tray icon.
         _mainWindow = new MainWindow();
-        _mainWindow.Show();
 
         if (_startupError is not null)
         {

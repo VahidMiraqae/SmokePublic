@@ -48,6 +48,22 @@ export function kvGet(key, fallback) {
   return key in cache && cache[key] !== null ? cache[key] : fallback
 }
 
+// Pulls a value that another writer (another window, or an API call such as /api/usage/report) saved after this
+// page loaded. Skipped while this page has a change of its own waiting or in flight, so nothing it typed is lost.
+// Resolves true when the cached value was replaced.
+export async function kvRefresh(key) {
+  if (key in pending || saving[key] || blocked[key]) return false
+  try {
+    const { value, tag } = await dataApi.getVersioned(key)
+    if (key in pending || saving[key] || tag === tags[key]) return false // changed here meanwhile, or nothing new
+    cache[key] = value
+    tags[key] = tag
+    return true
+  } catch {
+    return false // offline right now; the next refresh tries again
+  }
+}
+
 export function kvSet(key, value) {
   cache[key] = value
   pending[key] = value
