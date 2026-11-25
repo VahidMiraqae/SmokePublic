@@ -21,8 +21,8 @@ function coilPoints(x1, y1, x2, y2) {
   return pts.map((p) => p.join(',')).join(' ')
 }
 
-const ink = { stroke: 'currentColor', strokeWidth: 2, fill: 'none' }
-const label = { fontSize: 14, fill: 'currentColor', fontFamily: 'Georgia, serif' }
+const ink = { stroke: '#1f2937', strokeWidth: 2, fill: 'none' }
+const label = { fontSize: 14, fill: '#1f2937', fontFamily: 'Georgia, serif' }
 
 function Arrow({ x1, y1, x2, y2 }) {
   // Arrowhead at (x2, y2), pointing along the line from (x1, y1).
@@ -36,7 +36,7 @@ function Arrow({ x1, y1, x2, y2 }) {
   return (
     <g>
       <line x1={x1} y1={y1} x2={bx} y2={by} {...ink} />
-      <polygon points={`${x2},${y2} ${bx - uy * 4},${by + ux * 4} ${bx + uy * 4},${by - ux * 4}`} fill="currentColor" />
+      <polygon points={`${x2},${y2} ${bx - uy * 4},${by + ux * 4} ${bx + uy * 4},${by - ux * 4}`} fill="#1f2937" />
     </g>
   )
 }
@@ -45,10 +45,10 @@ export default function SpringMassDiagram({ orientation = 'vertical', kLabel = '
   if (orientation === 'horizontal') {
     return (
       <svg viewBox="0 0 560 300" width="100%" role="img" aria-label="Spring-mass system">
-        <rect x="60" y="110" width="12" height="80" fill="currentColor" opacity="0.35" />
+        <rect x="60" y="110" width="12" height="80" fill="#1f2937" opacity="0.35" />
         <line x1="50" y1="175" x2="340" y2="175" {...ink} />
         <polyline points={coilPoints(72, 150, 240, 150)} {...ink} />
-        <rect x="240" y="125" width="80" height="50" fill="#c9a77c" stroke="currentColor" strokeWidth="2" />
+        <rect x="240" y="125" width="80" height="50" fill="#c9a77c" stroke="#1f2937" strokeWidth="2" />
         <text x="280" y="155" textAnchor="middle" style={label}>{massLabel}</text>
         <text x="130" y="135" textAnchor="middle" style={label}>{kLabel}</text>
         <Arrow x1={260} y1={98} x2={380} y2={98} />
@@ -58,14 +58,14 @@ export default function SpringMassDiagram({ orientation = 'vertical', kLabel = '
   }
   return (
     <svg viewBox="0 0 560 300" width="100%" role="img" aria-label="Spring-mass system">
-      <rect x="180" y="24" width="200" height="8" fill="currentColor" opacity="0.35" />
+      <rect x="180" y="24" width="200" height="8" fill="#1f2937" opacity="0.35" />
       <polyline points={coilPoints(280, 32, 280, 150)} {...ink} />
-      <rect x="240" y="150" width="80" height="50" fill="#c9a77c" stroke="currentColor" strokeWidth="2" />
+      <rect x="240" y="150" width="80" height="50" fill="#c9a77c" stroke="#1f2937" strokeWidth="2" />
       <text x="280" y="180" textAnchor="middle" style={label}>{massLabel}</text>
       <text x="310" y="100" style={label}>{kLabel}</text>
       {showEquilibrium ? (
         <g>
-          <line x1="150" y1="150" x2="410" y2="150" stroke="currentColor" strokeWidth="1" strokeDasharray="6 5" />
+          <line x1="150" y1="150" x2="410" y2="150" stroke="#1f2937" strokeWidth="1" strokeDasharray="6 5" />
           <text x="150" y="143" style={label}>equilibrium</text>
         </g>
       ) : null}

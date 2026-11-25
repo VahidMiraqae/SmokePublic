@@ -5,6 +5,7 @@ import PlateCanvas from '../components/PlateCanvas.jsx'
 import Whiteboard from "../components/Whiteboard.jsx"
 import AnswerCheck from '../components/AnswerCheck.jsx'
 import SpringMassDiagram from '../components/SpringMassDiagram.jsx'
+import ProblemFigure from '../components/ProblemFigure.jsx'
 
 export default function ProblemPage() {
   const { chapterId, problemId } = useParams()
@@ -33,6 +34,8 @@ export default function ProblemPage() {
           {problem.diagram ? (
             problem.diagram.spring ? (
               <Whiteboard key={problem.id}><SpringMassDiagram {...problem.diagram.spring} /></Whiteboard>
+            ) : problem.diagram.figure ? (
+              <Whiteboard key={problem.id}><ProblemFigure {...problem.diagram} /></Whiteboard>
             ) : problem.diagram.forces ? (
               <Whiteboard key={problem.id}><VectorCanvas {...problem.diagram} /></Whiteboard>
             ) : (
