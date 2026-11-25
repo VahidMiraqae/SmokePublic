@@ -1,8 +1,9 @@
 import { Link, useParams } from 'react-router-dom'
-import { chapters } from '../data/chapters.js'
+import { useMeriam } from '../context.js'
 
 export default function ChapterPage() {
   const { chapterId } = useParams()
+  const { base, chapters } = useMeriam()
   const chapter = chapters.find((c) => c.id === chapterId)
 
   if (!chapter) return <p className="mer-muted">Chapter not found.</p>
@@ -24,7 +25,7 @@ export default function ChapterPage() {
       ) : (
         <div className="problem-list">
           {chapter.problems.map((p) => (
-            <Link key={p.id} to={`/meriam/ch/${chapter.id}/p/${p.id}`} className="problem-card">
+            <Link key={p.id} to={`${base}/ch/${chapter.id}/p/${p.id}`} className="problem-card">
               <span className="problem-label">{p.label}</span>
               <span className="problem-title">{p.title}</span>
               <span className={`difficulty ${p.difficulty.toLowerCase()}`}>{p.difficulty}</span>

@@ -48,20 +48,20 @@ public class AshortTokenAuthMiddleware
             return;
         }
 
-        if (path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase))
+        // LAN visitors need no token. The section allowlist decides what they can reach, and they can only read.
+        if (context.Request.Method is not ("GET" or "HEAD"))
         {
-            await _next(context);
+            context.Response.StatusCode = 403;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("{\"error\":{\"code\":\"ERR_LAN_READ_ONLY\",\"message\":\"The network view is read-only.\"}}");
             return;
         }
 
-        var authHeader = context.Request.Headers.Authorization.ToString();
-        if (string.IsNullOrEmpty(authHeader) || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                System.Text.Encoding.UTF8.GetBytes(authHeader),
-                System.Text.Encoding.UTF8.GetBytes($"Bearer {_token}")))
+        if (!LanAccess.IsAllowed(path))
         {
-            context.Response.StatusCode = 401;
+            context.Response.StatusCode = 403;
             context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync("{\"error\":{\"code\":\"ERR_UNAUTHORIZED\",\"message\":\"Invalid or missing bearer token.\"}}");
+            await context.Response.WriteAsync("{\"error\":{\"code\":\"ERR_LAN_SECTION_OFF\",\"message\":\"This section is not shared on the network.\"}}");
             return;
         }
 

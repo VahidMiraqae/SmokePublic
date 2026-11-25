@@ -1,4 +1,4 @@
-import { Home as HomeIcon, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator, Gauge } from 'lucide-react'
+import { Home as HomeIcon, Share2, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator, Gauge } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators. Occasional
@@ -41,6 +41,7 @@ export const navGroups = [
       { to: '/engineering', label: 'Engineering', icon: Calculator },
       { to: '/gears', label: 'Gears', icon: Cog },
       { to: '/meriam', label: 'Static Meriam', icon: Ruler },
+      { to: '/dynmeriam', label: 'Dynamic Meriam', icon: Calculator },
     ],
   },
 ]
@@ -56,6 +57,7 @@ export const settingsLinks = [
   { to: '/trash', label: 'Trash', icon: Trash2 },
   { to: '/smtp', label: 'SMTP', icon: Mail },
   { to: '/toast', label: 'Toast', icon: Bell },
+  { to: '/lan', label: 'LAN access', icon: Share2 },
 ]
 
 // Every destination, for the command palette.

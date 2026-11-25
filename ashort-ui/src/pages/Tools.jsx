@@ -6,6 +6,15 @@ import { useToast } from '../components/Toast.jsx'
 const b64enc = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)))
 const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')), (c) => c.charCodeAt(0)))
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+// crypto.randomUUID exists only in secure contexts, so a LAN visit over plain http needs this fallback.
+const uuid = () => {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = hex(b)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
 const area = { className: 'input', rows: 6, spellCheck: false, style: { width: '100%', fontFamily: 'monospace' } }
 
 function Out({ value, error }) {
@@ -53,6 +62,8 @@ function Hash() {
   const [t, setT] = useState('')
   const [out, setOut] = useState('')
   useEffect(() => {
+    // crypto.subtle exists only in secure contexts, so a plain-http network visit has no hashing.
+    if (!crypto.subtle) { setOut('Hashing needs a secure connection, so it is not available here.'); return undefined }
     let live = true
     const data = new TextEncoder().encode(t)
     Promise.all(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'].map((a) => crypto.subtle.digest(a, data).then((d) => `${a}\n${hex(d)}`)))
@@ -65,7 +76,7 @@ function Hash() {
 function Generate() {
   const [n, setN] = useState(0)
   const [len, setLen] = useState(20)
-  const guids = useMemo(() => Array.from({ length: 5 }, () => crypto.randomUUID()).join('\n'), [n]) // eslint-disable-line react-hooks/exhaustive-deps
+  const guids = useMemo(() => Array.from({ length: 5 }, uuid).join('\n'), [n]) // eslint-disable-line react-hooks/exhaustive-deps
   const pw = useMemo(() => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_'
     return Array.from(crypto.getRandomValues(new Uint32Array(len)), (x) => chars[x % chars.length]).join('')

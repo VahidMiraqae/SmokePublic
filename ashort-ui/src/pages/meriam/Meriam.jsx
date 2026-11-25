@@ -4,22 +4,24 @@ import ChapterTabs from './components/ChapterTabs.jsx'
 import ChapterPage from './pages/ChapterPage.jsx'
 import ProblemPage from './pages/ProblemPage.jsx'
 import Calculator from './components/Calculator.jsx'
+import { MeriamContext } from './context.js'
 import './meriam.css'
 
 // "Static Meriam" section: mounted at /meriam/* by main.jsx. All links use the
 // BASE prefix; styles are scoped under .meriam (see meriam.css).
 export const BASE = '/meriam'
 
-export default function Meriam() {
-  const home = `${BASE}/ch/${chapters[0].id}`
+export default function Meriam({ base = BASE, list = chapters, title = 'Static Meriam', subtitle = 'Meriam & Kraige · one problem at a time, chapter by chapter' }) {
+  const home = `${base}/ch/${list[0].id}`
 
   return (
+    <MeriamContext.Provider value={{ base, chapters: list }}>
     <div className="meriam">
       <div className="mer-app">
         <div className="page-header">
           <div>
-            <h1>Static Meriam</h1>
-            <div className="subtitle">Meriam &amp; Kraige &#183; one problem at a time, chapter by chapter</div>
+            <h1>{title}</h1>
+            <div className="subtitle">{subtitle}</div>
           </div>
         </div>
 
@@ -38,5 +40,6 @@ export default function Meriam() {
         <Calculator />
       </div>
     </div>
+    </MeriamContext.Provider>
   )
 }

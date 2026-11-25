@@ -243,6 +243,12 @@ export const portsApi = {
   stopProcess: (pid) => request(backends.ashort, `/api/processes/${pid}`, { method: 'DELETE' }),
 }
 
+export const lanApi = {
+  get: () => request(backends.ashort, '/api/lan'),
+  allowed: () => request(backends.ashort, '/api/lan/allowed'),
+  save: (allowed) => request(backends.ashort, '/api/lan', { method: 'PUT', body: JSON.stringify({ allowed }) }),
+}
+
 export const trashApi = {
   list: () => request(backends.ashort, '/api/trash'),
   add: (entries) => request(backends.ashort, '/api/trash', { method: 'POST', body: JSON.stringify({ entries }) }),

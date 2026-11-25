@@ -34,7 +34,7 @@ public sealed class WebHost : IAsyncDisposable
 
         builder.Logging.ClearProviders();
 
-        builder.WebHost.UseUrls(BaseUrl);
+        builder.WebHost.UseUrls(BaseUrl, "http://0.0.0.0:5253");
 
         builder.Services.AddSingleton<HosterManager>();
         builder.Services.AddSingleton<JiraManager>();

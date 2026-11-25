@@ -1,13 +1,14 @@
 import { NavLink } from 'react-router-dom'
-import { chapters } from '../data/chapters.js'
+import { useMeriam } from '../context.js'
 
 export default function ChapterTabs() {
+  const { base, chapters } = useMeriam()
   return (
     <div className="tab-list">
       {chapters.map((ch) => (
         <NavLink
           key={ch.id}
-          to={`/meriam/ch/${ch.id}`}
+          to={`${base}/ch/${ch.id}`}
           className={({ isActive }) => 'mer-tab' + (isActive ? ' active' : '')}
         >
           <span className="tab-num">Ch {ch.number}</span>

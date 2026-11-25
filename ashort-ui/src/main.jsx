@@ -19,6 +19,7 @@ const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Service = lazy(() => import('./pages/Service.jsx'))
 const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
+const DynMeriam = lazy(() => import('./pages/dynmeriam/Dynamic.jsx'))
 const GearStudio = lazy(() => import('./pages/gear/GearStudio.jsx'))
 const Engineering = lazy(() => import('./pages/engineering/Engineering.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
@@ -42,6 +43,7 @@ const Environment = lazy(() => import('./pages/Environment.jsx'))
 const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
 const Share = lazy(() => import('./pages/Share.jsx'))
+const LanAccess = lazy(() => import('./pages/LanAccess.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -108,6 +110,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />
             <Route path="meriam/*" element={<Meriam />} />
+            <Route path="dynmeriam/*" element={<DynMeriam />} />
             <Route path="gears" element={<GearStudio />} />
             <Route path="engineering/*" element={<Engineering />} />
 
@@ -117,6 +120,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="ports" element={<Ports />} />
             <Route path="trash" element={<Trash />} />
             <Route path="share" element={<Share />} />
+            <Route path="lan" element={<LanAccess />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

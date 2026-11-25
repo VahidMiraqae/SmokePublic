@@ -107,8 +107,7 @@ export function analyse(win, cfg, now, sched) {
   let status
   if (remaining <= 0) status = { text: 'Allowance used up. Wait for the reset.', tone: 'danger' }
   else if (aheadBy > 5) status = { text: 'Too fast. Slow down now.', tone: 'danger' }
-  else if (aheadBy > 0) status = { text: 'Ahead of pace. Ease off.', tone: 'warn' }
-  else if (aheadBy > -RESERVE_PCT) status = { text: 'On pace. Keep the reserve.', tone: 'ok' }
+  else if (Math.abs(aheadBy) <= 5) status = { text: 'Near pace. Stay on the line.', tone: 'warn' }
   else status = { text: 'Under pace. Headroom left.', tone: 'ok' }
   return { resetAt, resumeAt, used: pct, remaining, left, elapsedPct, perHour, status, now: resumeAt <= now }
 }

@@ -1,20 +1,22 @@
 import { Link, useParams, Navigate } from 'react-router-dom'
-import { chapters } from '../data/chapters.js'
+import { useMeriam } from '../context.js'
 import VectorCanvas from '../components/VectorCanvas.jsx'
 import PlateCanvas from '../components/PlateCanvas.jsx'
 import Whiteboard from "../components/Whiteboard.jsx"
 import AnswerCheck from '../components/AnswerCheck.jsx'
+import SpringMassDiagram from '../components/SpringMassDiagram.jsx'
 
 export default function ProblemPage() {
   const { chapterId, problemId } = useParams()
+  const { base, chapters } = useMeriam()
   const chapter = chapters.find((c) => c.id === chapterId)
   const problem = chapter?.problems.find((p) => p.id === problemId)
 
-  if (!chapter || !problem) return <Navigate to={`/meriam/ch/${chapterId}`} replace />
+  if (!chapter || !problem) return <Navigate to={`${base}/ch/${chapterId}`} replace />
 
   return (
     <section>
-      <Link to={`/meriam/ch/${chapter.id}`} className="back">
+      <Link to={`${base}/ch/${chapter.id}`} className="back">
         &#8592; Chapter {chapter.number}
       </Link>
 
@@ -29,7 +31,9 @@ export default function ProblemPage() {
       <div className="problem-body">
         <div className="diagram">
           {problem.diagram ? (
-            problem.diagram.forces ? (
+            problem.diagram.spring ? (
+              <Whiteboard key={problem.id}><SpringMassDiagram {...problem.diagram.spring} /></Whiteboard>
+            ) : problem.diagram.forces ? (
               <Whiteboard key={problem.id}><VectorCanvas {...problem.diagram} /></Whiteboard>
             ) : (
               <Whiteboard key={problem.id}><PlateCanvas {...problem.diagram} /></Whiteboard>

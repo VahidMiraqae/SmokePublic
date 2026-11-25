@@ -56,12 +56,12 @@ export function UsageWidget() {
           <div key={win.key} style={{ marginBottom: 10 }}>
             <div className="text-secondary">{win.label}</div>
             {!a || a.tooFar || a.noActive ? (
-              <div className="text-secondary">{a?.noActive ? 'No active hours in this window.' : 'Set it on the Usage page.'}</div>
+              <div className="text-secondary">{a?.noActive ? 'No active hours.' : 'Not set.'}</div>
             ) : (
               <>
                 <div>
                   <span style={{ fontSize: 22, fontWeight: 600 }}>{a.now ? 'Now' : fmt(a.resumeAt, now)}</span>
-                  <span className="text-secondary"> {a.now ? 'continue' : 'start using next'} · {a.used.toFixed(0)}% used · reset in {hm(a.left)}</span>
+                  <span className="text-secondary" title={`Reset in ${hm(a.left)}`}> {a.now ? 'continue' : 'start using next'} · {a.used.toFixed(0)}% used</span>
                 </div>
                 <div style={{ color: toneColor[a.status.tone] }}>{a.status.text}</div>
               </>

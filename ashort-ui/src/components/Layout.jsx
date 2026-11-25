@@ -4,6 +4,7 @@ import { Sun, Moon, Settings } from 'lucide-react'
 import { homeLink, navGroups, settingsLinks } from '../sections.js'
 import { getTheme, applyTheme } from '../theme.js'
 import { serviceApi } from '../api.js'
+import { useLanNav, isShown } from '../lib/lanNav.js'
 import { useToast } from './Toast.jsx'
 import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
@@ -16,6 +17,11 @@ export default function Layout() {
   const [startup, setStartup] = useState(false)
   const [busy, setBusy] = useState(false)
   const toast = useToast()
+  const allowed = useLanNav()
+  const visibleGroups = navGroups
+    .map((g) => ({ ...g, links: g.links.filter((l) => isShown(l, allowed)) }))
+    .filter((g) => g.links.length > 0)
+  const visibleSettings = settingsLinks.filter((l) => isShown(l, allowed))
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -70,11 +76,13 @@ export default function Layout() {
           </div>
         </div>
         <nav>
-          <NavLink to={homeLink.to} end={homeLink.end}>
-            <homeLink.icon />
-            {homeLink.label}
-          </NavLink>
-          {navGroups.map((group) => (
+          {isShown(homeLink, allowed) && (
+            <NavLink to={homeLink.to} end={homeLink.end}>
+              <homeLink.icon />
+              {homeLink.label}
+            </NavLink>
+          )}
+          {visibleGroups.map((group) => (
             <div key={group.label}>
               <div className="nav-group-title">{group.label}</div>
               {group.links.map((link) => {
@@ -113,7 +121,7 @@ export default function Layout() {
           <div className="hint">Start AShort automatically when you sign in to Windows.</div>
           <div className="nav-group-title">Admin pages</div>
           <div className="settings-links">
-            {settingsLinks.map((link) => {
+            {visibleSettings.map((link) => {
               const Icon = link.icon
               return (
                 <NavLink key={link.to} to={link.to} onClick={() => setSettingsOpen(false)}>

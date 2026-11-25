@@ -87,35 +87,33 @@ function WindowCard({ win, cfg, onChange, now, sched }) {
         </div>
       )}
       <div className="field">
-        <label>Resets at</label>
+        <label title="Scroll over the hour or minute to change it.">Resets at</label>
         <TimeField value={cfg.time} now={now} onChange={(time) => set({ time })} />
-        <div className="hint">Scroll over the hour or minute to change it.</div>
       </div>
       <div className="field">
         <label>Used so far (%)</label>
         <input className="input" type="number" min="0" max="100" step="1" placeholder="e.g. 40" value={cfg.used}
           onChange={(e) => set({ used: e.target.value })} />
       </div>
-      {!a && <div className="text-secondary">Enter the reset time and the percent used.</div>}
       {a && a.tooFar && (
         <div className="text-secondary">
           {weekly
-            ? 'This time is more than a week away. Check the reset time.'
-            : 'This reset is more than 5 hours away, so the last one has probably passed. Enter the new reset time.'}
+            ? 'Reset is over a week away. Check it.'
+            : 'Reset is over 5 hours away. Enter the new one.'}
         </div>
       )}
-      {a && a.noActive && <div className="text-secondary">No active hours in this window. Check the active hours.</div>}
+      {a && a.noActive && <div className="text-secondary">No active hours in window.</div>}
       {a && !a.tooFar && !a.noActive && (
         <>
-          <div className="text-secondary">Resets {fmt(a.resetAt, now)} · time to reset</div>
+          <div className="text-secondary">Resets {fmt(a.resetAt, now)}</div>
           <div style={big}>{hm(a.left)}</div>
           <div className="text-secondary" style={{ margin: '10px 0 4px' }}>Used {a.used}% · {a.remaining}% left</div>
           <div style={bar}><div style={fill(a.used, toneColor[a.status.tone])} /></div>
-          <div className="text-secondary" style={{ margin: '10px 0 4px' }}>On pace now: {a.elapsedPct.toFixed(0)}%</div>
+          <div className="text-secondary" style={{ margin: '10px 0 4px' }} title="Share of the window's active time that has passed. Idle days do not count.">On pace: {a.elapsedPct.toFixed(0)}%</div>
           <div style={{ ...bar, marginBottom: 12 }}><div style={fill(a.elapsedPct, 'var(--accent)')} /></div>
-          <div className="text-secondary">Budget per active hour</div>
+          <div className="text-secondary" title="Share of the allowance you can use per active hour, keeping the 10% reserve.">Per active hour</div>
           <div style={{ ...big, fontSize: 22 }}>{a.perHour.toFixed(1)}%</div>
-          <div className="text-secondary" style={{ marginTop: 12 }}>{a.now ? 'Continue now' : 'Start using next'}</div>
+          <div className="text-secondary" style={{ marginTop: 12 }} title="Suggested time: when the window's passed share covers your usage plus a 10% reserve. Only active hours count.">{a.now ? 'Continue now' : 'Start using next'}</div>
           <div style={{ ...big, fontSize: 22, color: toneColor[a.now ? 'ok' : 'warn'] }}>
             {a.now ? 'Now' : fmt(a.resumeAt, now)}
           </div>
@@ -134,7 +132,7 @@ function ActiveHours({ value, now, onChange }) {
   })
   return (
     <div style={{ ...card, alignSelf: 'start' }}>
-      <div style={{ fontWeight: 600, marginBottom: 10 }}>Active hours</div>
+      <div style={{ fontWeight: 600, marginBottom: 10 }} title="Scroll over a box to change it.">Active hours</div>
       <div className="field">
         <label>Days</label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -156,7 +154,6 @@ function ActiveHours({ value, now, onChange }) {
           <TimeField value={value.end} now={now} onChange={(end) => set({ end })} />
         </div>
       </div>
-      <div className="hint">Scroll over a box to change it.</div>
     </div>
   )
 }
@@ -211,16 +208,15 @@ export default function Usage() {
 
   return (
     <>
-      <PageHeader title="Usage" subtitle="Find when to start using again so your allowance lasts until the reset."
+      <PageHeader title="Usage"
         actions={<>
-          <span className="text-secondary">Updated {fmt(now, now)}</span>
-          <button className="btn btn-secondary" onClick={refresh}><RefreshCw /> Refresh</button>
+          <button className="btn btn-secondary" onClick={refresh} title={`Updated ${fmt(now, now)}`}><RefreshCw /> Refresh</button>
           <button className="btn btn-secondary" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
         </>} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
         <div style={{ ...card, gridColumn: '1 / -1' }}>
-          <div style={{ fontWeight: 600, marginBottom: 10 }}>Whole usage</div>
-          {!whole && <div className="text-secondary">Enter a reset time and the percent used to see the whole usage.</div>}
+          <div style={{ fontWeight: 600, marginBottom: 10 }} title="Gap is real usage minus on pace, for the window furthest ahead. Above 0 is ahead.">Whole usage</div>
+          {!whole && <div className="text-secondary">No data yet.</div>}
           {whole && (
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, alignItems: 'end' }}>
@@ -240,7 +236,7 @@ export default function Usage() {
                 </div>
               </div>
               <div style={{ color: toneColor[whole.status.tone], fontWeight: 500, marginTop: 8 }}>
-                {whole.status.text} <span className="text-secondary">Set by {whole.label.toLowerCase()}.</span>
+                <span title={`Set by ${whole.label.toLowerCase()}`}>{whole.status.text}</span>
               </div>
             </>
           )}
@@ -251,11 +247,6 @@ export default function Usage() {
         ))}
         <ActiveHours value={data.active} now={now} onChange={(active) => setData({ ...data, active })} />
       </div>
-      <p className="text-secondary" style={{ marginTop: 12 }}>
-        The suggested time is when the share of the window that has passed covers the share of your allowance already used, plus a 10% reserve.
-        Starting then, your usage stays in step with the reset. Pace only counts your active days and hours,
-        so idle days do not make the weekly window look under-used.
-      </p>
     </>
   )
 }

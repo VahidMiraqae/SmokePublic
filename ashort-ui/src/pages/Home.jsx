@@ -23,8 +23,7 @@ function CopyPath({ path }) {
 
   return (
     <span className="spec-path">
-      <span className="spec-path-text">{path}</span>
-      <button className="btn btn-ghost btn-icon btn-sm" onClick={copy} title={copied ? 'Copied' : 'Copy API spec path'}>
+      <button className="btn btn-ghost btn-icon btn-sm" onClick={copy} title={copied ? 'Copied' : `Copy ${path}`}>
         {copied ? <Check /> : <Copy />}
       </button>
     </span>
@@ -45,7 +44,7 @@ function ServiceRow({ icon: Icon, name, detail, spec, online }) {
         </div>
       }
       trailing={
-        <span className="flex gap-6 items-center text-secondary">
+        <span className="flex gap-6 items-center text-secondary" title={online === false ? 'Not installed or not running.' : undefined}>
           <StatusDot running={!!online} />
           {online === null ? '…' : online ? 'online' : 'offline'}
         </span>
@@ -63,7 +62,7 @@ export default function Home() {
 
   return (
     <div>
-      <PageHeader title="Home" subtitle="Services available in this app." />
+      <PageHeader title="Home" />
 
       <div className="section">
         <div className="list">
@@ -75,9 +74,6 @@ export default function Home() {
             online={managerOnline}
           />
         </div>
-        {managerOnline === false && (
-          <p className="text-secondary mt-8">The service is not installed or not running.</p>
-        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>

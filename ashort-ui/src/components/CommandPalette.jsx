@@ -4,9 +4,11 @@ import { Search } from 'lucide-react'
 import { navLinks } from '../sections.js'
 import { jiraApi, notesApi, shortcutsApi } from '../api.js'
 import { loadTodos } from '../lib/todoWatcher.js'
+import { useLanNav, isShown } from '../lib/lanNav.js'
 
 // Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
 export default function CommandPalette() {
+  const allowed = useLanNav()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
@@ -48,14 +50,14 @@ export default function CommandPalette() {
     ] : [{ key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') }]
     const all = [
       ...jira,
-      ...navLinks.map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
+      ...navLinks.filter((l) => isShown(l, allowed)).map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
       ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => shortcutsApi.run(s.id).catch(() => {}) })),
       ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.body || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.body}`, run: () => nav('/notes') })),
       ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
     ]
     const s = q.trim().toLowerCase()
     return (s ? all.filter((i) => `${i.label} ${i.text || ''}`.toLowerCase().includes(s)) : all).slice(0, 12)
-  }, [q, data, nav])
+  }, [q, data, nav, allowed])
 
   if (!open) return null
   const go = (i) => { if (i) { setOpen(false); i.run() } }

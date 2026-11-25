@@ -1,4 +1,4 @@
-import { dataApi } from '../api.js'
+import { dataApi, lanApi } from '../api.js'
 
 // App data lives on the AShort backend (%LocalAppData%\AShort\data), not in the
 // browser. initStore() loads everything once before the UI renders; reads are
@@ -21,7 +21,27 @@ const localCopies = new Set() // migrated keys: the old browser copy is removed 
 let reloadAsked = false
 
 // Rejects when the backend cannot be reached; main.jsx then shows an offline message instead of the app.
+// Keys a LAN visitor may read. The full key list is denied to them, so these are fetched one by one.
+// [key, section] pairs. A LAN visitor reads only the keys of sections the user shared.
+const LAN_KEYS = [
+  ['ashort.usage', 'usage'], ['ashort.todos', 'todos'], ['ashort.snippets', 'snippets'], ['ashort.timers', 'timetracker'],
+  ['ashort.topbar.shortcuts', 'shortcuts'], ['ashort.stopwatches', 'clocks'], ['ashort.clocks.zones', 'clocks'],
+  ['ashort.clocks.format', 'clocks'], ['ashort.clocks.tab', 'clocks'], ['ashort.http.saved', 'http'],
+  ['ashort.smtp.form', 'smtp'], ['ashort.smtp.profiles', 'smtp'], ['ashort.smtp.active', 'smtp'], ['ashort.gear.params', 'gears'],
+]
+
 export async function initStore() {
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) {
+    const { allowed } = await lanApi.allowed().catch(() => ({ allowed: [] }))
+    await Promise.all(LAN_KEYS.filter(([, section]) => allowed.includes(section)).map(async ([key]) => {
+      try {
+        const { value, tag } = await dataApi.getVersioned(key)
+        cache[key] = value
+        tags[key] = tag
+      } catch { /* not shared, or absent */ }
+    }))
+    return
+  }
   Object.assign(cache, await dataApi.getAll())
   // Versions are read once, at load. A later save is refused if another window changed the value since then.
   // A key that cannot be read gets no version; the server refuses writes to such a key anyway.
