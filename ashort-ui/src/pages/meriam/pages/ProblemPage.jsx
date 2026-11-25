@@ -5,6 +5,7 @@ import PlateCanvas from '../components/PlateCanvas.jsx'
 import Whiteboard from "../components/Whiteboard.jsx"
 import AnswerCheck from '../components/AnswerCheck.jsx'
 import SpringMassDiagram from '../components/SpringMassDiagram.jsx'
+import AnimatedScene from '../components/AnimatedScene.jsx'
 import ProblemFigure from '../components/ProblemFigure.jsx'
 
 export default function ProblemPage() {
@@ -32,7 +33,9 @@ export default function ProblemPage() {
       <div className="problem-body">
         <div className="diagram">
           {problem.diagram ? (
-            problem.diagram.spring ? (
+            problem.diagram.animated ? (
+              <AnimatedScene key={problem.id} {...problem.diagram.animated} />
+            ) : problem.diagram.spring ? (
               <Whiteboard key={problem.id}><SpringMassDiagram {...problem.diagram.spring} /></Whiteboard>
             ) : problem.diagram.figure ? (
               <Whiteboard key={problem.id}><ProblemFigure {...problem.diagram} /></Whiteboard>

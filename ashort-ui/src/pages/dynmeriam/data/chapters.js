@@ -1,6 +1,26 @@
 // Dynamic Meriam: chapters of Meriam & Kraige, Dynamics (Ninth Edition, Volume 2).
 // Same problem shape as the Static Meriam chapters, so the shared pages and <AnswerCheck/> work unchanged.
 
+import { animated as animBase } from '../animated.js'
+import { problems as extra1 } from './extra/ch1.js'
+import { animated as anim1 } from '../anim/ch1.js'
+import { problems as extra2 } from './extra/ch2.js'
+import { animated as anim2 } from '../anim/ch2.js'
+import { problems as extra3 } from './extra/ch3.js'
+import { animated as anim3 } from '../anim/ch3.js'
+import { problems as extra4 } from './extra/ch4.js'
+import { animated as anim4 } from '../anim/ch4.js'
+import { problems as extra5 } from './extra/ch5.js'
+import { animated as anim5 } from '../anim/ch5.js'
+import { problems as extra6 } from './extra/ch6.js'
+import { animated as anim6 } from '../anim/ch6.js'
+import { problems as extra7 } from './extra/ch7.js'
+import { animated as anim7 } from '../anim/ch7.js'
+import { problems as extra8 } from './extra/ch8.js'
+import { animated as anim8 } from '../anim/ch8.js'
+const animated = { ...animBase, ...anim1, ...anim2, ...anim3, ...anim4, ...anim5, ...anim6, ...anim7, ...anim8 }
+const extras = [extra1, extra2, extra3, extra4, extra5, extra6, extra7, extra8]
+
 const P = (ch, n, title, statement, ask, value, tol, unit, label, hint) => ({
   id: `d${ch}-${n}`,
   label: `${ch}/${n}`,
@@ -144,7 +164,7 @@ export const chapters = [
         'Find the number of revolutions N turned during startup.',
         172.5, 0.1, 'rev', 'N', 'Angular acceleration \u03B1 = \u03C9/t, and \u03B8 = \u00BD\u03C9t. Convert to revolutions.'),
         label: '5/6 (a)' },
-      { ...P(5, 6, 'Revolutions during shutdown of a grinder',
+      { ...P(5, '6b', 'Revolutions during shutdown of a grinder',
         ['The grinder coasts to rest in 32 s after it is switched off, from 3450 rev/min with uniform deceleration.'],
         'Find the number of revolutions N turned during shutdown.',
         920, 0.5, 'rev', 'N', '\u03B8 = \u03C9\u00B2/(2\u03B1) with \u03B1 = \u03C9/32 s, so \u03B8 = \u03C9 \u00D7 32 / 2.'),
@@ -216,3 +236,16 @@ export const chapters = [
     ],
   },
 ]
+
+// Append the extra book problems (skipping ids already present).
+chapters.forEach((ch, i) => {
+  const have = new Set(ch.problems.map((p) => p.id))
+  for (const p of extras[i]) if (!have.has(p.id)) ch.problems.push(p)
+})
+
+// Replace the static figure with an animated one where available.
+for (const ch of chapters) {
+  for (const p of ch.problems) {
+    if (animated[p.id]) p.diagram = { animated: animated[p.id] }
+  }
+}

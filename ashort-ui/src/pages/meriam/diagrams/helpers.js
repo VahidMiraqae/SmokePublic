@@ -45,3 +45,20 @@ export function blockOnIncline(angleDeg, s, w, h) {
 
 // Rectangle with a semicircular cap on top: half-width hw, rectangle height h, cap radius r (centred).
 export const rectWithCap = (hw, h, r) => [[-hw, 0], [hw, 0], [hw, h], ...arcPts(0, h, r, 0, 180).slice(1, -1), [-hw, h]]
+
+// Plot of y = fn(t) for t in [0, tMax] as `lines` plus a marker `dots` entry at tNow.
+// Box: lower-left (x0, yc - half), width w; the curve is centred on yc and scaled by `scale`
+// (figure units per unit of fn). Also returns axis lines (time axis at yc).
+export function tracePlot(fn, tMax, tNow, { x0, yc, w, scale = 1, color = '#2563eb', n = 120 }) {
+  const P = (t) => [x0 + (w * t) / tMax, yc + scale * fn(t)]
+  const pts = Array.from({ length: n + 1 }, (_, i) => P((tMax * i) / n))
+  const now = P(tNow)
+  return {
+    lines: [
+      { from: [x0, yc], to: [x0 + w, yc], width: 1, color: '#94a3b8', dashed: true },
+      ...pts.slice(1).map((p, i) => ({ from: pts[i], to: p, width: 2, color })),
+      { from: [now[0], yc], to: now, width: 1, color: '#94a3b8', dashed: true },
+    ],
+    dots: [{ x: now[0], y: now[1], r: 5, color }],
+  }
+}

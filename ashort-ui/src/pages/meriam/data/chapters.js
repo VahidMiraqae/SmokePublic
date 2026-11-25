@@ -2,6 +2,7 @@
 // `problems` array. Each problem may carry a `diagram` (rendered on canvas by
 // <VectorCanvas/>) and an optional `answer` used by <AnswerCheck/>.
 import { diagrams } from './diagrams.js'
+import { animated } from '../diagrams/animated.js'
 
 const COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed']
 const forceList = (l) =>
@@ -558,6 +559,7 @@ export const chapters = [
 // Attach scene diagrams from diagrams.js to problems that do not define their own.
 for (const ch of chapters) {
   for (const p of ch.problems) {
+    if (animated[p.id]) { p.diagram = { animated: animated[p.id] }; continue }
     if (!p.diagram && diagrams[p.id]) p.diagram = diagrams[p.id]
   }
 }
