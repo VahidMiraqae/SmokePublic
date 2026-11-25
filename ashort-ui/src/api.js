@@ -105,6 +105,8 @@ export const ashortApi = {
   showToast: (title, body) =>
     request(backends.ashort, '/toast', { method: 'POST', body: JSON.stringify({ title, body }) }),
   getToastMessage: (messageId) => request(backends.ashort, `/api/toast/messages/${messageId}`),
+  postTopbar: (text, level = 'info') =>
+    request(backends.ashort, '/api/topbar', { method: 'POST', body: JSON.stringify({ text, level }) }),
 }
 
 // --- Hoster client (runs on the AShort backend) ---

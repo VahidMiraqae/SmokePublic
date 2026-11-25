@@ -8,6 +8,7 @@ import { useLanNav, isShown } from '../lib/lanNav.js'
 import { useToast } from './Toast.jsx'
 import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
+import '../lib/prayerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
 import Dialog from './Dialog.jsx'
 

@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowFromTray());
         menu.Items.Add("Open UI", null, (_, _) => _vm.OpenUiCommand.Execute(null));
+        menu.Items.Add("Show top bar", null, (_, _) => ((App)System.Windows.Application.Current).ShowTopBar());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => _vm.ExitCommand.Execute(null));
         _trayIcon.ContextMenuStrip = menu;
@@ -49,7 +50,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void ShowFromTray()
+    internal void ShowFromTray()
     {
         Show();
         WindowState = WindowState.Normal;

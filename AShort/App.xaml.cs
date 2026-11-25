@@ -85,7 +85,14 @@ public partial class App : System.Windows.Application
         {
             _mainWindow.NotifyError(_startupError);
         }
+
+        TopBar = new TopBarWindow(() => _mainWindow?.ShowFromTray());
+        TopBar.Show();
     }
+
+    public TopBarWindow? TopBar { get; private set; }
+
+    public void ShowTopBar() => TopBar?.Show();
 
     private static void WriteErrorLog(Exception ex)
     {
