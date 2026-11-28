@@ -188,9 +188,11 @@ public partial class TopBarWindow : Window
         if (!string.IsNullOrEmpty(item.Icon) && TryParseIcon(item.Icon, out var geometry))
         {
             // Owner icons are drawn on a 24 x 24 grid, scaled into the same box as the shapes.
-            geometry.Transform = new ScaleTransform(IconSize / 24, IconSize / 24);
+            // Parse returns a frozen geometry, so scale a writable copy.
+            var scaled = geometry.Clone();
+            scaled.Transform = new ScaleTransform(IconSize / 24, IconSize / 24);
             icon.Glyph.Stretch = Stretch.None;
-            icon.Glyph.Data = geometry;
+            icon.Glyph.Data = scaled;
         }
         else
         {
