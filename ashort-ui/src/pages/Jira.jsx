@@ -1136,7 +1136,7 @@ function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view,
       // would otherwise impose on the column.
       return (
         <td className="jira-col-Summary">
-          <span className="jira-summary-text">{t.summary}</span>
+          <span className="jira-summary-text" title={t.summary}>{t.summary}</span>
         </td>
       )
     case 'Key':

@@ -1,4 +1,4 @@
-import { Home as HomeIcon, Share2, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator, Gauge, Sunrise } from 'lucide-react'
+import { Home as HomeIcon, Share2, Server, Workflow, Bell, Cpu, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, Cog, FolderUp, Calculator, Gauge, Sunrise, LayoutGrid } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators. Occasional
@@ -11,6 +11,7 @@ export const navGroups = [
   {
     label: 'Daily',
     links: [
+      { to: '/workspace', label: 'Workspace', icon: LayoutGrid },
       { to: '/timetracker', label: 'Time', icon: Timer },
       { to: '/usage', label: 'Usage', icon: Gauge },
       { to: '/todos', label: 'Todos', icon: ListChecks },

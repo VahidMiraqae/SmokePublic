@@ -22,6 +22,8 @@ export default function Layout() {
     .map((g) => ({ ...g, links: g.links.filter((l) => isShown(l, allowed)) }))
     .filter((g) => g.links.length > 0)
   const visibleSettings = settingsLinks.filter((l) => isShown(l, allowed))
+  // A page shown inside a Workspace pane (an iframe) renders without the shell.
+  const embedded = window.self !== window.top
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -48,6 +50,20 @@ export default function Layout() {
     } finally {
       setBusy(false)
     }
+  }
+
+  if (embedded) {
+    return (
+      <div className="app-root">
+        <div className="app">
+          <main className="content embedded">
+            <Suspense fallback={<p className="text-secondary">Loading…</p>}>
+              <Outlet />
+            </Suspense>
+          </main>
+        </div>
+      </div>
+    )
   }
 
   return (

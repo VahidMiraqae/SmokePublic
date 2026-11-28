@@ -23,7 +23,7 @@ namespace AShort;
 /// </summary>
 public partial class TopBarWindow : Window
 {
-    private const double IconSize = 14;
+    private const double IconSize = 22;
     private const int MaxVisible = 8;
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(15);
 
@@ -130,7 +130,7 @@ public partial class TopBarWindow : Window
 
     private static Border OverflowChip(List<TopBarIndicator> hidden) => new()
     {
-        Height = 24,
+        Height = 20,
         Margin = new Thickness(4, 0, 0, 0),
         Padding = new Thickness(4, 0, 4, 0),
         VerticalAlignment = VerticalAlignment.Center,
@@ -155,7 +155,7 @@ public partial class TopBarWindow : Window
         };
         var button = new Border
         {
-            Width = 20,
+            Width = 24,
             Height = 24,
             Margin = new Thickness(1, 0, 1, 0),
             Background = Brushes.Transparent,

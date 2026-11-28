@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AShort top bar"
         MinWidth="56"
-        Height="34"
+        Height="24"
         SizeToContent="Width"
         WindowStyle="None"
         AllowsTransparency="True"
