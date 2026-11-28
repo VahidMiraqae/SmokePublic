@@ -13,6 +13,21 @@ import { formatDuration, formatAgo } from '../lib/duration.js'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
+// A Jira page shown in a Workspace pane is an iframe with ?pane=<id>. Its column
+// visibility and display variants are kept in this browser under that id, so changing
+// them there leaves the main Jira page (and the server's settings) untouched.
+const PANE_ID = new URLSearchParams(window.location.search).get('pane')
+const PANE_KEY = PANE_ID ? `ashort.jira.pane.${PANE_ID}` : null
+const EMPTY_SCOPE = { hidden: {}, views: {} }
+
+function loadPaneScope() {
+  if (!PANE_KEY) return null
+  try { return { ...EMPTY_SCOPE, ...JSON.parse(localStorage.getItem(PANE_KEY)) } } catch { return { ...EMPTY_SCOPE } }
+}
+
+// Compact keeps only the working essentials; mirrors the server's compact preset.
+const COMPACT_KEEP = new Set(['Timer', 'LogTime', 'Key', 'Summary', 'Status'])
+
 export default function Jira() {
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -21,6 +36,8 @@ export default function Jira() {
   const [selectedQuery, setSelectedQuery] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
+  const [paneScope, setPaneScope] = useState(loadPaneScope)
+  useEffect(() => { if (PANE_KEY && paneScope) localStorage.setItem(PANE_KEY, JSON.stringify(paneScope)) }, [paneScope])
   const [colorsOpen, setColorsOpen] = useState(false)
   const [pastOpen, setPastOpen] = useState(false)
   const [saveQueryOpen, setSaveQueryOpen] = useState(false)
@@ -248,7 +265,21 @@ export default function Jira() {
   }
 
   async function toggleColumn(key, visible) {
+    if (paneScope) return setPaneScope((s) => ({ ...s, hidden: { ...s.hidden, [key]: !visible } }))
     await run(() => jiraApi.setColumn(key, visible))
+  }
+
+  // Pane presets work on this pane only. "Reset" drops the pane's own choices so it follows the main page again.
+  function applyPanePreset(preset) {
+    setPaneScope((s) => {
+      if (preset === 'default') return { ...s, hidden: {}, views: {} }
+      const hidden = { ...s.hidden }
+      for (const c of state.columns) {
+        if (c.custom) { if (preset === 'compact') hidden[c.key] = true }
+        else hidden[c.key] = preset === 'compact' ? !COMPACT_KEEP.has(c.key) : false
+      }
+      return { ...s, hidden }
+    })
   }
 
   // Copies the ticket URL. clipboard.writeText needs a secure context; a bare
@@ -310,6 +341,7 @@ export default function Jira() {
   // The chosen variant is persisted server-side so it survives a restart.
   async function cycleColumn(key, count) {
     const next = ((columnViews[key] ?? 0) + 1) % count
+    if (paneScope) return setPaneScope((s) => ({ ...s, views: { ...s.views, [key]: next } }))
     await run(() => jiraApi.setColumnView(key, next))
   }
 
@@ -434,8 +466,9 @@ export default function Jira() {
     )
   }
 
-  const columnViews = state.columnViews ?? {}
-  const visibleColumns = state.columns.filter((c) => c.visible).map((c) => c.key)
+  const columnViews = paneScope ? { ...(state.columnViews ?? {}), ...paneScope.views } : (state.columnViews ?? {})
+  const isColumnVisible = (c) => (paneScope && c.key in paneScope.hidden ? !paneScope.hidden[c.key] : c.visible)
+  const visibleColumns = state.columns.filter(isColumnVisible).map((c) => c.key)
   const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
   // Schema type per column, used to pick a renderer and a cycle length.
   const typeByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.type]))
@@ -691,10 +724,10 @@ Examples:
       )}
 
       {columnsOpen && (
-        <ColumnsDialog columns={state.columns} busy={busy}
+        <ColumnsDialog columns={state.columns.map((c) => ({ ...c, visible: isColumnVisible(c) }))} busy={busy}
                        onClose={() => setColumnsOpen(false)}
                        onToggle={toggleColumn}
-                       onPreset={(p) => run(() => jiraApi.setColumnPreset(p))} />
+                       onPreset={(p) => (paneScope ? applyPanePreset(p) : run(() => jiraApi.setColumnPreset(p)))} />
       )}
 
       {pastOpen && (
@@ -1440,7 +1473,7 @@ function ColumnsDialog({ columns, busy, onClose, onToggle, onPreset }) {
                 title="Timer, Log Time, Key, Summary and Status only">Compact</button>
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('default')}>Reset to defaults</button>
       </div>
-      <div className="flex" style={{ flexDirection: 'column', gap: 8 }}>
+      <div className="flex" style={{ flexDirection: 'column', gap: 8, maxHeight: '60vh', overflowY: 'auto' }}>
         {shown.map((c) => (
           <label key={c.key} className="flex gap-8 items-center">
             <input type="checkbox" checked={c.visible} disabled={busy}

@@ -135,7 +135,7 @@ export default function Workspace() {
                 ))}
               </select>
             </div>
-            <iframe title={`Pane ${i + 1}`} src={to} />
+            <iframe title={`Pane ${i + 1}`} src={`${to}?pane=${current.id}-${i}`} />
           </section>
         ))}
       </div>
