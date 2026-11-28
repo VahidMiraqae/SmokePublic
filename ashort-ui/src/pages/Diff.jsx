@@ -41,7 +41,7 @@ const FILE_LANG = {
   xml: 'xml',
 }
 
-function languageFor(path) {
+export function languageFor(path) {
   const ext = (path.split('.').pop() || '').toLowerCase()
   return FILE_LANG[ext] || 'text'
 }
@@ -51,7 +51,7 @@ function languageFor(path) {
 // patch silently renders as empty). Split per file and keep the header with each hunk.
 // Only the trailing newline Cmd.Output adds is trimmed -- a blanket \s+ trim would also
 // eat a final blank context line and change the last hunk's line counts.
-function hunksFromPatch(patch) {
+export function hunksFromPatch(patch) {
   if (!patch) return []
   const trimmed = patch.replace(/\r\n/g, '\n').replace(/\n$/, '')
   if (!trimmed) return []
@@ -73,8 +73,80 @@ function hunksFromPatch(patch) {
   return blocks.length > 0 ? blocks : [trimmed]
 }
 
-function currentTheme() {
+export function currentTheme() {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+// One file's diff, embedded in another page (the Git section's diff tabs).
+// Same rendering as the diff window; the caller supplies the file and the mode/commit.
+export function FileDiff({ repoId, mode, commit, file }) {
+  const [patch, setPatch] = useState('')
+  const [oldContent, setOldContent] = useState('')
+  const [newContent, setNewContent] = useState('')
+  const [tooLarge, setTooLarge] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [split, setSplit] = useState(true)
+  const [theme, setTheme] = useState(currentTheme())
+
+  useEffect(() => {
+    const id = setInterval(() => setTheme(currentTheme()), 800)
+    return () => clearInterval(id)
+  }, [])
+
+  useEffect(() => {
+    setPatch(''); setOldContent(''); setNewContent(''); setError(''); setTooLarge(false)
+    if (file.binary) { setLoading(false); return }
+    let cancelled = false
+    setLoading(true)
+    gitApi
+      .diffPatch(repoId, mode, commit, file.path, file.oldPath, null)
+      .then((res) => {
+        if (cancelled) return
+        setPatch(res?.patch || '')
+        setOldContent(res?.oldContent || '')
+        setNewContent(res?.newContent || '')
+        setTooLarge(res?.tooLarge === true)
+        setError(res?.failures?.join('\n') || '')
+      })
+      .catch((e) => !cancelled && setError(String(e)))
+      .finally(() => !cancelled && setLoading(false))
+    return () => { cancelled = true }
+  }, [repoId, mode, commit, file])
+
+  const hunks = useMemo(() => hunksFromPatch(patch), [patch])
+  const diffData = useMemo(() => ({
+    oldFile: { fileName: file.path, fileLang: languageFor(file.path), content: oldContent },
+    newFile: { fileName: file.path, fileLang: languageFor(file.path), content: newContent },
+    hunks,
+  }), [file.path, oldContent, newContent, hunks])
+
+  return (
+    <div className="git-file-diff">
+      <div className="diff-main-header">
+        <span className="mono">{file.path}</span>
+        <span className="diff-actions">
+          <button className="btn btn-ghost btn-sm" onClick={() => setSplit((s) => !s)}>{split ? 'Unified' : 'Split'}</button>
+        </span>
+      </div>
+      <div className="diff-view-host">
+        {error && <div className="diff-error">{error}</div>}
+        {file.binary && <div className="diff-empty">Binary file — no text diff.</div>}
+        {!file.binary && loading && <div className="diff-empty">Loading diff…</div>}
+        {!file.binary && !loading && tooLarge && <div className="diff-empty">Diff is too large to render here.</div>}
+        {!file.binary && !loading && !tooLarge && hunks.length === 0 && !error && <div className="diff-empty">No textual changes.</div>}
+        {!file.binary && !loading && !tooLarge && hunks.length > 0 && (
+          <DiffView
+            data={diffData}
+            diffViewMode={split ? DiffModeEnum.Split : DiffModeEnum.Unified}
+            diffViewTheme={theme}
+            diffViewWrap
+            diffViewHighlight
+          />
+        )}
+      </div>
+    </div>
+  )
 }
 
 export default function Diff() {

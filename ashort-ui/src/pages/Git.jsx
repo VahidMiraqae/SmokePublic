@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
+import { FileDiff as FileDiffView } from './Diff.jsx'
 
 // Last repo tab the user viewed, restored across navigation and restarts.
 const ACTIVE_REPO_KEY = 'ashort-git-active-repo'
@@ -250,6 +251,54 @@ function RepoView({ repo, busy, run, setDialog }) {
   const commitListRef = useRef(null)
   const commitSentinelRef = useRef(null)
   const [pendingReveal, setPendingReveal] = useState(null)
+
+  // Right column: the fixed commits tab plus closable diff tabs opened from the Changes panel.
+  const [docTabs, setDocTabs] = useState([])
+  const [activeDoc, setActiveDoc] = useState('commits')
+  // Changes panel: current-branch changes (working tree) or the selected commit's files.
+  const [changesTab, setChangesTab] = useState('working')
+  const [selectedCommitId, setSelectedCommitId] = useState(null)
+  const [workingFiles, setWorkingFiles] = useState(null)
+  const [commitFiles, setCommitFiles] = useState(null)
+  const selCommit = selectedCommitId ?? (repo.commits?.[0]?.id ?? null)
+
+  useEffect(() => { setDocTabs([]); setActiveDoc('commits') }, [repo.id])
+  useEffect(() => { setSelectedCommitId(null) }, [repo.id, repo.selectedBranch])
+
+  // The working-tree list is reloaded only when the current branch's changes actually change.
+  const workingKey = JSON.stringify((repo.tree ? findBranch(repo.tree, repo.checkedOutBranch) : null)?.changes ?? null)
+  useEffect(() => {
+    if (!repo.isValid) { setWorkingFiles(null); return }
+    let live = true
+    gitApi.diffFiles(repo.id, 'working', null)
+      .then((r) => { if (live) setWorkingFiles(r.files || []) })
+      .catch(() => {})
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo.id, repo.isValid, workingKey])
+
+  useEffect(() => {
+    setCommitFiles(null)
+    if (!repo.isValid || !selCommit) return
+    let live = true
+    gitApi.diffFiles(repo.id, 'commit', selCommit)
+      .then((r) => { if (live) setCommitFiles(r.files || []) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [repo.id, repo.isValid, selCommit])
+
+  function openDiff(file, source) {
+    const mode = source === 'commit' ? 'commit' : 'working'
+    const commit = source === 'commit' ? selCommit : null
+    const key = `${mode}:${commit || ''}:${file.path}`
+    setDocTabs((tabs) => (tabs.some((t) => t.key === key) ? tabs : [...tabs, { key, file, mode, commit }]))
+    setActiveDoc(key)
+  }
+
+  function closeDiff(key) {
+    setDocTabs((tabs) => tabs.filter((t) => t.key !== key))
+    setActiveDoc((cur) => (cur === key ? 'commits' : cur))
+  }
 
   // Infinite scroll over the commits list. The repo DTO already carries the
   // first page (repo.commits); these track the extra pages we append.
@@ -543,32 +592,61 @@ function RepoView({ repo, busy, run, setDialog }) {
               ))}
             </div>
             </div>
+            <ChangesPanel tab={changesTab} setTab={setChangesTab} branchName={repo.checkedOutBranch}
+                          workingFiles={workingFiles} commitFiles={commitFiles} commitId={selCommit} onOpen={openDiff} />
           </div>
 
           <div className="git-resizer" onMouseDown={startResize} title="Drag to resize" />
 
           <div className="section">
-            <div className="section-title">
-              <span>Commits on {repo.selectedBranch || '--'}</span>
-              <button className="btn btn-ghost btn-icon btn-sm" title={`Dates: ${dateMode} — click to switch`}
-                      onClick={toggleDateMode}><Clock /></button>
+            <div className="git-doc-head">
+              <div className="tabs git-col-tabs">
+                <button className={`tab${activeDoc === 'commits' ? ' active' : ''}`} onClick={() => setActiveDoc('commits')}>
+                  Commits on {repo.selectedBranch || '--'}
+                </button>
+                {docTabs.map((t) => (
+                  <button key={t.key} className={`tab${activeDoc === t.key ? ' active' : ''}`} title={t.file.path}
+                          onClick={() => setActiveDoc(t.key)}
+                          onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); closeDiff(t.key) } }}>
+                    <span className="mono">{baseName(t.file.path)}</span>
+                    <span className="tab-close" title="Close"
+                          onClick={(e) => { e.stopPropagation(); closeDiff(t.key) }}><X /></span>
+                  </button>
+                ))}
+              </div>
+              {activeDoc === 'commits' && (
+                <button className="btn btn-ghost btn-icon btn-sm" title={`Dates: ${dateMode} — click to switch`}
+                        onClick={toggleDateMode}><Clock /></button>
+              )}
             </div>
-            <div className="commit-search">
-              <input className="input" value={search} placeholder="Search message, hash or author:name"
-                     onChange={(e) => setSearch(e.target.value)} />
-              <label className="text-secondary">
-                <input type="checkbox" checked={searchAllRefs} onChange={(e) => setSearchAllRefs(e.target.checked)} /> All refs
-              </label>
-            </div>
-            <div className="commit-list" ref={commitListRef}>
-              {allCommits.map((c, i) => (
-                <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode}
-                           graph={graph?.[i]} graphWidth={graphWidth} getAbove={() => allCommits.slice(0, i)} />
-              ))}
-              {allCommits.length === 0 && <p className="text-secondary">No commits.</p>}
-              {listHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
-              {commitsLoading && <p className="text-secondary commit-loading">Loading more…</p>}
-            </div>
+
+            {activeDoc === 'commits' ? (
+              <div className="git-doc-body">
+                <div className="commit-search">
+                  <input className="input" value={search} placeholder="Search message, hash or author:name"
+                         onChange={(e) => setSearch(e.target.value)} />
+                  <label className="text-secondary">
+                    <input type="checkbox" checked={searchAllRefs} onChange={(e) => setSearchAllRefs(e.target.checked)} /> All refs
+                  </label>
+                </div>
+                <div className="commit-list" ref={commitListRef}>
+                  {allCommits.map((c, i) => (
+                    <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode}
+                               graph={graph?.[i]} graphWidth={graphWidth} getAbove={() => allCommits.slice(0, i)}
+                               selected={c.id === selCommit} onSelect={() => setSelectedCommitId(c.id)} />
+                  ))}
+                  {allCommits.length === 0 && <p className="text-secondary">No commits.</p>}
+                  {listHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
+                  {commitsLoading && <p className="text-secondary commit-loading">Loading more…</p>}
+                </div>
+              </div>
+            ) : (
+              docTabs.filter((t) => t.key === activeDoc).map((t) => (
+                <div key={t.key} className="git-doc-body">
+                  <FileDiffView repoId={repo.id} mode={t.mode} commit={t.commit} file={t.file} />
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
@@ -576,6 +654,56 @@ function RepoView({ repo, busy, run, setDialog }) {
   )
 }
 
+
+function baseName(path) {
+  return path.split('/').pop() || path
+}
+
+// Finds a branch node in the tree (Stashes/Tags/Remote folders are skipped by the walk).
+function findBranch(nodes, name) {
+  for (const node of nodes || []) {
+    if (node.kind === 'branch' && node.branch && node.branch.name === name) return node.branch
+    if (node.kind === 'folder') {
+      const found = findBranch(node.children, name)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+// The Changes panel: two tabs, the current branch's working changes and the selected commit's files.
+// Double-clicking a file opens its diff as a tab in the right column.
+function ChangesPanel({ tab, setTab, branchName, workingFiles, commitFiles, commitId, onOpen }) {
+  const files = tab === 'working' ? workingFiles : commitFiles
+  return (
+    <div className="git-changes">
+      <div className="tabs git-changes-tabs">
+        <button className={`tab${tab === 'working' ? ' active' : ''}`} onClick={() => setTab('working')}
+                title={branchName ? `Changes on ${branchName}` : 'Changes'}>
+          Current branch{workingFiles ? ` (${workingFiles.length})` : ''}
+        </button>
+        <button className={`tab${tab === 'commit' ? ' active' : ''}`} onClick={() => setTab('commit')}
+                title={commitId ? `Changes in ${commitId.slice(0, 7)}` : 'Changes in selected commit'}>
+          Selected commit{commitId ? ` ${commitId.slice(0, 7)}` : ''}
+        </button>
+      </div>
+      <div className="git-changes-list">
+        {files === null && <div className="diff-empty">Loading…</div>}
+        {files?.length === 0 && <div className="diff-empty">No changes.</div>}
+        {(files || []).map((f) => (
+          <div key={f.path} className="changes-row" title={`${f.path} — double-click to open diff`}
+               onDoubleClick={() => onOpen(f, tab === 'working' ? 'working' : 'commit')}>
+            <span className={`diff-status diff-status-${f.status}`}>{f.status}</span>
+            <span className="changes-row-path">{f.path}</span>
+            <span className="changes-row-counts mono">
+              {f.binary ? 'bin' : f.status === '?' ? 'new' : `+${f.additions} −${f.deletions}`}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 // Mirrors GitChangeType (Svm.Common). Accepts the name ("Modified"), the
 // staged variant ("ModifiedStaged") and the numeric enum value, so the popup
@@ -1101,12 +1229,12 @@ function GraphCell({ g, width }) {
   )
 }
 
-function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph, graphWidth, getAbove }) {
+function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph, graphWidth, getAbove, selected, onSelect }) {
   const [open, setOpen] = useState(false)
   const anchorRef = useRef(null)
   const menuPos = useMenuPosition(anchorRef, open, 200)
   return (
-    <div className="commit-row">
+    <div className={`commit-row${selected ? ' selected' : ''}`} onClick={() => { if (!open) onSelect() }}>
       {graph && <GraphCell g={graph} width={graphWidth} />}
       <span className="mono text-secondary commit-hash">{commit.shortId}</span>
       {commit.isLocal && <Upload className="icon-warn" title="Not pushed to origin yet" />}
@@ -1114,7 +1242,7 @@ function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph,
       <span className="text-secondary commit-author">{commit.authorName}</span>
       <span className="text-secondary commit-date">{formatCommitDate(commit.date, dateMode)}</span>
       <button ref={anchorRef} className="btn btn-ghost btn-icon btn-sm" disabled={busy} title="More"
-              onClick={() => setOpen((o) => !o)}>⋯</button>
+              onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}>⋯</button>
       {open && (
         <CommitMenu repo={repo} commit={commit} getAbove={getAbove} busy={busy} run={run} setDialog={setDialog} toast={toast} pos={menuPos} onClose={() => setOpen(false)} />
       )}
