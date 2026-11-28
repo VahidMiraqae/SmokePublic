@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Search, Plus, X } from 'lucide-react'
 import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
 import { todayPrayers, formatTime } from '../lib/prayerTimes.js'
+import { PrayerIcon } from '../lib/prayerIcons.js'
 import PageHeader from '../components/PageHeader.jsx'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 16, background: 'var(--surface)' }
@@ -75,7 +76,10 @@ function LocationCard({ location, now, onChange, onRemove }) {
                 fontWeight: isNext ? 600 : 400,
                 color: isNext ? 'var(--accent)' : (p.prayer ? undefined : 'var(--text-secondary)'),
               }}>
-              <span>{p.name}</span>
+              <span className="flex gap-8 items-center">
+                <PrayerIcon name={p.key} />
+                <span>{p.name}</span>
+              </span>
               <span className="flex gap-8 items-center">
                 {p.alert && (
                   <select className="input" style={{ width: 130, padding: '2px 6px', fontSize: 12 }}

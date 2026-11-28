@@ -77,6 +77,7 @@ public partial class App : System.Windows.Application
 
         AShort.Data.ClipboardHistory.Start();
         AShort.Data.TodoReminders.Start();
+        AShort.Data.PrayerIndicators.Start();
 
         // Start in the tray: the window stays hidden until opened from the tray icon.
         _mainWindow = new MainWindow();
@@ -86,13 +87,17 @@ public partial class App : System.Windows.Application
             _mainWindow.NotifyError(_startupError);
         }
 
-        TopBar = new TopBarWindow(() => _mainWindow?.ShowFromTray());
+        TopBar = new TopBarWindow(() => _mainWindow?.ShowFromTray(), OpenRoute);
         TopBar.Show();
     }
 
     public TopBarWindow? TopBar { get; private set; }
 
     public void ShowTopBar() => TopBar?.Show();
+
+    // Opens an AShort web page for a top bar indicator that has a route.
+    private static void OpenRoute(string route) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WebHost.BaseUrl + route) { UseShellExecute = true });
 
     private static void WriteErrorLog(Exception ex)
     {

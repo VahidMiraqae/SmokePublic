@@ -1,58 +1,149 @@
 namespace AShort.Services;
 
-public enum TopBarLevel
-{
-    Info,
-    Success,
-    Warning,
-    Alert
-}
+/// <summary>Icon shape: says which kind of thing the indicator is. Chosen by the sending app.</summary>
+public enum TopBarShape { Circle, Triangle, Square, Diamond, Hexagon, Arrow }
 
-public sealed record TopBarItem(string Id, string Text, TopBarLevel Level, DateTime CreatedAt);
+/// <summary>Colour: how bad or urgent the state is.</summary>
+public enum TopBarSeverity { Neutral, Info, Ok, Warn, Alert }
+
+/// <summary>Motion: Steady = status, Pulse = attention for a while, Blink = keeps asking until acknowledged.</summary>
+public enum TopBarMotion { Steady, Pulse, Blink }
 
 /// <summary>
-/// In-memory list of messages shown on the always-on-top top bar.
+/// One icon on the top bar. Owner apps set it with a stable Key and update or remove it later.
+/// Route, when set, is the web page opened when the user clicks the icon.
+/// </summary>
+public sealed record TopBarIndicator(
+    string Key,
+    string Owner,
+    TopBarShape Shape,
+    TopBarSeverity Severity,
+    TopBarMotion Motion,
+    string Label,
+    string? Detail,
+    string? Route,
+    DateTime? ExpiresAt,
+    DateTime UpdatedAt,
+    DateTime? AckedAt = null,
+    string? Icon = null);
+
+/// <summary>
+/// Indicators shown on the always-on-top top bar. Apps are independent of the top bar: they only
+/// set, update, acknowledge or remove indicators here.
 /// Changed is raised on the calling thread; subscribers marshal to the UI thread.
 /// </summary>
 public static class TopBarStore
 {
-    private const int MaxItems = 50;
+    private const int MaxMessages = 20;
     private const int MaxTextLength = 200;
+    private const string MessageOwner = "message";
 
     private static readonly object Gate = new();
-    private static readonly List<TopBarItem> Items = new();
+    private static readonly List<TopBarIndicator> Items = new();
 
     public static event Action? Changed;
 
-    public static IReadOnlyList<TopBarItem> Snapshot()
+    /// <summary>Live indicators (expired ones are left out), in the order they were first set.</summary>
+    public static IReadOnlyList<TopBarIndicator> Snapshot()
     {
-        lock (Gate) return Items.ToList();
+        var now = DateTime.Now;
+        lock (Gate) return Items.Where(i => Live(i, now)).ToList();
     }
 
-    public static TopBarItem Add(string text, TopBarLevel level)
+    public static TopBarIndicator? Find(string key)
+    {
+        lock (Gate) return Items.FirstOrDefault(i => i.Key == key);
+    }
+
+    /// <summary>Adds the indicator, or replaces the one with the same key. An update clears any acknowledgement.</summary>
+    public static TopBarIndicator Set(TopBarIndicator indicator)
+    {
+        lock (Gate)
+        {
+            var index = Items.FindIndex(i => i.Key == indicator.Key);
+            if (index >= 0) Items[index] = indicator;
+            else Items.Add(indicator);
+            TrimMessages();
+        }
+        Changed?.Invoke();
+        return indicator;
+    }
+
+    /// <summary>
+    /// The user clicked the indicator (or its owner acknowledged it). Stops its motion and records AckedAt,
+    /// which owners read back as the click result. Colour and shape stay. Returns false if the key is unknown.
+    /// </summary>
+    public static bool Acknowledge(string key)
+    {
+        bool found;
+        lock (Gate)
+        {
+            var index = Items.FindIndex(i => i.Key == key);
+            found = index >= 0;
+            if (found) Items[index] = Items[index] with { Motion = TopBarMotion.Steady, AckedAt = DateTime.Now };
+        }
+        if (found) Changed?.Invoke();
+        return found;
+    }
+
+    public static bool Remove(string key)
+    {
+        bool removed;
+        lock (Gate) removed = Items.RemoveAll(i => i.Key == key) > 0;
+        if (removed) Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>Drops indicators whose time to live has passed. Returns true when something was removed.</summary>
+    public static bool Sweep()
+    {
+        var now = DateTime.Now;
+        bool removed;
+        lock (Gate) removed = Items.RemoveAll(i => !Live(i, now)) > 0;
+        if (removed) Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>One-off message from the legacy POST /api/topbar: a pulsing diamond that stays until cleared.</summary>
+    public static TopBarIndicator AddMessage(string text, TopBarSeverity severity)
     {
         var clean = text.Trim();
         if (clean.Length > MaxTextLength) clean = clean[..MaxTextLength];
-        var item = new TopBarItem(Guid.NewGuid().ToString("N"), clean, level, DateTime.Now);
-        lock (Gate)
-        {
-            Items.Add(item);
-            if (Items.Count > MaxItems) Items.RemoveRange(0, Items.Count - MaxItems);
-        }
-        Changed?.Invoke();
-        return item;
-    }
-
-    public static void Remove(string id)
-    {
-        bool removed;
-        lock (Gate) removed = Items.RemoveAll(i => i.Id == id) > 0;
-        if (removed) Changed?.Invoke();
+        var indicator = new TopBarIndicator(
+            Key: "msg:" + Guid.NewGuid().ToString("N"),
+            Owner: MessageOwner,
+            Shape: TopBarShape.Diamond,
+            Severity: severity,
+            Motion: TopBarMotion.Pulse,
+            Label: clean,
+            Detail: null,
+            Route: null,
+            ExpiresAt: null,
+            UpdatedAt: DateTime.Now);
+        return Set(indicator);
     }
 
     public static void Clear()
     {
         lock (Gate) Items.Clear();
         Changed?.Invoke();
+    }
+
+    /// <summary>Removes only the legacy one-off messages (what DELETE /api/topbar clears).</summary>
+    public static void ClearMessages()
+    {
+        lock (Gate) Items.RemoveAll(i => i.Owner == MessageOwner);
+        Changed?.Invoke();
+    }
+
+    private static bool Live(TopBarIndicator i, DateTime now) => i.ExpiresAt is not { } expires || expires > now;
+
+    // Keeps only the newest legacy messages; owner indicators are never trimmed here.
+    private static void TrimMessages()
+    {
+        var messages = Items.Where(i => i.Owner == MessageOwner).ToList();
+        if (messages.Count <= MaxMessages) return;
+        var drop = new HashSet<string>(messages.Take(messages.Count - MaxMessages).Select(i => i.Key));
+        Items.RemoveAll(i => drop.Contains(i.Key));
     }
 }

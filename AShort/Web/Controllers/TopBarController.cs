@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AShort.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,10 +10,40 @@ public class TopBarRequest
     public string? Level { get; set; }
 }
 
+public class TopBarOwnerRequest
+{
+    public string? Name { get; set; }
+}
+
+/// <summary>Body for PUT /api/topbar/indicators/{key}. Enum fields are names such as "Diamond" or "Blink".</summary>
+public class TopBarIndicatorRequest
+{
+    public string? Shape { get; set; }
+    /// <summary>Optional SVG path data on a 24 x 24 grid, drawn instead of Shape.</summary>
+    public string? Icon { get; set; }
+    public string? Severity { get; set; }
+    public string? Motion { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public string? Detail { get; set; }
+    public string? Route { get; set; }
+    public int? TtlSeconds { get; set; }
+}
+
+/// <summary>
+/// Top bar API. Indicators are written by registered apps only: register a name with POST /api/topbar/owners,
+/// then send its token in the X-Topbar-Token header. An app can only change keys that start with its own name and a dot.
+/// See docs/topbar-api.md.
+/// </summary>
 [ApiController]
 public class TopBarController : ControllerBase
 {
-    // Posts a message to the always-on-top top bar. Level: info, success, warning or alert.
+    private const string TokenHeader = "X-Topbar-Token";
+    private const int MaxTtlSeconds = 7 * 24 * 3600;
+    private static readonly Regex KeyRule = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
+    private static readonly Regex RouteRule = new(@"^/(?![/\\])[^\s\\]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex IconRule = new(@"^[MmLlHhVvCcSsQqTtAaZz0-9.,\-\s]{1,1000}$", RegexOptions.CultureInvariant);
+
+    // Posts a one-off message to the top bar. Level: info, success, warning or alert. Kept for older callers.
     [HttpPost("/api/topbar")]
     public IActionResult Post([FromBody] TopBarRequest request)
     {
@@ -21,20 +52,141 @@ public class TopBarController : ControllerBase
             return BadRequest(new { ok = false, error = "Text is required." });
         }
 
-        var level = Enum.TryParse<TopBarLevel>(request.Level, ignoreCase: true, out var parsed)
-            ? parsed
-            : TopBarLevel.Info;
-        var item = TopBarStore.Add(request.Text, level);
-        return Ok(new { ok = true, id = item.Id });
+        var severity = (request.Level ?? "info").Trim().ToLowerInvariant() switch
+        {
+            "success" => TopBarSeverity.Ok,
+            "warning" => TopBarSeverity.Warn,
+            "alert" => TopBarSeverity.Alert,
+            _ => TopBarSeverity.Info
+        };
+        var item = TopBarStore.AddMessage(request.Text, severity);
+        return Ok(new { ok = true, id = item.Key });
     }
 
     [HttpGet("/api/topbar")]
     public IActionResult Get() => Ok(TopBarStore.Snapshot());
 
+    // Clears the one-off messages only. Indicators are removed by their owners.
     [HttpDelete("/api/topbar")]
     public IActionResult Clear()
     {
-        TopBarStore.Clear();
+        TopBarStore.ClearMessages();
         return Ok(new { ok = true });
+    }
+
+    /// <summary>Registers an app name and returns its token. The token is shown once and cannot be recovered.</summary>
+    [HttpPost("/api/topbar/owners")]
+    public IActionResult Register([FromBody] TopBarOwnerRequest request)
+    {
+        if (!TopBarOwners.IsValidName(request.Name))
+        {
+            return BadRequest(new { ok = false, error = "Name must be 2-32 characters: lowercase letters, digits and '-', starting with a letter or digit." });
+        }
+
+        var token = TopBarOwners.Register(request.Name!);
+        if (token is null)
+        {
+            return Conflict(new { ok = false, error = "That name is already registered or reserved." });
+        }
+        return StatusCode(201, new { ok = true, name = request.Name, token });
+    }
+
+    // Sets or updates the indicator with this key. Re-sending the same Pulse or Blink restarts its motion.
+    [HttpPut("/api/topbar/indicators/{key}")]
+    public IActionResult Put(string key, [FromBody] TopBarIndicatorRequest request, [FromHeader(Name = TokenHeader)] string? token)
+    {
+        var (owner, error) = Authorize(key, token);
+        if (error is not null) return error;
+
+        if (string.IsNullOrWhiteSpace(request.Label))
+        {
+            return BadRequest(new { ok = false, error = "Label is required." });
+        }
+        if (request.Route is not null && !RouteRule.IsMatch(request.Route))
+        {
+            return BadRequest(new { ok = false, error = "Route must be a path on AShort, such as /prayer." });
+        }
+        if (request.TtlSeconds is < 0 or > MaxTtlSeconds)
+        {
+            return BadRequest(new { ok = false, error = $"TtlSeconds must be between 0 and {MaxTtlSeconds}." });
+        }
+        if (!TryParse(request.Shape, TopBarShape.Circle, out var shape) ||
+            !TryParse(request.Severity, TopBarSeverity.Info, out var severity) ||
+            !TryParse(request.Motion, TopBarMotion.Steady, out var motion))
+        {
+            return BadRequest(new { ok = false, error = "Unknown shape, severity or motion." });
+        }
+
+        if (request.Icon is not null && !IconRule.IsMatch(request.Icon))
+        {
+            return BadRequest(new { ok = false, error = "Icon must be SVG path data on a 24 x 24 grid." });
+        }
+
+        var label = request.Label.Trim();
+        var detail = string.IsNullOrWhiteSpace(request.Detail) ? null : request.Detail.Trim();
+        var now = DateTime.Now;
+        TopBarStore.Set(new TopBarIndicator(
+            Key: key,
+            Owner: owner!,
+            Shape: shape,
+            Severity: severity,
+            Motion: motion,
+            Label: label.Length > 200 ? label[..200] : label,
+            Detail: detail is not null && detail.Length > 500 ? detail[..500] : detail,
+            Route: request.Route,
+            ExpiresAt: request.TtlSeconds is > 0 ? now.AddSeconds(request.TtlSeconds.Value) : null,
+            UpdatedAt: now,
+            Icon: request.Icon));
+        return Ok(new { ok = true, key });
+    }
+
+    // Records the acknowledgement and stops the motion. Returns the indicator's AckedAt through GET.
+    [HttpPost("/api/topbar/indicators/{key}/ack")]
+    public IActionResult Acknowledge(string key, [FromHeader(Name = TokenHeader)] string? token)
+    {
+        var (_, error) = Authorize(key, token);
+        if (error is not null) return error;
+        return Ok(new { ok = true, found = TopBarStore.Acknowledge(key) });
+    }
+
+    [HttpDelete("/api/topbar/indicators/{key}")]
+    public IActionResult Remove(string key, [FromHeader(Name = TokenHeader)] string? token)
+    {
+        var (_, error) = Authorize(key, token);
+        if (error is not null) return error;
+        return Ok(new { ok = true, removed = TopBarStore.Remove(key) });
+    }
+
+    [HttpGet("/api/topbar/indicators")]
+    public IActionResult List() => Ok(TopBarStore.Snapshot());
+
+    // Checks the key format, the token, and that the key belongs to the token's owner.
+    private (string? Owner, IActionResult? Error) Authorize(string key, string? token)
+    {
+        if (string.IsNullOrEmpty(key) || !KeyRule.IsMatch(key))
+        {
+            return (null, BadRequest(new { ok = false, error = "Key must be 1-64 characters: letters, digits, '.', '-' or '_'." }));
+        }
+
+        var owner = TopBarOwners.Authenticate(token);
+        if (owner is null)
+        {
+            return (null, Unauthorized(new { ok = false, error = $"Missing or unknown {TokenHeader}. Register a name at POST /api/topbar/owners." }));
+        }
+        if (!key.StartsWith(owner + ".", StringComparison.Ordinal))
+        {
+            return (null, StatusCode(403, new { ok = false, error = $"Keys for '{owner}' must start with '{owner}.'." }));
+        }
+        return (owner, null);
+    }
+
+    private static bool TryParse<T>(string? text, T fallback, out T value) where T : struct, Enum
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            value = fallback;
+            return true;
+        }
+        return Enum.TryParse(text, ignoreCase: true, out value) && Enum.IsDefined(value);
     }
 }
