@@ -3,7 +3,7 @@ import {
   RefreshCw, Plus, X, Folder, FolderOpen, GitBranch, Tag, Archive, Cloud,
   Pin, Check, ChevronRight, ChevronDown, Play, Trash2, Copy, Upload, Download,
   GitMerge, FileDiff, RotateCcw, Square, Save, Package, Pencil,
-  ChevronsDownUp, ChevronsUpDown, Clock, ArrowDownUp,
+  ChevronsDownUp, ChevronsUpDown, Clock, ArrowDownUp, Globe, GitFork, Boxes, History,
 } from 'lucide-react'
 import { gitApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -31,6 +31,10 @@ export default function Git() {
   const [busy, setBusy] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [dialog, setDialog] = useState(null)
+  // Selected linked worktree of the selected repo tab (path null = the main worktree).
+  // The parent check drops the selection when another repo tab is chosen.
+  const [view, setView] = useState({ parent: null, path: null, id: null })
+  const [worktrees, setWorktrees] = useState([])
   const toast = useToast()
 
   // Read the current selection synchronously from inside callbacks, so a
@@ -38,11 +42,16 @@ export default function Git() {
   const activeIdRef = useRef(activeId)
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
 
+  // The repo whose detail is shown: the selected worktree, or the repo tab itself.
+  const viewId = view.parent === activeId && view.id ? view.id : activeId
+  const viewIdRef = useRef(viewId)
+  useEffect(() => { viewIdRef.current = viewId }, [viewId])
+
   // Tabs come from /state and carry only { id, name }. The active repo's full
   // detail (tree, branches, commits) is a separate request, so opening Git no
   // longer builds every repo's tree and runs git log for each of them.
   const reloadActive = useCallback(async () => {
-    const id = activeIdRef.current
+    const id = viewIdRef.current
     if (!id) return
     try {
       setActiveRepo(await gitApi.getRepo(id))
@@ -73,7 +82,7 @@ export default function Git() {
     if (r.state && Array.isArray(r.state.repos)) { if (!applyTabs(r.state)) reloadActive(); return }
     if (r.state?.id) {
       // Only the repo the user is looking at; ignore anything else.
-      if (r.state.id === activeIdRef.current) setActiveRepo(r.state)
+      if (r.state.id === viewIdRef.current) setActiveRepo(r.state)
     }
   }, [applyTabs, reloadActive])
 
@@ -91,14 +100,14 @@ export default function Git() {
 
   // Load the selected repo's detail whenever the tab changes.
   useEffect(() => {
-    if (!activeId) { setActiveRepo(null); setLoading(false); return }
+    if (!viewId) { setActiveRepo(null); setLoading(false); return }
     let live = true
-    gitApi.getRepo(activeId)
+    gitApi.getRepo(viewId)
       .then((dto) => { if (live) setActiveRepo(dto) })
       .catch(() => {})
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [activeId])
+  }, [viewId])
 
   // Remember the selected repo tab so returning to Git reopens the same one.
   useEffect(() => {
@@ -110,8 +119,14 @@ export default function Git() {
     }
   }, [activeId])
 
-  // Full detail for the selected tab only; loaded by the activeId effect.
-  const repo = activeRepo && activeRepo.id === activeId ? activeRepo : null
+  // Linked worktrees of the selected repo tab; reloaded after each command so adds and removes show.
+  useEffect(() => {
+    if (!activeId) { setWorktrees([]); return }
+    gitApi.worktrees(activeId).then((r) => setWorktrees(r.worktrees || [])).catch(() => setWorktrees([]))
+  }, [activeId, busy])
+
+  // Full detail for the selected tab only; loaded by the viewId effect.
+  const repo = activeRepo && activeRepo.id === viewId ? activeRepo : null
 
   // Refresh the active repo when the window regains focus, the tab becomes
   // visible again, or every few seconds while idle. The DOM focus event alone
@@ -121,9 +136,9 @@ export default function Git() {
 
   useEffect(() => {
     function refreshActive() {
-      if (!activeId || busyRef.current) return
+      if (!viewId || busyRef.current) return
       if (document.visibilityState === 'hidden') return
-      gitApi.refresh(activeId).then(applyResponse).catch(() => {})
+      gitApi.refresh(viewId).then(applyResponse).catch(() => {})
     }
     function onVisibility() { if (document.visibilityState === 'visible') refreshActive() }
     window.addEventListener('focus', refreshActive)
@@ -134,7 +149,7 @@ export default function Git() {
       document.removeEventListener('visibilitychange', onVisibility)
       clearInterval(timer)
     }
-  }, [activeId, applyResponse])
+  }, [viewId, applyResponse])
 
   async function run(fn, successMessage) {
     if (busy) return
@@ -170,6 +185,16 @@ export default function Git() {
 
   async function closeRepo(id) {
     await run(() => gitApi.closeRepo(id))
+  }
+
+  async function openWorktree(w) {
+    try {
+      const r = await gitApi.openWorktree(activeId, w.path)
+      if (r.failures?.length) { r.failures.forEach((f) => toast(f, 'error')); return }
+      setView({ parent: activeId, path: w.path, id: r.id })
+    } catch (e) {
+      toast(e.message, 'error')
+    }
   }
 
   if (loading) return <Loading label="Git" />
@@ -210,6 +235,21 @@ export default function Git() {
               </button>
             ))}
           </div>
+
+          {worktrees.length > 1 && (
+            <div className="tabs">
+              {worktrees.map((w, i) => {
+                const main = i === 0
+                const selected = main ? !(view.parent === activeId && view.path) : view.parent === activeId && view.path === w.path
+                return (
+                  <button key={w.path} className={`tab${selected ? ' active' : ''}`} title={w.path}
+                          onClick={() => (main ? setView({ parent: activeId, path: null, id: null }) : openWorktree(w))}>
+                    {w.branch || 'detached'}
+                  </button>
+                )
+              })}
+            </div>
+          )}
 
           {repo && (
             <RepoView repo={repo} busy={busy} run={run} setDialog={setDialog} />
@@ -468,14 +508,6 @@ function RepoView({ repo, busy, run, setDialog }) {
 
   return (
     <div className="git-repo-body">
-      <div className="current-branch-banner">
-        <GitBranch />
-        {repo.isDetached ? <span>Detached HEAD</span> : <>
-          <span>On branch</span>
-          <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
-        </>}
-      </div>
-
       {(repo.conflictedFiles || []).length > 0 && (
         <div className="section">
           <div className="section-title"><span>Conflicts ({repo.conflictedFiles.length})</span></div>
@@ -515,31 +547,39 @@ function RepoView({ repo, busy, run, setDialog }) {
       )}
 
       <div className="git-repo-head">
-        <div className="field">
-          <label>Repository</label>
-          <input key={repo.id} defaultValue={repo.repositoryDir} disabled={busy}
-                 onBlur={(e) => { if (e.target.value !== repo.repositoryDir) run(() => gitApi.setDirectory(repo.id, e.target.value)) }}
-                 onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }} />
+        <div className="git-repo-path">
+          <div className="field">
+            <input key={repo.id} defaultValue={repo.repositoryDir} disabled={busy}
+                   onBlur={(e) => { if (e.target.value !== repo.repositoryDir) run(() => gitApi.setDirectory(repo.id, e.target.value)) }}
+                   onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }} />
+          </div>
+          <div className="current-branch-banner">
+            <GitBranch />
+            {repo.isDetached ? <span>Detached HEAD</span> : <>
+              <span>On branch</span>
+              <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
+            </>}
+          </div>
         </div>
         <div className="flex gap-8">
-          <button className="btn btn-secondary btn-sm" disabled={busy}
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy} title="Rename tab" aria-label="Rename tab"
                   onClick={() => setDialog(<PromptDialog title="Rename tab" label="Tab name" initial={repo.name}
-                    onSubmit={(v) => { setDialog(null); run(() => gitApi.renameRepo(repo.id, v)) }} onClose={() => setDialog(null)} />)}>Rename tab</button>
-          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
-                  onClick={() => run(() => gitApi.openDirectory(repo.id))}>Open folder</button>
-          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
-                  onClick={() => setDialog(<RemotesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Remotes</button>
-          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
-                  onClick={() => setDialog(<WorktreesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Worktrees</button>
-          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
-                  onClick={() => setDialog(<SubmodulesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}>Submodules</button>
-          <button className="btn btn-secondary btn-sm" disabled={busy || !repo.isValid}
+                    onSubmit={(v) => { setDialog(null); run(() => gitApi.renameRepo(repo.id, v)) }} onClose={() => setDialog(null)} />)}><Pencil /></button>
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Open folder" aria-label="Open folder"
+                  onClick={() => run(() => gitApi.openDirectory(repo.id))}><FolderOpen /></button>
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Remotes" aria-label="Remotes"
+                  onClick={() => setDialog(<RemotesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><Globe /></button>
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Worktrees" aria-label="Worktrees"
+                  onClick={() => setDialog(<WorktreesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><GitFork /></button>
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Submodules" aria-label="Submodules"
+                  onClick={() => setDialog(<SubmodulesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><Boxes /></button>
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Reflog" aria-label="Reflog"
                   onClick={async () => {
                     try {
                       const r = await gitApi.reflog(repo.id)
                       setDialog(<ReflogDialog repo={repo} entries={r.entries || []} run={run} onClose={() => setDialog(null)} />)
                     } catch (e) { toast(e.message, 'error') }
-                  }}>Reflog</button>
+                  }}><History /></button>
         </div>
         {!repo.isValid && <p className="text-error">This path is not a git repository.</p>}
       </div>

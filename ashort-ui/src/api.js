@@ -411,6 +411,7 @@ export const gitApi = {
   resolveConflict: (id, path, side) => gitPost('/api/git/conflict/resolve', { id, path, side }),
   worktrees: (id) => gitPost('/api/git/worktrees', { id }),
   addWorktree: (id, path, branch) => gitPost('/api/git/worktree/add', { id, path, branch }),
+  openWorktree: (id, path) => gitPost('/api/git/worktree/open', { id, path }),
   removeWorktree: (id, path) => gitPost('/api/git/worktree/remove', { id, path }),
   submodules: (id) => gitPost('/api/git/submodules', { id }),
   updateSubmodules: (id) => gitPost('/api/git/submodules/update', { id }),

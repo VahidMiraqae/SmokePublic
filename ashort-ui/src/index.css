@@ -583,7 +583,8 @@ tbody tr.running,
 .git-branch-actions { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 
 /* Repo page: address row on top, branch tree | commits two columns below. */
-.git-repo-head { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.git-repo-head { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.git-repo-path { flex: 1; min-width: 280px; display: flex; flex-direction: column; }
 .git-repo-head .field { flex: 1; min-width: 280px; margin: 0; }
 .git-page { display: flex; flex-direction: column; height: calc(100vh - 91px); min-height: 0; }
 .git-page > .page-header, .git-page > .tabs { flex: 0 0 auto; }

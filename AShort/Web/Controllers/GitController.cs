@@ -148,6 +148,9 @@ public class GitController : ControllerBase
     [HttpPost("/api/git/worktree/add")]
     public IActionResult AddWorktree([FromBody] GitWorktreeRequest r) => Ok(_git.AddWorktree(r.Id, r.Path, r.Branch));
 
+    [HttpPost("/api/git/worktree/open")]
+    public IActionResult OpenWorktree([FromBody] GitWorktreeRequest r) => Ok(_git.OpenWorktree(r.Id, r.Path));
+
     [HttpPost("/api/git/worktree/remove")]
     public IActionResult RemoveWorktree([FromBody] GitWorktreeRequest r) => Ok(_git.RemoveWorktree(r.Id, r.Path));
 

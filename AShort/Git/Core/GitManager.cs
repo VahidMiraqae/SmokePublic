@@ -23,6 +23,8 @@ public class GitManager
     private readonly GitSettings _settings;
     private readonly Dictionary<string, RepoState> _repos = new();
     private readonly List<string> _order = new();
+    // Linked worktrees opened as states (not tabs, not persisted): worktree id -> parent repo id.
+    private readonly Dictionary<string, string> _worktreeParent = new();
 
     public GitManager()
     {
@@ -83,11 +85,40 @@ public class GitManager
     {
         lock (_lock)
         {
+            foreach (var child in _worktreeParent.Where(p => p.Value == id).Select(p => p.Key).ToList())
+            {
+                _repos.Remove(child);
+                _worktreeParent.Remove(child);
+            }
             _repos.Remove(id);
             _order.Remove(id);
             Persist();
         }
     }
+
+    /// <summary>Opens a linked worktree of repo <paramref name="parentId"/> as a state without a tab.
+    /// The main worktree maps to the parent itself. Reuses the state on later calls.</summary>
+    public object OpenWorktree(string parentId, string path)
+    {
+        lock (_lock)
+        {
+            if (!_repos.TryGetValue(parentId, out var parent)) return new { failures = new[] { "Repository not found." } };
+            var target = NormalizePath(path);
+            if (NormalizePath(parent.Config.RepositoryDir) == target) return new { failures = Array.Empty<string>(), id = parentId };
+
+            var existing = _worktreeParent.FirstOrDefault(p => p.Value == parentId && NormalizePath(_repos[p.Key].Config.RepositoryDir) == target);
+            if (existing.Key is not null) return new { failures = Array.Empty<string>(), id = existing.Key };
+
+            var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = path };
+            var state = new RepoState(cfg);
+            _repos[cfg.Id] = state;
+            _worktreeParent[cfg.Id] = parentId;
+            state.Refresh();
+            return new { failures = Array.Empty<string>(), id = cfg.Id };
+        }
+    }
+
+    private static string NormalizePath(string path) => Path.GetFullPath(path).TrimEnd('\\', '/').ToLowerInvariant();
 
     public void SetRepoDirectory(string id, string directory)
     {
