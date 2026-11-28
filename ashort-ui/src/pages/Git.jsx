@@ -593,7 +593,12 @@ function RepoView({ repo, busy, run, setDialog }) {
             </div>
             </div>
             <ChangesPanel tab={changesTab} setTab={setChangesTab} branchName={repo.checkedOutBranch}
-                          workingFiles={workingFiles} commitFiles={commitFiles} commitId={selCommit} onOpen={openDiff} />
+                          workingFiles={workingFiles} commitFiles={commitFiles} commitId={selCommit} onOpen={openDiff}
+                          onDiscard={(f) => confirmThen(
+                            f.status === '?'
+                              ? `Delete untracked '${f.path}'? This cannot be undone.`
+                              : `Discard changes to '${f.path}'? This cannot be undone.`,
+                            'Discard', () => run(() => gitApi.discard(repo.id, [f.path])))} />
           </div>
 
           <div className="git-resizer" onMouseDown={startResize} title="Drag to resize" />
@@ -673,7 +678,7 @@ function findBranch(nodes, name) {
 
 // The Changes panel: two tabs, the current branch's working changes and the selected commit's files.
 // Double-clicking a file opens its diff as a tab in the right column.
-function ChangesPanel({ tab, setTab, branchName, workingFiles, commitFiles, commitId, onOpen }) {
+function ChangesPanel({ tab, setTab, branchName, workingFiles, commitFiles, commitId, onOpen, onDiscard }) {
   const files = tab === 'working' ? workingFiles : commitFiles
   return (
     <div className="git-changes">
@@ -698,6 +703,10 @@ function ChangesPanel({ tab, setTab, branchName, workingFiles, commitFiles, comm
             <span className="changes-row-counts mono">
               {f.binary ? 'bin' : f.status === '?' ? 'new' : `+${f.additions} −${f.deletions}`}
             </span>
+            {tab === 'working' && (
+              <button className="btn btn-ghost btn-sm btn-icon changes-row-discard" title={f.status === '?' ? 'Delete untracked file' : 'Discard changes'}
+                      onClick={(e) => { e.stopPropagation(); onDiscard(f) }}><RotateCcw /></button>
+            )}
           </div>
         ))}
       </div>

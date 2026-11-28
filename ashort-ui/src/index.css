@@ -666,6 +666,8 @@ tbody tr.running,
 .changes-row:hover { background: var(--row-hover); }
 .changes-row-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-row-counts { flex: 0 0 auto; font-size: 11px; color: var(--text-secondary); }
+.changes-row-discard { opacity: 0; flex: 0 0 auto; }
+.changes-row:hover .changes-row-discard, .changes-row-discard:focus-visible { opacity: 1; }
 
 .menu-backdrop { position: fixed; inset: 0; z-index: 120; }
 .menu-anchored { position: fixed; z-index: 121; max-height: 60vh; overflow-y: auto; }
