@@ -3,7 +3,7 @@ import {
   RefreshCw, Plus, X, Folder, FolderOpen, GitBranch, Tag, Archive, Cloud,
   Pin, Check, ChevronRight, ChevronDown, Play, Trash2, Copy, Upload, Download,
   GitMerge, FileDiff, RotateCcw, Square, Save, Package, Pencil,
-  ChevronsDownUp, ChevronsUpDown, Clock,
+  ChevronsDownUp, ChevronsUpDown, Clock, ArrowDownUp,
 } from 'lucide-react'
 import { gitApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -206,7 +206,7 @@ export default function Git() {
                       onClick={() => { activeIdRef.current = r.id; setActiveRepo(null); setActiveId(r.id) }}>
                 {r.name || 'Untitled'}
                 <span className="tab-close" title="Close"
-                      onClick={(e) => { e.stopPropagation(); closeRepo(r.id) }}><X /></span>
+                      onClick={(e) => { e.stopPropagation(); confirmThen(`Close '${r.name || 'Untitled'}'?`, 'Close', () => closeRepo(r.id)) }}><X /></span>
               </button>
             ))}
           </div>
@@ -571,6 +571,8 @@ function RepoView({ repo, busy, run, setDialog }) {
                 </button>
               </div>
             </div>
+
+            <BranchActions repo={repo} busy={busy} run={run} />
 
             <div className="git-branch-scroll" ref={branchScrollRef}>
             {repo.pinned.length > 0 && (
@@ -946,6 +948,28 @@ function MenuPopup({ pos, onClose, children }) {
         {children}
       </div>
     </>
+  )
+}
+
+// Icon-only row above the branch tree: common actions for the selected branch.
+// Pull needs the branch checked out, as in the branch menu.
+function BranchActions({ repo, busy, run }) {
+  const selected = repo.selectedBranch ? findBranch(repo.tree, repo.selectedBranch) : null
+  const remote = remoteNames(repo)[0]
+  const isCurrent = !!selected?.isCheckedout
+  return (
+    <div className="git-branch-actions">
+      <button className="btn btn-ghost btn-icon btn-sm" disabled={busy} title={`Fetch ${remote}`}
+              onClick={() => run(() => gitApi.fetch(repo.id, remote))}><RefreshCw /></button>
+      <button className="btn btn-ghost btn-icon btn-sm" disabled={busy || !isCurrent} title="Pull (merge)"
+              onClick={() => run(() => gitApi.pull(repo.id, remote))}><Download /></button>
+      <button className="btn btn-ghost btn-icon btn-sm" disabled={busy || !isCurrent} title="Pull (rebase)"
+              onClick={() => run(() => gitApi.pullRebase(repo.id, remote))}><ArrowDownUp /></button>
+      <button className="btn btn-ghost btn-icon btn-sm" disabled={busy || !selected} title={selected ? `Push ${selected.name}` : 'Push'}
+              onClick={() => run(() => gitApi.push(repo.id, selected.name, false, remote))}><Upload /></button>
+      <button className="btn btn-ghost btn-icon btn-sm" disabled={busy || !selected || isCurrent} title="Check out selected branch"
+              onClick={() => run(() => gitApi.checkout(repo.id, selected.name))}><Check /></button>
+    </div>
   )
 }
 

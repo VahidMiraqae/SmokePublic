@@ -580,6 +580,7 @@ tbody tr.running,
 
 .git-filter { flex: 1; min-width: 0; height: 28px; font-size: 13px; }
 .git-branch-toolbar { flex: 1; min-width: 0; }
+.git-branch-actions { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 
 /* Repo page: address row on top, branch tree | commits two columns below. */
 .git-repo-head { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
