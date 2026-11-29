@@ -44,6 +44,20 @@ public sealed class TopBarStoreTests
     }
 
     [Fact]
+    public void SetProgress_changes_only_the_ring()
+    {
+        TopBarStore.Set(Indicator("app.one", TopBarMotion.Pulse));
+        var before = TopBarStore.Find("app.one")!;
+
+        Assert.True(TopBarStore.SetProgress("app.one", 40));
+
+        var item = TopBarStore.Find("app.one")!;
+        Assert.Equal(40, item.Progress);
+        Assert.Equal(before.Motion, item.Motion);
+        Assert.Equal(before.UpdatedAt, item.UpdatedAt);
+    }
+
+    [Fact]
     public void A_new_set_clears_the_acknowledgement()
     {
         TopBarStore.Set(Indicator("app.one", TopBarMotion.Pulse));

@@ -7,7 +7,7 @@ namespace AShort.Data;
 /// <summary>
 /// Keeps one top bar indicator per saved prayer location, showing the next prayer or sun time.
 /// Runs in the host, so it works while the AShort page is closed. Each event pulses once, from its
-/// alert time until a minute after it.
+/// alert time until a minute after it. The bar shows the share of time left before the next event.
 /// </summary>
 public static class PrayerIndicators
 {
@@ -72,9 +72,11 @@ public static class PrayerIndicators
     private static void Update(string key, Location location, long now)
     {
         // The event being shown: the first one not yet a minute past.
-        var current = Upcoming(location, now).FirstOrDefault(e => e.At + OneMinute > now);
+        var events = Upcoming(location, now);
+        var current = events.FirstOrDefault(e => e.At + OneMinute > now);
         if (current is null) return;
 
+        var progress = TimeLeftPercent(events, current, now);
         var time = PrayerTimes.FormatTime(current.At, location.Zone);
         var label = $"{location.Name} · {current.Name} · {time}";
         var triggerOpen = current.Lead is int lead && current.At - lead * OneMinute <= now;
@@ -82,7 +84,11 @@ public static class PrayerIndicators
         var pulse = triggerOpen && !Announced.ContainsKey(announceId);
 
         var needsSend = !Shown.TryGetValue(key, out var last) || last.Label != label || (pulse && !last.Pulsed);
-        if (!needsSend) return;
+        if (!needsSend)
+        {
+            TopBarStore.SetProgress(key, progress);
+            return;
+        }
 
         if (pulse) Announced[announceId] = current.At;
         var minutesLeft = current.At > now ? (long)Math.Ceiling((current.At - now) / (double)OneMinute) : 0;
@@ -99,15 +105,28 @@ public static class PrayerIndicators
             Route: "/prayer",
             ExpiresAt: null,
             UpdatedAt: DateTime.Now,
-            Icon: PrayerIcons.For(current.Key)));
+            Icon: PrayerIcons.For(current.Key),
+            Progress: progress));
         Shown[key] = (label, pulse);
     }
 
-    // Prayers and sun times for today and tomorrow, in time order, with their alert lead (null = no alert).
+    // Share of the time from the previous event to this one that is still left, 0-100. The bar empties as the event nears.
+    private static int? TimeLeftPercent(List<Event> events, Event current, long now)
+    {
+        var index = events.IndexOf(current);
+        if (index <= 0) return null;
+        var span = current.At - events[index - 1].At;
+        if (span <= 0) return null;
+        var left = Math.Clamp((current.At - now) / (double)span, 0, 1);
+        return (int)Math.Round(left * 100);
+    }
+
+    // Prayers and sun times for yesterday, today and tomorrow, in time order, with their alert lead (null = no alert).
+    // Yesterday is included so the first event of today has a start for its ring.
     private static List<Event> Upcoming(Location location, long now)
     {
         var events = new List<Event>();
-        foreach (var offset in new long[] { 0, 86400000 })
+        foreach (var offset in new long[] { -OneDay, 0, OneDay })
         {
             var (y, m, d) = PrayerTimes.LocalDate(now + offset, location.Zone);
             var instants = PrayerTimes.InstantsFor(location.Lat, location.Lon, y, m, d);

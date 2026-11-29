@@ -16,11 +16,10 @@ namespace AShort;
 /// <summary>
 /// Narrow, borderless, always-on-top strip. The icons are drawn by the web page at /topbar (WebView2),
 /// so they use the same components as the web UI. Drag the bar sideways from any blank area.
-/// Click an icon to open its page (this also marks it seen), right-click for options.
+/// Click an icon to open its page (this also marks it seen). Right-click an icon to dismiss it, the bar for options.
 /// </summary>
 public partial class TopBarWindow : Window
 {
-    private const double MinBarWidth = 56;
     private const uint WmNclButtonDown = 0x00A1;
     private const IntPtr HtCaption = 2;
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(15);
@@ -49,6 +48,9 @@ public partial class TopBarWindow : Window
         InitializeComponent();
         _openMain = openMain;
         _openRoute = openRoute;
+
+        // The bar is never narrower than an eighth of the primary screen.
+        MinWidth = Width = Math.Round(SystemParameters.PrimaryScreenWidth / 8);
 
         Loaded += async (_, _) =>
         {
@@ -105,6 +107,7 @@ public partial class TopBarWindow : Window
             severity = i.Severity.ToString(),
             motion = i.Motion.ToString(),
             icon = i.Icon,
+            progress = i.Progress,
             updatedAt = i.UpdatedAt
         });
         WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", items }));
@@ -125,6 +128,9 @@ public partial class TopBarWindow : Window
                     break;
                 case "icon":
                     OpenIndicator(message.GetProperty("key").GetString() ?? string.Empty);
+                    break;
+                case "dismiss":
+                    TopBarStore.Remove(message.GetProperty("key").GetString() ?? string.Empty);
                     break;
                 case "size":
                     FitToContent(message.GetProperty("width").GetDouble());
@@ -150,10 +156,10 @@ public partial class TopBarWindow : Window
         if (!string.IsNullOrEmpty(item?.Route)) _openRoute(item.Route);
     }
 
-    // The window is as wide as the strip, and stays on screen.
+    // The window is as wide as the strip (never below MinWidth), and stays on screen.
     private void FitToContent(double contentWidth)
     {
-        Width = Math.Max(MinBarWidth, Math.Ceiling(contentWidth));
+        Width = Math.Ceiling(contentWidth);
         var maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - Width;
         if (Left > maxLeft) Left = Math.Max(SystemParameters.VirtualScreenLeft, maxLeft);
     }

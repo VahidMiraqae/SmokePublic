@@ -28,8 +28,9 @@ const post = (message) => window.chrome?.webview?.postMessage(message)
 
 const STYLE = `
   html, body { margin: 0; overflow: hidden; background: #111827; }
-  .tbs { display: inline-flex; align-items: center; height: 24px; padding: 0 4px; box-sizing: border-box;
+  .tbs { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 4px; box-sizing: border-box;
     background: #111827; color: #fff; font: 12px 'Segoe UI', sans-serif; user-select: none; cursor: move; }
+  .tbs-row { display: inline-flex; align-items: center; height: 24px; flex: none; }
   .tbs-icon { all: unset; cursor: pointer; width: 24px; height: 24px; margin: 0 1px; display: flex;
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
@@ -38,19 +39,37 @@ const STYLE = `
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
 
+// A glyph is the icon path (24 grid) when set, otherwise the shape (14 grid).
+function Glyph({ item, color, size, x = 0, y = 0 }) {
+  return (
+    <svg x={x} y={y} width={size} height={size} viewBox={item.icon ? '0 0 24 24' : '0 0 14 14'} aria-hidden="true">
+      <path d={item.icon || SHAPES[item.shape] || SHAPES.Arrow} fill={color} />
+    </svg>
+  )
+}
+
 function Icon({ item }) {
   const color = COLORS[item.severity] ?? COLORS.Info
   const motion = item.motion === 'Blink'
     ? 'tbs-fade 1s ease-in-out infinite'
     : item.motion === 'Pulse' ? 'tbs-fade 1.6s ease-in-out 10' : undefined
   const title = item.detail ? `${item.label}\n${item.detail}` : item.label
+  const hasProgress = typeof item.progress === 'number'
+  const progress = hasProgress ? Math.min(100, Math.max(0, item.progress)) : 0
 
   return (
-    <button type="button" className="tbs-icon" title={title} style={{ animation: motion }}
-      onClick={() => post({ type: 'icon', key: item.key })}>
-      {item.icon
-        ? <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} fill={color} /></svg>
-        : <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d={SHAPES[item.shape] ?? SHAPES.Arrow} fill={color} /></svg>}
+    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 30 : undefined }}
+      onClick={() => post({ type: 'icon', key: item.key })}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); post({ type: 'dismiss', key: item.key }) }}>
+      {hasProgress ? (
+        <svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true">
+          <Glyph item={item} color={color} size={24} x={0} y={0} />
+          <rect x="26" y="0" width="4" height="24" rx="2" fill="#374151" />
+          <rect x="26" y={24 * (1 - progress / 100)} width="4" height={24 * progress / 100} rx="2" fill={color} />
+        </svg>
+      ) : (
+        <Glyph item={item} color={color} size={item.icon ? 22 : 14} />
+      )}
     </button>
   )
 }
@@ -84,27 +103,30 @@ export default function TopBarStrip() {
   const shown = sorted.slice(0, MAX_VISIBLE)
   const hidden = sorted.slice(MAX_VISIBLE)
 
+  // The bar fills the window, so a drag can start on any blank area. The row holds the icons and sets the width.
   return (
-    <div ref={ref} className="tbs"
+    <div className="tbs"
       onMouseDown={(e) => { if (e.button === 0 && !e.target.closest('.tbs-icon')) post({ type: 'drag' }) }}
       onContextMenu={(e) => { e.preventDefault(); post({ type: 'menu' }) }}>
       <style>{STYLE}</style>
-      <span className="tbs-grip" title="Drag to move" aria-hidden="true">
-        <svg width="6" height="14" viewBox="0 0 6 14">
-          <g fill="#9CA3AF">
-            <circle cx="1.5" cy="2" r="1.2" /><circle cx="4.5" cy="2" r="1.2" />
-            <circle cx="1.5" cy="7" r="1.2" /><circle cx="4.5" cy="7" r="1.2" />
-            <circle cx="1.5" cy="12" r="1.2" /><circle cx="4.5" cy="12" r="1.2" />
-          </g>
-        </svg>
-      </span>
-      {shown.map((item) => (
-        // A new key restarts the motion when the owner sends an update (updatedAt changes) on a moving icon.
-        <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} />
-      ))}
-      {hidden.length > 0 && (
-        <span className="tbs-more" title={hidden.map((i) => i.label).join('\n')}>+{hidden.length}</span>
-      )}
+      <div ref={ref} className="tbs-row">
+        <span className="tbs-grip" title="Drag to move" aria-hidden="true">
+          <svg width="6" height="14" viewBox="0 0 6 14">
+            <g fill="#9CA3AF">
+              <circle cx="1.5" cy="2" r="1.2" /><circle cx="4.5" cy="2" r="1.2" />
+              <circle cx="1.5" cy="7" r="1.2" /><circle cx="4.5" cy="7" r="1.2" />
+              <circle cx="1.5" cy="12" r="1.2" /><circle cx="4.5" cy="12" r="1.2" />
+            </g>
+          </svg>
+        </span>
+        {shown.map((item) => (
+          // A new key restarts the motion when the owner sends an update (updatedAt changes) on a moving icon.
+          <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} />
+        ))}
+        {hidden.length > 0 && (
+          <span className="tbs-more" title={hidden.map((i) => i.label).join('\n')}>+{hidden.length}</span>
+        )}
+      </div>
     </div>
   )
 }

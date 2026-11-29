@@ -21,6 +21,8 @@ public class TopBarIndicatorRequest
     public string? Shape { get; set; }
     /// <summary>Optional SVG path data on a 24 x 24 grid, drawn instead of Shape.</summary>
     public string? Icon { get; set; }
+    /// <summary>Optional 0-100, drawn as a vertical bar beside the icon (for example a download's progress).</summary>
+    public int? Progress { get; set; }
     public string? Severity { get; set; }
     public string? Motion { get; set; }
     public string Label { get; set; } = string.Empty;
@@ -121,6 +123,10 @@ public class TopBarController : ControllerBase
         {
             return BadRequest(new { ok = false, error = "Icon must be SVG path data on a 24 x 24 grid." });
         }
+        if (request.Progress is < 0 or > 100)
+        {
+            return BadRequest(new { ok = false, error = "Progress must be between 0 and 100." });
+        }
 
         var label = request.Label.Trim();
         var detail = string.IsNullOrWhiteSpace(request.Detail) ? null : request.Detail.Trim();
@@ -136,7 +142,8 @@ public class TopBarController : ControllerBase
             Route: request.Route,
             ExpiresAt: request.TtlSeconds is > 0 ? now.AddSeconds(request.TtlSeconds.Value) : null,
             UpdatedAt: now,
-            Icon: request.Icon));
+            Icon: request.Icon,
+            Progress: request.Progress));
         return Ok(new { ok = true, key });
     }
 

@@ -12,6 +12,7 @@ public enum TopBarMotion { Steady, Pulse, Blink }
 /// <summary>
 /// One icon on the top bar. Owner apps set it with a stable Key and update or remove it later.
 /// Route, when set, is the web page opened when the user clicks the icon.
+/// Progress, when set (0-100), is drawn as a vertical bar beside the icon.
 /// </summary>
 public sealed record TopBarIndicator(
     string Key,
@@ -25,7 +26,8 @@ public sealed record TopBarIndicator(
     DateTime? ExpiresAt,
     DateTime UpdatedAt,
     DateTime? AckedAt = null,
-    string? Icon = null);
+    string? Icon = null,
+    int? Progress = null);
 
 /// <summary>
 /// Indicators shown on the always-on-top top bar. Apps are independent of the top bar: they only
@@ -83,6 +85,28 @@ public static class TopBarStore
             if (found) Items[index] = Items[index] with { Motion = TopBarMotion.Steady, AckedAt = DateTime.Now };
         }
         if (found) Changed?.Invoke();
+        return found;
+    }
+
+    /// <summary>
+    /// Changes only the progress ring. Motion, UpdatedAt and the acknowledgement stay as they are, so a ring
+    /// that moves every minute does not restart a pulse. Returns false if the key is unknown.
+    /// </summary>
+    public static bool SetProgress(string key, int? progress)
+    {
+        bool found;
+        bool changed = false;
+        lock (Gate)
+        {
+            var index = Items.FindIndex(i => i.Key == key);
+            found = index >= 0;
+            if (found && Items[index].Progress != progress)
+            {
+                Items[index] = Items[index] with { Progress = progress };
+                changed = true;
+            }
+        }
+        if (changed) Changed?.Invoke();
         return found;
     }
 
