@@ -16,7 +16,7 @@ namespace AShort;
 /// <summary>
 /// Narrow, borderless, always-on-top strip. The icons are drawn by the web page at /topbar (WebView2),
 /// so they use the same components as the web UI. Drag the bar sideways from any blank area.
-/// Click an icon to open its page (this also marks it seen). Right-click an icon to dismiss it, the bar for options.
+/// Click an icon to open its page (this also marks it seen). Right-click anywhere on the bar for its options.
 /// </summary>
 public partial class TopBarWindow : Window
 {

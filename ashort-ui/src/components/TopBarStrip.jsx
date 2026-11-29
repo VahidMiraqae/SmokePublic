@@ -84,8 +84,7 @@ function Icon({ item }) {
 
   return (
     <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 30 : undefined }}
-      onClick={() => post({ type: 'icon', key: item.key })}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); post({ type: 'dismiss', key: item.key }) }}>
+      onClick={() => post({ type: 'icon', key: item.key })}>
       {hasProgress ? (
         <svg width="30" height="19" viewBox="0 0 30 19" aria-hidden="true">
           <Glyph item={item} color={color} size={19} x={0} y={0} />
