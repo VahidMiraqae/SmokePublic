@@ -1,7 +1,27 @@
 import { useState, useRef, useEffect } from 'react'
 import { create, all } from 'mathjs'
+import nerdamer from 'nerdamer'
+import 'nerdamer/Solve.js'
 
 const math = create(all)
+
+// solve("x = 2*y", "y") -> (1/2)*x. Solves an equation for a variable, symbolically.
+math.import({
+  solve: (equation, variable) => {
+    const roots = nerdamer.solve(equation, variable).toString().replace(/^\[|\]$/g, '')
+    return roots
+  },
+}, { override: false })
+
+// Shown in the help panel. Clicking an example puts it in the input.
+const HELP = [
+  ['Functions', [['sqrt(16)', 'Square root'], ['sin(pi/6)', 'Trig, angles in radians'], ['log(100, 10)', 'Logarithm, base optional'], ['abs(-3)', 'Absolute value'], ['round(2.567, 2)', 'Round to 2 decimals']]],
+  ['Constants', [['pi', ''], ['e', ''], ['i', 'Imaginary unit']]],
+  ['Vectors', [['[1, 2, 3] * 2', 'Vector'], ['det([1, 2; 3, 4])', 'Rows separated by ;'], ['inv([1, 2; 3, 4])', 'Inverse matrix']]],
+  ['Units', [['5 kN to N', 'Convert units'], ['3 in to cm', '']]],
+  ['Variables', [['x = 2', 'Kept for later lines'], ['x^2 + 1', 'Uses the stored x']]],
+  ['Solve', [['solve("x = 2*y", "y")', 'Solve an equation for a variable']]],
+]
 
 // Round a plain number to 12 significant figures to drop floating-point
 // noise (e.g. 100*sin(pi/6) -> 50, not 49.99999999999999).
@@ -36,6 +56,7 @@ export default function Calculator() {
   const [histIndex, setHistIndex] = useState(-1) // -1 = fresh input
   const [editingIndex, setEditingIndex] = useState(-1) // history row being edited
   const [size, setSize] = useState({ width: DEFAULT_W, height: DEFAULT_H })
+  const [helpOpen, setHelpOpen] = useState(false)
   const scopeRef = useRef({}) // persistent variable workspace
   const inputRef = useRef(null)
   const logRef = useRef(null)
@@ -156,6 +177,7 @@ export default function Calculator() {
       <div className="calc-bar">
         <span className="calc-title">Calc</span>
         <div className="calc-bar-actions">
+          <button className="calc-clear" onClick={() => setHelpOpen((o) => !o)} aria-expanded={helpOpen} title="Functions and examples">?</button>
           <button
             className="calc-clear"
             onClick={runAll}
@@ -165,9 +187,28 @@ export default function Calculator() {
           <button className="calc-clear" onClick={clear}>Clear</button>
         </div>
       </div>
+      {helpOpen && (
+        <div className="calc-help">
+          {HELP.map(([group, items]) => (
+            <div className="calc-help-group" key={group}>
+              <div className="calc-help-title">{group}</div>
+              <div className="calc-help-items">
+                {items.map(([code, note]) => (
+                  <button
+                    key={code}
+                    className="calc-help-item"
+                    title={note || code}
+                    onClick={() => { setInput(code); if (inputRef.current) inputRef.current.focus() }}
+                  ><code>{code}</code></button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="calc-log" ref={logRef}>
         {entries.length === 0 ? (
-          <div className="calc-hint">mathjs: 100*sin(pi/6), [1,2,3], 5*N</div>
+          <div className="calc-hint">Type an expression. ? lists what is available.</div>
         ) : (
           entries.map((en, i) => (
             <div className="calc-entry" key={i}>
