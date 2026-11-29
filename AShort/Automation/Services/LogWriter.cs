@@ -10,7 +10,7 @@ public class LogWriter
 
     public LogWriter(ILogger<LogWriter> logger)
     {
-        _logDir = Path.Combine(AppContext.BaseDirectory, "logs");
+        _logDir = Path.Combine(AShort.Automation.AutomationDbMigration.GetDataDir(), "logs");
         _logger = logger;
         Directory.CreateDirectory(_logDir);
     }

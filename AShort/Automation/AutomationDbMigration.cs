@@ -11,12 +11,15 @@ public static class AutomationDbMigration
 {
     private const string LegacyDbPath = @"C:\ProgramData\AShort\AutomationService\automation.db";
 
-    public static string GetDbPath()
+    /// <summary>User-writable data folder for automation (database and logs). Not AppContext.BaseDirectory: a single-file publish extracts there.</summary>
+    public static string GetDataDir()
     {
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AShort", "Automation");
         Directory.CreateDirectory(dir);
-        return Path.Combine(dir, "automation.db");
+        return dir;
     }
+
+    public static string GetDbPath() => Path.Combine(GetDataDir(), "automation.db");
 
     public static void CopyLegacyDbIfNeeded(string newDbPath)
     {

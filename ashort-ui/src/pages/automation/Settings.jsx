@@ -44,15 +44,6 @@ export default function Settings() {
       </div>
 
       <div className="section">
-        <h2 className="section-title">Service</h2>
-        <div className="field">
-          <label>Shutdown timeout (seconds)</label>
-          <input type="number" value={settings.shutdownTimeoutSeconds || '30'} onChange={(e) => set('shutdownTimeoutSeconds', e.target.value)} />
-          <div className="hint">Max time to wait for running sessions during shutdown.</div>
-        </div>
-      </div>
-
-      <div className="section">
         <h2 className="section-title">Default notifications</h2>
         <div className="field">
           <label className="flex gap-8 items-center" style={{ fontWeight: 400 }}>

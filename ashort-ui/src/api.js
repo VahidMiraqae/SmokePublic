@@ -143,6 +143,13 @@ export const turnsApi = {
     request(backends.ashort, `/api/turns/rotations/${id}/history?skip=${skip}&count=${count}`),
 }
 
+// --- Start at sign-in (per-user Run key) ---
+export const startupApi = {
+  getStartup: () => request(backends.ashort, '/api/startup'),
+  setStartup: (enabled) =>
+    request(backends.ashort, '/api/startup', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+}
+
 // --- SMTP tester (runs on the AShort backend) ---
 export const smtpApi = {
   test: (options) =>
