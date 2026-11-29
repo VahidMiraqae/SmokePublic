@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
 import Layout from './components/Layout.jsx'
+import TopBarStrip from './components/TopBarStrip.jsx'
 import { initStore } from './lib/serverStore.js'
 import Home from './pages/Home.jsx'
 
@@ -73,6 +74,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
           {/* The diff viewer opens in its own window/tab, so it renders outside the
               shell -- full width, no sidebar. */}
           <Route path="/diff" element={<Suspense fallback={null}><Diff /></Suspense>} />
+          {/* The WPF top bar window hosts this page (WebView2). No shell, no sidebar. */}
+          <Route path="/topbar" element={<TopBarStrip />} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="toast" element={<ToastTester />} />
