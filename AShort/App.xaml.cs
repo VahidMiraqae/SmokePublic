@@ -11,7 +11,7 @@ public partial class App : System.Windows.Application
     private const string SingleInstanceMutexName = "AShort.SingleInstance";
 
     private Mutex? _singleInstanceMutex;
-    private MainWindow? _mainWindow;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
     private WebHost? _webHost;
     private string? _startupError;
     private bool _ownsMutex;
@@ -69,21 +69,39 @@ public partial class App : System.Windows.Application
         AShort.Data.TodoReminders.Start();
         AShort.Data.PrayerIndicators.Start();
 
-        // Start in the tray: the window stays hidden until opened from the tray icon.
-        _mainWindow = new MainWindow();
+        // Tray app: the tray icon and the top bar are the only entry points.
+        CreateTray();
 
         if (_startupError is not null)
         {
-            _mainWindow.NotifyError(_startupError);
+            _trayIcon?.ShowBalloonTip(10000, "AShort", _startupError, System.Windows.Forms.ToolTipIcon.Warning);
         }
 
-        TopBar = new TopBarWindow(() => _mainWindow?.ShowFromTray(), OpenRoute);
+        TopBar = new TopBarWindow(() => OpenRoute("/"), OpenRoute);
         TopBar.Show();
     }
 
     public TopBarWindow? TopBar { get; private set; }
 
     public void ShowTopBar() => TopBar?.Show();
+
+    private void CreateTray()
+    {
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+            Text = "AShort",
+            Visible = true
+        };
+
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Open UI", null, (_, _) => OpenRoute("/"));
+        menu.Items.Add("Show top bar", null, (_, _) => ShowTopBar());
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => Shutdown());
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.DoubleClick += (_, _) => OpenRoute("/");
+    }
 
     // Opens an AShort web page for a top bar indicator that has a route.
     private static void OpenRoute(string route) =>
@@ -120,6 +138,7 @@ public partial class App : System.Windows.Application
             catch (Exception ex) { WriteErrorLog(ex); }
         }
 
+        _trayIcon?.Dispose();
         if (_ownsMutex) _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
