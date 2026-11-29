@@ -26,12 +26,18 @@ const MAX_VISIBLE = 8
 
 const post = (message) => window.chrome?.webview?.postMessage(message)
 
+// The first band that reaches the progress sets the bar colour. Past the last band, the icon's own colour is used.
+const barColor = (progress, bands, fallback) => {
+  const band = (bands ?? []).find((b) => progress <= b.upTo)
+  return band ? COLORS[band.severity] ?? fallback : fallback
+}
+
 const STYLE = `
   html, body { margin: 0; overflow: hidden; background: #111827; }
-  .tbs { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 4px; box-sizing: border-box;
+  .tbs { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 4px 5px; box-sizing: border-box;
     background: #111827; color: #fff; font: 12px 'Segoe UI', sans-serif; user-select: none; cursor: move; }
-  .tbs-row { display: inline-flex; align-items: center; height: 24px; flex: none; }
-  .tbs-icon { all: unset; cursor: pointer; width: 24px; height: 24px; margin: 0 1px; display: flex;
+  .tbs-row { display: inline-flex; align-items: center; height: 19px; flex: none; }
+  .tbs-icon { all: unset; cursor: pointer; width: 24px; height: 19px; margin: 0 4px; display: flex;
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
   .tbs-more { margin-left: 4px; font-size: 11px; }
@@ -39,36 +45,55 @@ const STYLE = `
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
 
-// A glyph is the icon path (24 grid) when set, otherwise the shape (14 grid).
+// A glyph is the icon path when set, otherwise the shape. An icon is cropped to its own outline,
+// so artwork drawn with padding fills its box and matches the height of the progress bar.
+// A line icon (iconStroke set) is stroked with round ends, and its box is padded by half the stroke so nothing is cut off.
 function Glyph({ item, color, size, x = 0, y = 0 }) {
+  const pathRef = useRef(null)
+  const [viewBox, setViewBox] = useState('0 0 24 24')
+  const stroke = item.iconStroke ?? 0
+
+  useLayoutEffect(() => {
+    if (!item.icon) return
+    const box = pathRef.current?.getBBox()
+    if (!box || box.width <= 0 || box.height <= 0) return
+    const pad = stroke / 2
+    setViewBox(`${box.x - pad} ${box.y - pad} ${box.width + 2 * pad} ${box.height + 2 * pad}`)
+  }, [item.icon, stroke])
+
+  const paint = stroke > 0
+    ? { fill: 'none', stroke: color, strokeWidth: stroke, strokeLinecap: 'round', strokeLinejoin: 'round' }
+    : { fill: color }
+
   return (
-    <svg x={x} y={y} width={size} height={size} viewBox={item.icon ? '0 0 24 24' : '0 0 14 14'} aria-hidden="true">
-      <path d={item.icon || SHAPES[item.shape] || SHAPES.Arrow} fill={color} />
+    <svg x={x} y={y} width={size} height={size} viewBox={item.icon ? viewBox : '0 0 14 14'} aria-hidden="true">
+      <path ref={pathRef} d={item.icon || SHAPES[item.shape] || SHAPES.Arrow} {...paint} />
     </svg>
   )
 }
 
 function Icon({ item }) {
-  const color = COLORS[item.severity] ?? COLORS.Info
+  const color = item.tint ?? COLORS[item.severity] ?? COLORS.Info
   const motion = item.motion === 'Blink'
     ? 'tbs-fade 1s ease-in-out infinite'
     : item.motion === 'Pulse' ? 'tbs-fade 1.6s ease-in-out 10' : undefined
-  const title = item.detail ? `${item.label}\n${item.detail}` : item.label
   const hasProgress = typeof item.progress === 'number'
   const progress = hasProgress ? Math.min(100, Math.max(0, item.progress)) : 0
+  const fill = barColor(progress, item.progressBands, color)
+  const title = [item.label, item.detail, hasProgress ? `${progress}%` : null].filter(Boolean).join('\n')
 
   return (
     <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 30 : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); post({ type: 'dismiss', key: item.key }) }}>
       {hasProgress ? (
-        <svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true">
-          <Glyph item={item} color={color} size={24} x={0} y={0} />
-          <rect x="26" y="0" width="4" height="24" rx="2" fill="#374151" />
-          <rect x="26" y={24 * (1 - progress / 100)} width="4" height={24 * progress / 100} rx="2" fill={color} />
+        <svg width="30" height="19" viewBox="0 0 30 19" aria-hidden="true">
+          <Glyph item={item} color={color} size={19} x={0} y={0} />
+          <rect x="26" y="0" width="4" height="19" rx="2" fill="#374151" />
+          <rect x="26" y={19 * (1 - progress / 100)} width="4" height={19 * progress / 100} rx="2" fill={fill} />
         </svg>
       ) : (
-        <Glyph item={item} color={color} size={item.icon ? 22 : 14} />
+        <Glyph item={item} color={color} size={item.icon ? 19 : 14} />
       )}
     </button>
   )

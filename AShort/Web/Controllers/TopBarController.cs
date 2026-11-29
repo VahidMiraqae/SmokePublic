@@ -15,6 +15,12 @@ public class TopBarOwnerRequest
     public string? Name { get; set; }
 }
 
+public class TopBarProgressBandRequest
+{
+    public int UpTo { get; set; }
+    public string? Severity { get; set; }
+}
+
 /// <summary>Body for PUT /api/topbar/indicators/{key}. Enum fields are names such as "Diamond" or "Blink".</summary>
 public class TopBarIndicatorRequest
 {
@@ -23,6 +29,10 @@ public class TopBarIndicatorRequest
     public string? Icon { get; set; }
     /// <summary>Optional 0-100, drawn as a vertical bar beside the icon (for example a download's progress).</summary>
     public int? Progress { get; set; }
+    /// <summary>Optional bar colours by progress, for example [{ "upTo": 20, "severity": "Alert" }]. The first band that reaches the progress is used.</summary>
+    public List<TopBarProgressBandRequest>? ProgressBands { get; set; }
+    /// <summary>Optional icon colour as #RRGGBB. Overrides the severity colour of the icon.</summary>
+    public string? Tint { get; set; }
     public string? Severity { get; set; }
     public string? Motion { get; set; }
     public string Label { get; set; } = string.Empty;
@@ -41,9 +51,11 @@ public class TopBarController : ControllerBase
 {
     private const string TokenHeader = "X-Topbar-Token";
     private const int MaxTtlSeconds = 7 * 24 * 3600;
+    private const int MaxProgressBands = 5;
     private static readonly Regex KeyRule = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
     private static readonly Regex RouteRule = new(@"^/(?![/\\])[^\s\\]*$", RegexOptions.CultureInvariant);
     private static readonly Regex IconRule = new(@"^[MmLlHhVvCcSsQqTtAaZz0-9.,\-\s]{1,1000}$", RegexOptions.CultureInvariant);
+    private static readonly Regex TintRule = new(@"^#[0-9A-Fa-f]{6}$", RegexOptions.CultureInvariant);
 
     // Posts a one-off message to the top bar. Level: info, success, warning or alert. Kept for older callers.
     [HttpPost("/api/topbar")]
@@ -127,6 +139,32 @@ public class TopBarController : ControllerBase
         {
             return BadRequest(new { ok = false, error = "Progress must be between 0 and 100." });
         }
+        if (request.Tint is not null && !TintRule.IsMatch(request.Tint))
+        {
+            return BadRequest(new { ok = false, error = "Tint must be a colour such as #3B82F6." });
+        }
+
+        List<TopBarProgressBand>? bands = null;
+        if (request.ProgressBands is not null)
+        {
+            if (request.ProgressBands.Count > MaxProgressBands)
+            {
+                return BadRequest(new { ok = false, error = $"ProgressBands allows at most {MaxProgressBands} bands." });
+            }
+            bands = new List<TopBarProgressBand>();
+            foreach (var band in request.ProgressBands.OrderBy(b => b.UpTo))
+            {
+                if (band.UpTo is < 0 or > 100)
+                {
+                    return BadRequest(new { ok = false, error = "ProgressBands upTo must be between 0 and 100." });
+                }
+                if (!TryParse(band.Severity, TopBarSeverity.Info, out var bandSeverity))
+                {
+                    return BadRequest(new { ok = false, error = "Unknown severity in ProgressBands." });
+                }
+                bands.Add(new TopBarProgressBand(band.UpTo, bandSeverity));
+            }
+        }
 
         var label = request.Label.Trim();
         var detail = string.IsNullOrWhiteSpace(request.Detail) ? null : request.Detail.Trim();
@@ -143,7 +181,9 @@ public class TopBarController : ControllerBase
             ExpiresAt: request.TtlSeconds is > 0 ? now.AddSeconds(request.TtlSeconds.Value) : null,
             UpdatedAt: now,
             Icon: request.Icon,
-            Progress: request.Progress));
+            Progress: request.Progress,
+            ProgressBands: bands,
+            Tint: request.Tint));
         return Ok(new { ok = true, key });
     }
 

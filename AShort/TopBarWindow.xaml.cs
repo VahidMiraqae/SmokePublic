@@ -30,6 +30,24 @@ public partial class TopBarWindow : Window
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    private static extern int CombineRgn(IntPtr dest, IntPtr src1, IntPtr src2, int mode);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    private const int RgnOr = 2;
+    private const double CornerRadius = 6; // device-independent pixels, bottom corners only
+
     private readonly Action _openMain;
     private readonly Action<string> _openRoute;
     private readonly DispatcherTimer _sweepTimer;
@@ -67,6 +85,8 @@ public partial class TopBarWindow : Window
             _sweepTimer.Stop();
         };
         LocationChanged += (_, _) => KeepOnTopEdge();
+        SourceInitialized += (_, _) => RoundCorners();
+        SizeChanged += (_, _) => RoundCorners();
 
         _menu = BuildMenu();
     }
@@ -108,6 +128,9 @@ public partial class TopBarWindow : Window
             motion = i.Motion.ToString(),
             icon = i.Icon,
             progress = i.Progress,
+            progressBands = i.ProgressBands?.Select(b => new { upTo = b.UpTo, severity = b.Severity.ToString() }),
+            tint = i.Tint,
+            iconStroke = i.IconStroke,
             updatedAt = i.UpdatedAt
         });
         WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", items }));
@@ -172,6 +195,28 @@ public partial class TopBarWindow : Window
         ReleaseCapture();
         SendMessage(handle, WmNclButtonDown, HtCaption, IntPtr.Zero);
         SavePosition();
+    }
+
+    // WebView2 is a native child window, so a WPF clip cannot round it. A window region can.
+    // Only the bottom corners are rounded: a rounded rectangle united with a rectangle covering the top part.
+    private void RoundCorners()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || PresentationSource.FromVisual(this) is not { } source) return;
+
+        var scale = source.CompositionTarget.TransformToDevice;
+        var width = (int)Math.Round(ActualWidth * scale.M11);
+        var height = (int)Math.Round(ActualHeight * scale.M22);
+        var diameter = (int)Math.Round(CornerRadius * scale.M11) * 2;
+        var radius = diameter / 2;
+
+        var rounded = CreateRoundRectRgn(0, 0, width, height, diameter, diameter);
+        var top = CreateRectRgn(0, 0, width, height - radius);
+        var region = CreateRectRgn(0, 0, 0, 0);
+        CombineRgn(region, rounded, top, RgnOr);
+        DeleteObject(rounded);
+        DeleteObject(top);
+        SetWindowRgn(handle, region, true); // the window owns the region from here on
     }
 
     // The top bar only moves sideways: its top is always the top edge of the screen.

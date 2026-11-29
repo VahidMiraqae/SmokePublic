@@ -24,6 +24,23 @@ public static class PrayerIcons
         ["midnight"] = "M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2Z M12 4.5A7.5 7.5 0 1 1 12 19.5A7.5 7.5 0 1 1 12 4.5Z M11 6.5H13V12.5H11Z",
     };
 
+    // Icon colour by time of day, so the prayers are easy to tell apart on the top bar. Readable on the dark bar.
+    private static readonly Dictionary<string, string> ColorByKey = new()
+    {
+        ["imsak"] = "#6366F1",
+        ["fajr"] = "#A78BFA",
+        ["sunrise"] = "#FB923C",
+        ["dhuhr"] = "#FACC15",
+        ["asr"] = "#2DD4BF",
+        ["sunset"] = "#F472B6",
+        ["maghrib"] = "#E879F9",
+        ["isha"] = "#60A5FA",
+        ["midnight"] = "#94A3B8",
+    };
+
     /// <summary>Icon path for a prayer or sun-time key (imsak, fajr, sunrise, ...), or null if unknown.</summary>
     public static string? For(string key) => ByKey.TryGetValue(key, out var path) ? path : null;
+
+    /// <summary>Icon colour (#RRGGBB) for a prayer or sun-time key, or null if unknown.</summary>
+    public static string? ColorFor(string key) => ColorByKey.TryGetValue(key, out var color) ? color : null;
 }

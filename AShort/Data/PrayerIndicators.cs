@@ -7,7 +7,8 @@ namespace AShort.Data;
 /// <summary>
 /// Keeps one top bar indicator per saved prayer location, showing the next prayer or sun time.
 /// Runs in the host, so it works while the AShort page is closed. Each event pulses once, from its
-/// alert time until a minute after it. The bar shows the share of time left before the next event.
+/// alert time until a minute after it. The bar shows the share of time left before the next event: red under
+/// 15 minutes left, green otherwise. Each icon takes its colour from the time of day.
 /// </summary>
 public static class PrayerIndicators
 {
@@ -16,6 +17,7 @@ public static class PrayerIndicators
     private const string KeyPrefix = "prayer.";
     private const long OneMinute = 60000;
     private const long OneDay = 86400000;
+    private const int AlertMinutes = 15;
     private static DispatcherTimer? _timer;
 
     // Indicator key -> last label and whether that label was set with a pulse. Only changes are sent to the top bar.
@@ -106,19 +108,39 @@ public static class PrayerIndicators
             ExpiresAt: null,
             UpdatedAt: DateTime.Now,
             Icon: PrayerIcons.For(current.Key),
-            Progress: progress));
+            Progress: progress,
+            ProgressBands: BandsFor(events, current),
+            Tint: PrayerIcons.ColorFor(current.Key)));
         Shown[key] = (label, pulse);
+    }
+
+    // Milliseconds from the previous event to this one, or null when there is no previous event.
+    private static long? SpanOf(List<Event> events, Event current)
+    {
+        var index = events.IndexOf(current);
+        if (index <= 0) return null;
+        var span = current.At - events[index - 1].At;
+        return span > 0 ? span : null;
     }
 
     // Share of the time from the previous event to this one that is still left, 0-100. The bar empties as the event nears.
     private static int? TimeLeftPercent(List<Event> events, Event current, long now)
     {
-        var index = events.IndexOf(current);
-        if (index <= 0) return null;
-        var span = current.At - events[index - 1].At;
-        if (span <= 0) return null;
+        if (SpanOf(events, current) is not { } span) return null;
         var left = Math.Clamp((current.At - now) / (double)span, 0, 1);
         return (int)Math.Round(left * 100);
+    }
+
+    // Bar colours: red while less than AlertMinutes are left (progress at or below the threshold), green otherwise.
+    private static List<TopBarProgressBand>? BandsFor(List<Event> events, Event current)
+    {
+        if (SpanOf(events, current) is not { } span) return null;
+        var alertUpTo = (int)Math.Min(100, Math.Floor(AlertMinutes * OneMinute * 100.0 / span));
+        return new List<TopBarProgressBand>
+        {
+            new(alertUpTo, TopBarSeverity.Alert),
+            new(100, TopBarSeverity.Ok),
+        };
     }
 
     // Prayers and sun times for yesterday, today and tomorrow, in time order, with their alert lead (null = no alert).

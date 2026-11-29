@@ -9,10 +9,15 @@ public enum TopBarSeverity { Neutral, Info, Ok, Warn, Alert }
 /// <summary>Motion: Steady = status, Pulse = attention for a while, Blink = keeps asking until acknowledged.</summary>
 public enum TopBarMotion { Steady, Pulse, Blink }
 
+/// <summary>Progress colour band: the bar takes this colour while its progress is at or below UpTo (0-100).</summary>
+public sealed record TopBarProgressBand(int UpTo, TopBarSeverity Severity);
+
 /// <summary>
 /// One icon on the top bar. Owner apps set it with a stable Key and update or remove it later.
 /// Route, when set, is the web page opened when the user clicks the icon.
-/// Progress, when set (0-100), is drawn as a vertical bar beside the icon.
+/// Progress, when set (0-100), is drawn as a vertical bar beside the icon. ProgressBands colour that bar.
+/// Tint, when set (#RRGGBB), overrides the severity colour of the icon.
+/// IconStroke, when set, draws the icon path as a line of this width instead of a filled shape.
 /// </summary>
 public sealed record TopBarIndicator(
     string Key,
@@ -27,7 +32,10 @@ public sealed record TopBarIndicator(
     DateTime UpdatedAt,
     DateTime? AckedAt = null,
     string? Icon = null,
-    int? Progress = null);
+    int? Progress = null,
+    IReadOnlyList<TopBarProgressBand>? ProgressBands = null,
+    string? Tint = null,
+    double? IconStroke = null);
 
 /// <summary>
 /// Indicators shown on the always-on-top top bar. Apps are independent of the top bar: they only

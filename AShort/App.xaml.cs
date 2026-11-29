@@ -68,6 +68,7 @@ public partial class App : System.Windows.Application
         AShort.Data.ClipboardHistory.Start();
         AShort.Data.TodoReminders.Start();
         AShort.Data.PrayerIndicators.Start();
+        AShort.Data.UsageIndicators.Start();
 
         // Tray app: the tray icon and the top bar are the only entry points.
         CreateTray();
