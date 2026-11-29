@@ -1,8 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# Publishes AShort (WPF host + embedded API + ashort-ui) and AutomationService
-# into a sibling folder. AShort ships the service binaries in an
-# 'AutomationService' subfolder so its Service tab can install them.
+# Publishes AShort (WPF host + embedded API + ashort-ui) into a sibling folder.
 $publishRoot = Join-Path (Split-Path $PSScriptRoot -Parent) "AShort-Publish"
 
 # Stop a running AShort so its files are not locked while publishing.
@@ -35,10 +33,6 @@ try {
     Write-Host "Publishing AShort..."
     Set-Location "$PSScriptRoot\AShort"
     dotnet publish -c Release -o "$publishRoot"
-
-    Write-Host "Publishing AutomationService..."
-    Set-Location "$PSScriptRoot\AutomationService"
-    dotnet publish -c Release -o "$publishRoot\AutomationService"
 }
 finally {
     # Always leave the caller in the script's own directory.
@@ -52,7 +46,6 @@ finally {
 
 Write-Host "Published to $publishRoot"
 Write-Host "  - AShort.exe:           $publishRoot\AShort.exe"
-Write-Host "  - AutomationService.exe: $publishRoot\AutomationService\AutomationService.exe"
 
 # Create/refresh a Start Menu shortcut for AShort.
 $startMenu = [Environment]::GetFolderPath("Programs")

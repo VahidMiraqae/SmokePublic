@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AutomationService.Controllers;
 
 /// <summary>
-/// Key-value settings stored in the database. Used for port, shutdown timeout, notification defaults, log retention, etc.
+/// Key-value settings stored in the database. Used for shutdown timeout, notification defaults, log retention, etc.
 /// GET returns all settings as a flat object. PUT replaces all settings.
 /// </summary>
 [ApiController]

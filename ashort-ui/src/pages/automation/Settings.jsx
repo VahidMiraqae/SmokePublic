@@ -46,11 +46,6 @@ export default function Settings() {
       <div className="section">
         <h2 className="section-title">Service</h2>
         <div className="field">
-          <label>Port</label>
-          <input type="number" value={settings.port || '5252'} onChange={(e) => set('port', e.target.value)} />
-          <div className="hint">Requires a restart to take effect.</div>
-        </div>
-        <div className="field">
           <label>Shutdown timeout (seconds)</label>
           <input type="number" value={settings.shutdownTimeoutSeconds || '30'} onChange={(e) => set('shutdownTimeoutSeconds', e.target.value)} />
           <div className="hint">Max time to wait for running sessions during shutdown.</div>

@@ -3,9 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { Sun, Moon, Settings } from 'lucide-react'
 import { homeLink, navGroups, settingsLinks } from '../sections.js'
 import { getTheme, applyTheme } from '../theme.js'
-import { serviceApi } from '../api.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
-import { useToast } from './Toast.jsx'
 import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
@@ -14,9 +12,6 @@ import Dialog from './Dialog.jsx'
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [startup, setStartup] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const toast = useToast()
   const allowed = useLanNav()
   const visibleGroups = navGroups
     .map((g) => ({ ...g, links: g.links.filter((l) => isShown(l, allowed)) }))
@@ -33,23 +28,6 @@ export default function Layout() {
 
   function openSettings() {
     setSettingsOpen(true)
-    serviceApi.getStartup().then((r) => setStartup(r.enabled)).catch(() => {})
-  }
-
-  async function toggleStartup(enabled) {
-    if (busy) return
-    setBusy(true)
-    setStartup(enabled)
-    try {
-      const r = await serviceApi.setStartup(enabled)
-      setStartup(r.enabled)
-      toast(enabled ? 'AShort will run at startup.' : 'AShort will not run at startup.')
-    } catch (e) {
-      setStartup(!enabled)
-      toast(e.message, 'error')
-    } finally {
-      setBusy(false)
-    }
   }
 
   if (embedded) {
@@ -125,16 +103,6 @@ export default function Layout() {
 
       {settingsOpen && (
         <Dialog title="Settings" onClose={() => setSettingsOpen(false)}>
-          <label className="flex gap-8 items-center">
-            <input
-              type="checkbox"
-              checked={startup}
-              disabled={busy}
-              onChange={(e) => toggleStartup(e.target.checked)}
-            />
-            Run at Startup
-          </label>
-          <div className="hint">Start AShort automatically when you sign in to Windows.</div>
           <div className="nav-group-title">Admin pages</div>
           <div className="settings-links">
             {visibleSettings.map((link) => {

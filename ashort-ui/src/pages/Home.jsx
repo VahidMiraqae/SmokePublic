@@ -6,8 +6,6 @@ import StatusDot from '../components/StatusDot.jsx'
 import ListRow from '../components/ListRow.jsx'
 import { UsageWidget, TimeWidget, TodosWidget, SnippetsWidget } from '../components/HomeWidgets.jsx'
 
-const MANAGER_OPENAPI = 'http://127.0.0.1:5252/swagger/v1/swagger.json'
-
 function CopyPath({ path }) {
   const [copied, setCopied] = useState(false)
 
@@ -39,7 +37,7 @@ function ServiceRow({ icon: Icon, name, detail, spec, online }) {
           <div>
             <div>{name}</div>
             <div className="text-secondary">{detail}</div>
-            <div className="mt-8"><CopyPath path={spec} /></div>
+            {spec && <div className="mt-8"><CopyPath path={spec} /></div>}
           </div>
         </div>
       }
@@ -69,8 +67,7 @@ export default function Home() {
           <ServiceRow
             icon={Workflow}
             name="Automation Manager"
-            detail={"Jobs & sessions · port 5252"}
-            spec={MANAGER_OPENAPI}
+            detail={"Jobs & sessions · runs inside AShort"}
             online={managerOnline}
           />
         </div>

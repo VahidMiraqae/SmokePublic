@@ -20,16 +20,6 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        // Elevated helper mode: run a privileged service operation and exit.
-        var cliArg = e.Args.FirstOrDefault(ServiceCli.IsServiceCliArg);
-        if (cliArg is not null)
-        {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            var exitCode = ServiceCli.Execute(cliArg);
-            Environment.Exit(exitCode);
-            return;
-        }
-
         ProtocolRegistration.Register();
 
         var protocolArg = e.Args.FirstOrDefault(a =>

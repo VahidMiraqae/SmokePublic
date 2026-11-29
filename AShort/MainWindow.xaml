@@ -27,9 +27,6 @@
             <TabItem Header="Apps">
                 <pages:AppsPage />
             </TabItem>
-            <TabItem Header="Service">
-                <pages:ServicePage />
-            </TabItem>
         </TabControl>
     </Grid>
 </Window>

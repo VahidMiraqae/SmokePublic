@@ -1,17 +1,16 @@
-// Two backends:
-//  - Automation Manager: jobs, sessions, settings, cron (port 5252)
-//  - AShort:             native host API (port 5253)
+// Two backends, both served by the AShort host (port 5253):
+//  - Automation: jobs, sessions, settings, cron (/api/v1, runs inside AShort)
+//  - AShort:     native host API (/api)
 //
-// Base URLs. In production the app is served BY AShort, so AShort is
-// same-origin and the manager is cross-origin (needs CORS). In dev, Vite
-// proxies /api -> 5252 and /ashort -> 5253.
+// In production the app is served BY AShort, so both are same-origin. In dev,
+// Vite proxies /api -> 5253 and /ashort -> 5253.
 
 const IS_DEV = import.meta.env.DEV
 
 export const backends = {
   manager: {
     name: 'Automation Manager',
-    base: IS_DEV ? '/api/v1' : 'http://127.0.0.1:5252/api/v1',
+    base: '/api/v1',
     tokenKey: 'automationToken',
   },
   ashort: {
@@ -23,10 +22,7 @@ export const backends = {
 
 // Absolute base URL for a backend, for window.open (downloads) that bypass fetch.
 export function absoluteUrl(backend, path) {
-  const base = backend === backends.manager
-    ? (IS_DEV ? 'http://127.0.0.1:5252/api/v1' : 'http://127.0.0.1:5252/api/v1')
-    : backend.base
-  return `${base}${path}`
+  return `${backend.base}${path}`
 }
 
 function getToken(backend) {
@@ -81,9 +77,6 @@ export const managerApi = {
   getSession: (id) => request(backends.manager, `/sessions/${id}`),
   getSessionProgress: (id) => request(backends.manager, `/sessions/${id}/progress`),
   deleteSessions: (olderThan) => request(backends.manager, `/sessions?olderThan=${olderThan}`, { method: 'DELETE' }),
-
-  // Service
-  getStatus: () => request(backends.manager, '/service/status'),
 
   // Export/Import
   exportJob: (id) => request(backends.manager, `/jobs/${id}/export`),
@@ -148,17 +141,6 @@ export const turnsApi = {
     request(backends.ashort, `/api/turns/rotations/${id}/skip`, { method: 'POST', body: JSON.stringify({ note: note || null }) }),
   getHistory: (id, skip = 0, count = 20) =>
     request(backends.ashort, `/api/turns/rotations/${id}/history?skip=${skip}&count=${count}`),
-}
-
-// --- Service client (AutomationService Windows service) ---
-export const serviceApi = {
-  getStatus: () => request(backends.ashort, '/api/service/status'),
-  start: () => request(backends.ashort, '/api/service/start', { method: 'POST' }),
-  stop: () => request(backends.ashort, '/api/service/stop', { method: 'POST' }),
-  restart: () => request(backends.ashort, '/api/service/restart', { method: 'POST' }),
-  getStartup: () => request(backends.ashort, '/api/service/startup'),
-  setStartup: (enabled) =>
-    request(backends.ashort, '/api/service/startup', { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
 // --- SMTP tester (runs on the AShort backend) ---
@@ -476,7 +458,7 @@ export function hosterStreamPath() {
 // Convenience: probe both backends.
 export async function probeBackends() {
   const [manager, ashort] = await Promise.allSettled([
-    managerApi.getStatus(),
+    managerApi.getSettings(),
     ashortApi.ping(),
   ])
   return {

@@ -1,4 +1,8 @@
 ﻿using AutomationService.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Timer = System.Threading.Timer;
 
 namespace AutomationService.Services;
 

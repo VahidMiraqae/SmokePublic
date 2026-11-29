@@ -7,7 +7,7 @@ import { homeLink, navGroups, settingsLinks } from '../sections.js'
 import { lanApi } from '../api.js'
 import { sectionKey } from '../lib/lanNav.js'
 
-// Automation runs on its own loopback-only port, and this page is not shared either.
+// Automation runs inside AShort (same loopback-only port), and this page is not shared either.
 const NOT_SHARABLE = new Set(['automation', 'lan'])
 
 const groups = [

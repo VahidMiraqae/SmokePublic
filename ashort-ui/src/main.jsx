@@ -17,7 +17,6 @@ const Hoster = lazy(() => import('./pages/Hoster.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
-const Service = lazy(() => import('./pages/Service.jsx'))
 const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
 const DynMeriam = lazy(() => import('./pages/dynmeriam/Dynamic.jsx'))
 const GearStudio = lazy(() => import('./pages/gear/GearStudio.jsx'))
@@ -118,8 +117,6 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="gears" element={<GearStudio />} />
             <Route path="engineering/*" element={<Engineering />} />
 
-            {/* Service section */}
-            <Route path="service" element={<Service />} />
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />
             <Route path="trash" element={<Trash />} />

@@ -101,11 +101,11 @@ internal sealed class Session
             if (step.Ok)
             {
                 step.Ok = false;
-                step.Detail = ServiceCli.Flatten(ex);
+                step.Detail = ExceptionFormat.Flatten(ex);
             }
             else if (string.IsNullOrEmpty(step.Detail))
             {
-                step.Detail = ServiceCli.Flatten(ex);
+                step.Detail = ExceptionFormat.Flatten(ex);
             }
             Fail();
         }
@@ -470,7 +470,7 @@ internal sealed class Session
         }
         catch (Exception ex)
         {
-            step.Detail = ServiceCli.Flatten(ex);
+            step.Detail = ExceptionFormat.Flatten(ex);
         }
 
         step.DurationMs = sw.ElapsedMilliseconds;

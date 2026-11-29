@@ -1,4 +1,5 @@
 ﻿using AutomationService.Models;
+using Microsoft.Extensions.Logging;
 
 namespace AutomationService.Services;
 

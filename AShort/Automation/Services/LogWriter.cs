@@ -1,4 +1,7 @@
-﻿namespace AutomationService.Services;
+﻿using System.IO;
+using Microsoft.Extensions.Logging;
+
+namespace AutomationService.Services;
 
 public class LogWriter
 {

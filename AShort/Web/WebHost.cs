@@ -4,9 +4,12 @@ using AShort.Jira.Core;
 using AShort.Turns.Core;
 
 using AShort.Web.Controllers;
+using AutomationService.Data;
+using AutomationService.Services;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -49,10 +52,31 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton(shareStore);
         builder.Services.AddSingleton(new AShort.Share.ShareServer(shareStore));
 
+        // Automation (scheduler and job engine) runs inside this process.
+        var automationDbPath = AShort.Automation.AutomationDbMigration.GetDbPath();
+        AShort.Automation.AutomationDbMigration.CopyLegacyDbIfNeeded(automationDbPath);
+        builder.Services.AddDbContext<AutomationDbContext>(options => options.UseSqlite($"Data Source={automationDbPath}"));
+        builder.Services.AddScoped<JobRepository>();
+        builder.Services.AddScoped<SessionRepository>();
+        builder.Services.AddScoped<TaskExecutor>();
+        builder.Services.AddScoped<JobRunner>();
+        builder.Services.AddSingleton<NotificationService>();
+        builder.Services.AddSingleton<LogWriter>();
+        builder.Services.AddSingleton<TriggerManager>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<TriggerManager>());
+        builder.Services.AddHostedService<LogCleaner>();
+
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);
 
         _app = builder.Build();
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AutomationDbContext>();
+            db.Database.EnsureCreated();
+            db.EnsureSchemaCompatibility();
+        }
 
 
         _app.UseDefaultFiles();

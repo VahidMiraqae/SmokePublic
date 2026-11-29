@@ -1,6 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using AutomationService.Models;
+using Microsoft.Extensions.Logging;
 
 namespace AutomationService.Services;
 
@@ -80,28 +80,15 @@ public class NotificationService
     {
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            var payload = new
-            {
-                title = jobName,
-                body
-            };
-            var json = JsonSerializer.Serialize(payload);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-            var response = client.PostAsync("http://127.0.0.1:5253/toast", content).GetAwaiter().GetResult();
-            if (response.IsSuccessStatusCode)
-            {
-                _logger.LogInformation("Toast request sent for job {JobName}: {Body}", jobName, body);
-            }
-            else
-            {
-                _logger.LogWarning("Toast helper returned {StatusCode} for job {JobName}", (int)response.StatusCode, jobName);
-            }
+            var title = string.IsNullOrWhiteSpace(jobName) ? "AShort" : jobName;
+            var messageId = AShort.Services.ToastStore.Save(title, body);
+            AShort.Data.NotificationLog.Add(title, body);
+            AShort.Services.ToastService.Show(title, body, messageId);
+            _logger.LogInformation("Toast shown for job {JobName}: {Body}", jobName, body);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to send toast request for job {JobName}. Is the AShort host running?", jobName);
+            _logger.LogWarning(ex, "Failed to show toast for job {JobName}", jobName);
         }
     }
 

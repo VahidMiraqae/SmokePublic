@@ -44,7 +44,6 @@ public static class LanAccess
         ("/api/trash", "trash"),
         ("/api/smtp", "smtp"),
         ("/api/toast", "toast"),
-        ("/api/service", "service"),
     };
 
     // /api/data/{key} keys per section. A key ending in "." matches any key starting with it.

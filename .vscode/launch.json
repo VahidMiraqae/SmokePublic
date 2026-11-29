@@ -2,20 +2,6 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Backend (.NET)",
-      "type": "coreclr",
-      "request": "launch",
-      "preLaunchTask": "build",
-      "program": "${workspaceFolder}/AutomationService/bin/Debug/net10.0/AutomationService.dll",
-      "cwd": "${workspaceFolder}/AutomationService",
-      "env": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "sourceFileMap": {
-        "/Views": "${workspaceFolder}/Views"
-      }
-    },
-    {
       "name": "Frontend (Vite)",
       "type": "node",
       "request": "launch",
@@ -23,12 +9,6 @@
       "runtimeArgs": ["run", "dev"],
       "cwd": "${workspaceFolder}/automation-ui",
       "console": "integratedTerminal"
-    }
-  ],
-  "compounds": [
-    {
-      "name": "Full Stack",
-      "configurations": ["Backend (.NET)", "Frontend (Vite)"]
     }
   ]
 }
