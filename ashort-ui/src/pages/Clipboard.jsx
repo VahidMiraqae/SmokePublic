@@ -23,7 +23,8 @@ export default function Clipboard() {
       })
     }
     load()
-    const i = setInterval(load, 3000)
+    // Skip ticks while the page is hidden; the next visible tick catches up.
+    const i = setInterval(() => { if (document.visibilityState !== 'hidden') load() }, 3000)
     return () => clearInterval(i)
   }, [toast])
 

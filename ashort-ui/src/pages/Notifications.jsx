@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import Loading from '../components/Loading.jsx'
 import { notificationsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
+import { usePollWhenVisible } from '../lib/usePolling.js'
 
 export default function Notifications() {
   const toast = useToast()
   const [items, setItems] = useState(null)
-  useEffect(() => {
-    const load = () => notificationsApi.list().then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error'))
-    load()
-    const i = setInterval(load, 10000)
-    return () => clearInterval(i)
-  }, [toast])
+  const load = useCallback(
+    () => notificationsApi.list().then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error')),
+    [toast],
+  )
+  useEffect(() => { load() }, [load])
+  usePollWhenVisible(load, 10000)
   if (items === null) return <Loading label="notifications" />
   return (
     <>

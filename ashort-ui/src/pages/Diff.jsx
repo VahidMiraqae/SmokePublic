@@ -4,6 +4,7 @@ import { DiffView, DiffModeEnum } from '@git-diff-view/react'
 import '@git-diff-view/react/styles/diff-view-pure.css'
 import '../diff.css'
 import { gitApi } from '../api.js'
+import { useTheme } from '../lib/usePolling.js'
 
 const STATUS_LABEL = {
   A: 'Added',
@@ -87,12 +88,7 @@ export function FileDiff({ repoId, mode, commit, file }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [split, setSplit] = useState(true)
-  const [theme, setTheme] = useState(currentTheme())
-
-  useEffect(() => {
-    const id = setInterval(() => setTheme(currentTheme()), 800)
-    return () => clearInterval(id)
-  }, [])
+  const theme = useTheme()
 
   useEffect(() => {
     setPatch(''); setOldContent(''); setNewContent(''); setError(''); setTooLarge(false)
@@ -171,14 +167,8 @@ export default function Diff() {
   // What the main panel shows for the selected file: its diff, line-by-line blame, or its commit history.
   const [view, setView] = useState('diff')
   const [fileInfo, setFileInfo] = useState(null)
-  const [theme, setTheme] = useState(currentTheme())
+  const theme = useTheme()
   const listRef = useRef(null)
-
-  // AShort's theme toggle may not reload; poll the attribute so the diff colours follow.
-  useEffect(() => {
-    const id = setInterval(() => setTheme(currentTheme()), 800)
-    return () => clearInterval(id)
-  }, [])
 
   useEffect(() => {
     if (!repoId) {
