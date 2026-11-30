@@ -62,7 +62,8 @@ export default function CommandPalette() {
   if (!open) return null
   const go = (i) => { if (i) { setOpen(false); i.run() } }
   return (
-    <div className="dialog-backdrop" style={{ alignItems: 'flex-start', paddingTop: '15vh' }} onClick={() => setOpen(false)}>
+    <div className="dialog-backdrop" style={{ alignItems: 'flex-start', paddingTop: '15vh' }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
       <div className="dialog" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
         <div className="flex gap-6 items-center" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
           <Search size={16} />

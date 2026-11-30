@@ -10,7 +10,9 @@ export default function Dialog({ title, onClose, children, footer, className }) 
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    // Close on mouse-down on the backdrop, not click: a drag that starts inside
+    // the dialog and ends outside must not dismiss it.
+    <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
       <div className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <span>{title}</span>

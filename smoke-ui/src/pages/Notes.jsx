@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image as ImageIcon, Pin, PinOff, Trash2, X, Search, Download, Upload } from 'lucide-react'
+import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Search, Download, Upload } from 'lucide-react'
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -28,10 +28,11 @@ function readImage(file) {
   })
 }
 
-const cardStyle = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 12 }
 const blank = { title: '', body: '', pinned: false, images: [] }
 
-function Editor({ initial, onSave, onCancel, onDelete, busy }) {
+// The editor is a bare writing surface: borderless title and body, images
+// inline, and one toolbar with icon tools and the single primary action.
+function Editor({ initial, onSave, onDelete, busy }) {
   const [n, setN] = useState(initial)
   const fileRef = useRef(null)
   const toast = useToast()
@@ -46,33 +47,36 @@ function Editor({ initial, onSave, onCancel, onDelete, busy }) {
   const empty = !n.title.trim() && !n.body.trim() && n.images.length === 0
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+    <div className="note-editor"
       onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f) } }}>
-      <input className="input" placeholder="Title" value={n.title} autoFocus
+      <input className="note-title-input" placeholder="Title" aria-label="Title" value={n.title} autoFocus
         onChange={(e) => setN({ ...n, title: e.target.value })} />
-      <textarea className="input" rows={5} placeholder="Take a note… (paste images here)" value={n.body}
-        style={{ marginTop: 8, width: '100%', flex: 1, minHeight: 120, resize: 'none' }}
+      <textarea className="note-body-input" placeholder="Write, or paste an image" aria-label="Note text" value={n.body}
         onChange={(e) => setN({ ...n, body: e.target.value })} />
-      <div className="flex gap-8" style={{ flexWrap: 'wrap', marginTop: 8 }}>
-        {n.images.map((src, i) => (
-          <div key={i} style={{ position: 'relative' }}>
-            <img src={src} alt="" style={{ height: 90, borderRadius: 6 }} />
-            <button className="btn btn-sm btn-icon btn-secondary" style={{ position: 'absolute', top: 2, right: 2 }}
-              onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-6 items-center" style={{ marginTop: 10 }}>
+      {n.images.length > 0 && (
+        <div className="note-images">
+          {n.images.map((src, i) => (
+            <div key={i} className="note-image-tile">
+              <img src={src} alt="" />
+              <button className="btn btn-secondary btn-sm btn-icon" title="Remove image" aria-label="Remove image"
+                onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="note-editor-bar">
         <input ref={fileRef} type="file" accept="image/*" multiple hidden
           onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-        <button className="btn btn-ghost btn-sm" onClick={() => fileRef.current.click()}><ImageIcon /> Image</button>
-        <button className="btn btn-ghost btn-sm" onClick={() => setN({ ...n, pinned: !n.pinned })}>
-          {n.pinned ? <PinOff /> : <Pin />} {n.pinned ? 'Unpin' : 'Pin'}
+        <button className="btn btn-ghost btn-icon" title="Add image" aria-label="Add image" onClick={() => fileRef.current.click()}><ImageIcon /></button>
+        <button className="btn btn-ghost btn-icon" title={n.pinned ? 'Unpin' : 'Pin'} aria-label={n.pinned ? 'Unpin' : 'Pin'}
+          onClick={() => setN({ ...n, pinned: !n.pinned })}>
+          {n.pinned ? <PinOff /> : <Pin />}
         </button>
         <div style={{ flex: 1 }} />
-        {onDelete && <button className="btn btn-danger btn-sm" onClick={onDelete}><Trash2 /> Delete</button>}
-        <button className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel</button>
-        <button className="btn btn-primary btn-sm" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
+        {onDelete && (
+          <button className="btn btn-ghost btn-icon btn-danger" title="Delete" aria-label="Delete note" onClick={onDelete}><Trash2 /></button>
+        )}
+        <button className="btn btn-primary" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
       </div>
     </div>
   )
@@ -138,40 +142,54 @@ export default function Notes() {
 
   return (
     <>
-      <PageHeader title="Notes" subtitle="Text and images, searchable"
+      <PageHeader title="Notes"
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
-          <button className="btn btn-ghost" disabled={busy} onClick={() => importRef.current.click()}><Upload /> Import</button>
-          <button className="btn btn-ghost" disabled={!notes.length} onClick={exportNotes}><Download /> Export</button>
-          <button className="btn btn-primary" onClick={() => setEditing('new')}>New note</button>
+          <button className="btn btn-ghost btn-icon" title="Import notes" aria-label="Import notes" disabled={busy}
+            onClick={() => importRef.current.click()}><Upload /></button>
+          <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={!notes.length}
+            onClick={exportNotes}><Download /></button>
+          <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
         </>} />
-      <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
+      <div className="note-search">
         <Search size={16} />
-        <input className="input" placeholder="Search notes" value={query} style={{ flex: 1 }}
+        <input className="input" placeholder="Search" aria-label="Search notes" value={query}
           onChange={(e) => setQuery(e.target.value)} />
       </div>
       {editing && (
-        <Dialog className="dialog-tall" title={editing === 'new' ? 'New note' : 'Edit note'} onClose={() => setEditing(null)}>
+        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : 'Edit note'} onClose={() => setEditing(null)}>
           <Editor initial={editing === 'new' ? blank : notes.find((x) => x.id === editing)} busy={busy}
-            onCancel={() => setEditing(null)} onSave={(n) => save(editing === 'new' ? null : editing, n)}
+            onSave={(n) => save(editing === 'new' ? null : editing, n)}
             onDelete={editing === 'new' ? undefined : () => remove(editing)} />
         </Dialog>
       )}
-      <div style={{ columnWidth: 260, columnGap: 12 }}>
-        {shown.map((n) => (
-          <div key={n.id} className="card" onClick={() => setEditing(n.id)}
-            style={{ ...cardStyle, breakInside: 'avoid', marginBottom: 12, cursor: 'pointer' }}>
-            {n.pinned && <Pin size={14} style={{ float: 'right' }} />}
-            {n.title && <div style={{ fontWeight: 600, fontSize: 18, marginBottom: 6 }}>{n.title}</div>}
-            {n.images.map((src, i) => (
-              <img key={i} src={src} alt="" style={{ width: '100%', borderRadius: 6, marginBottom: 6 }} />
-            ))}
-            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{n.body}</div>
+      {shown.length === 0
+        ? (
+          <div className="note-empty">
+            <StickyNote aria-hidden="true" />
+            <div>{query ? 'No matching notes' : 'No notes yet'}</div>
           </div>
-        ))}
-      </div>
-      {shown.length === 0 && <div className="subtitle">{query ? 'No matching notes.' : 'No notes yet.'}</div>}
+        )
+        : (
+          <div className="note-grid">
+            {shown.map((n) => (
+              <div key={n.id} className="note-card" role="button" tabIndex={0}
+                onClick={() => setEditing(n.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter') setEditing(n.id) }}>
+                {(n.pinned || n.title) && (
+                  <div className="note-card-head">
+                    {n.pinned && <Pin aria-label="Pinned" />}
+                    {n.title && <span className="note-card-title">{n.title}</span>}
+                  </div>
+                )}
+                {n.images[0] && <img className="note-card-cover" src={n.images[0]} alt="" />}
+                {n.images.length > 1 && <div className="note-card-count">+{n.images.length - 1} more</div>}
+                {n.body && <div className="note-card-body">{n.body}</div>}
+              </div>
+            ))}
+          </div>
+        )}
     </>
   )
 }
