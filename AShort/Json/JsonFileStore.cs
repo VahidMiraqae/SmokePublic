@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AShort.Data;
 
 namespace AShort.Json;
 
@@ -80,9 +81,7 @@ public sealed class JsonFileStore
             Directory.CreateDirectory(Path.GetDirectoryName(PinsPath)!);
             var obj = new JsonObject();
             foreach (var (k, v) in _pins) obj[k] = v.DeepClone();
-            var tmp = PinsPath + ".tmp";
-            File.WriteAllText(tmp, obj.ToJsonString(Indented));
-            File.Move(tmp, PinsPath, overwrite: true);
+            JsonFile.WriteAtomic(PinsPath, obj.ToJsonString(Indented));
         }
         catch
         {
@@ -133,9 +132,7 @@ public sealed class JsonFileStore
         var full = RequireLink(path);
         var node = JsonNode.Parse(content, documentOptions: Lenient);
         var text = node?.ToJsonString(Indented) ?? "null";
-        var tmp = full + ".tmp";
-        File.WriteAllText(tmp, text);
-        File.Move(tmp, full, overwrite: true);
+        JsonFile.WriteAtomic(full, text);
     }
 
     /// <summary>
@@ -163,9 +160,7 @@ public sealed class JsonFileStore
         Buffer.BlockCopy(replacement, 0, result, (int)start, replacement.Length);
         Buffer.BlockCopy(bytes, (int)end, result, (int)start + replacement.Length, bytes.Length - (int)end);
 
-        var tmp = full + ".tmp";
-        File.WriteAllBytes(tmp, bom ? new byte[] { 0xEF, 0xBB, 0xBF }.Concat(result).ToArray() : result);
-        File.Move(tmp, full, overwrite: true);
+        JsonFile.WriteAtomic(full, bom ? new byte[] { 0xEF, 0xBB, 0xBF }.Concat(result).ToArray() : result);
     }
 
     // The reader is on the first token of the current value.
@@ -236,7 +231,7 @@ public sealed class JsonFileStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            File.WriteAllText(StorePath, JsonSerializer.Serialize(_links, Indented));
+            JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_links, Indented));
         }
         catch
         {

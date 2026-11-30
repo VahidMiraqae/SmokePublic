@@ -14,6 +14,15 @@ internal static class JsonFile
         File.Move(tmp, path, overwrite: true);
     }
 
+    /// <summary>Byte overload of <see cref="WriteAtomic(string, string)"/>, for files that keep a BOM or other raw bytes.</summary>
+    public static void WriteAtomic(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        File.Move(tmp, path, overwrite: true);
+    }
+
     /// <summary>Renames a file that cannot be parsed, so the next save cannot overwrite its contents.</summary>
     public static void SetAside(string path) =>
         File.Move(path, $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
