@@ -38,6 +38,7 @@ const Vault = lazy(() => import('./pages/Vault.jsx'))
 const Notifications = lazy(() => import('./pages/Notifications.jsx'))
 const Backup = lazy(() => import('./pages/Backup.jsx'))
 const Notes = lazy(() => import('./pages/Notes.jsx'))
+const Messaging = lazy(() => import('./pages/Messaging.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 const Environment = lazy(() => import('./pages/Environment.jsx'))
@@ -108,6 +109,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="notifications" element={<Notifications />} />
             <Route path="backup" element={<Backup />} />
             <Route path="notes" element={<Notes />} />
+            <Route path="messages" element={<Messaging />} />
             <Route path="turns" element={<Turns />} />
             <Route path="turns/:id" element={<RotationDetail />} />
 

@@ -268,6 +268,16 @@ export const jsonApi = {
 }
 
 // --- LAN file sharing (runs on the AShort backend; visitors use the share listener) ---
+// LAN peer messaging (AShort.Peers): who is online and plain text messages between them.
+export const messagingApi = {
+  state: () => request(backends.ashort, '/api/peers'),
+  rename: (name) => request(backends.ashort, '/api/peers/self', { method: 'PUT', body: JSON.stringify({ name }) }),
+  threads: () => request(backends.ashort, '/api/messages/threads'),
+  thread: (peerId) => request(backends.ashort, `/api/messages/${encodeURIComponent(peerId)}`),
+  markRead: (peerId) => request(backends.ashort, `/api/messages/${encodeURIComponent(peerId)}/read`, { method: 'POST' }),
+  send: (to, text) => request(backends.ashort, '/api/messages', { method: 'POST', body: JSON.stringify({ to, text }) }),
+}
+
 export const shareApi = {
   state: () => request(backends.ashort, '/api/share/state'),
   setServer: (on) =>

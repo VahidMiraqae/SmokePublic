@@ -47,6 +47,21 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<AShort.Shortcuts.ShortcutStore>();
         builder.Services.AddSingleton<AShort.Notes.NotesStore>();
 
+        // Peer messaging on the LAN. The listener and discovery start after the host (see below).
+        var peerIdentity = new AShort.Peers.PeerIdentity();
+        var peerRegistry = new AShort.Peers.PeerRegistry();
+        var messageStore = new AShort.Peers.MessageStore();
+        var chat = new AShort.Peers.ChatFeature(messageStore, peerIdentity, peerRegistry);
+        builder.Services.AddSingleton(peerIdentity);
+        builder.Services.AddSingleton(peerRegistry);
+        builder.Services.AddSingleton(messageStore);
+        builder.Services.AddSingleton(chat);
+        builder.Services.AddSingleton<AShort.Peers.IPeerFeature>(chat);
+        builder.Services.AddSingleton(sp => new AShort.Peers.PeerServer(
+            sp.GetRequiredService<AShort.Peers.PeerIdentity>(),
+            sp.GetServices<AShort.Peers.IPeerFeature>()));
+        builder.Services.AddSingleton<AShort.Peers.PeerDiscovery>();
+
         // LAN file sharing: its own listener on another port, so the AShort API itself stays on loopback.
         var shareStore = new AShort.Share.ShareStore();
         builder.Services.AddSingleton(shareStore);
@@ -106,6 +121,11 @@ public sealed class WebHost : IAsyncDisposable
 
         await _app.StartAsync();
 
+        // Announce this instance on the LAN only when its peer listener is up; the Messages page shows any error.
+        var peerServer = _app.Services.GetRequiredService<AShort.Peers.PeerServer>();
+        if (await peerServer.StartAsync() is null)
+            _app.Services.GetRequiredService<AShort.Peers.PeerDiscovery>().Start(AShort.Peers.PeerServer.Port);
+
         // Reopen the share listener if it was left on. A failure is shown by the Share page.
         if (shareStore.ServerOn)
         {
@@ -146,6 +166,8 @@ public sealed class WebHost : IAsyncDisposable
         if (_app is not null)
         {
             try { await _app.Services.GetRequiredService<AShort.Share.ShareServer>().DisposeAsync(); } catch { }
+            try { await _app.Services.GetRequiredService<AShort.Peers.PeerDiscovery>().DisposeAsync(); } catch { }
+            try { await _app.Services.GetRequiredService<AShort.Peers.PeerServer>().DisposeAsync(); } catch { }
             await _app.StopAsync();
             await _app.DisposeAsync();
             _app = null;
