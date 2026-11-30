@@ -41,6 +41,8 @@ public class JiraApiCaller
     }
 
     private static JiraApiRepository _repo = new();
+    // One client for the process: a new HttpClient per call exhausts sockets and drops connection reuse.
+    private static readonly HttpClient _http = new();
     private string _auth;
     public string BaseUrl { get; }
 
@@ -49,14 +51,7 @@ public class JiraApiCaller
     public async Task<List<JiraStatusInfo>> GetStatusesAsync()
     {
         var result = new List<JiraStatusInfo>();
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = HttpMethod.Get;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.Headers.Add("Accept", "application/json");
-        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/status");
-
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(HttpMethod.Get, $"{BaseUrl}/rest/api/2/status");
         if (!res.IsSuccessStatusCode) return result;
 
         var json = await res.Content.ReadAsStringAsync();
@@ -83,14 +78,7 @@ public class JiraApiCaller
     public async Task<List<string>> GetPrioritiesAsync()
     {
         var result = new List<string>();
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = HttpMethod.Get;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.Headers.Add("Accept", "application/json");
-        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/priority");
-
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(HttpMethod.Get, $"{BaseUrl}/rest/api/2/priority");
         if (!res.IsSuccessStatusCode) return result;
 
         var json = await res.Content.ReadAsStringAsync();
@@ -112,14 +100,7 @@ public class JiraApiCaller
     public async Task<List<JiraFieldInfo>> GetFieldsAsync()
     {
         var result = new List<JiraFieldInfo>();
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = HttpMethod.Get;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.Headers.Add("Accept", "application/json");
-        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/field");
-
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(HttpMethod.Get, $"{BaseUrl}/rest/api/2/field");
         if (!res.IsSuccessStatusCode) return result;
 
         var json = await res.Content.ReadAsStringAsync();
@@ -160,13 +141,7 @@ public class JiraApiCaller
     /// authenticate for on a private instance.</summary>
     public async Task<(byte[] Bytes, string ContentType)> GetBinaryAsync(string url)
     {
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = HttpMethod.Get;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.RequestUri = new Uri(url);
-
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(HttpMethod.Get, url, acceptJson: false);
         if (!res.IsSuccessStatusCode) return (Array.Empty<byte>(), string.Empty);
 
         var bytes = await res.Content.ReadAsByteArrayAsync();
@@ -194,15 +169,8 @@ public class JiraApiCaller
 
         var json = body.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = HttpMethod.Post;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.Headers.Add("Accept", "application/json");
-        hreqm.Content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json);
-        hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/issue/{issueKey}/worklog");
-
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(HttpMethod.Post, $"{BaseUrl}/rest/api/2/issue/{issueKey}/worklog",
+            new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json));
         return await ReadAsync<WorklogResponse>(res);
     }
 
@@ -230,16 +198,9 @@ public class JiraApiCaller
         var startAt = 0;
         for (var page = 0; page < maxPages; page++)
         {
-            using var hreqm = new HttpRequestMessage();
-            hreqm.Method = HttpMethod.Get;
-            hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-            hreqm.Headers.Add("Accept", "application/json");
-            hreqm.RequestUri = new Uri(
+            var res = await SendAsync(HttpMethod.Get,
                 $"{BaseUrl}/rest/api/2/issue/{Uri.EscapeDataString(issueKey)}/worklog" +
                 $"?startAt={startAt}&maxResults={pageSize}");
-
-            using var hc = new HttpClient();
-            var res = await hc.SendAsync(hreqm);
             if (!res.IsSuccessStatusCode) break;
 
             var pageData = await res.FromJsonToObject<WorklogField>(options: options);
@@ -256,6 +217,15 @@ public class JiraApiCaller
         return all.Where(w => w.Started >= since).ToList();
     }
 
+
+    /// <summary>Sends one authenticated request on the shared client. The caller reads the response.</summary>
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content = null, bool acceptJson = true)
+    {
+        using var hreqm = new HttpRequestMessage(method, new Uri(url)) { Content = content };
+        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
+        if (acceptJson) hreqm.Headers.Add("Accept", "application/json");
+        return await _http.SendAsync(hreqm);
+    }
 
     /// <summary>Turns a response into <typeparamref name="U"/> without throwing on a
     /// non-JSON or empty body (error pages), and records a lost session.</summary>
@@ -291,27 +261,23 @@ public class JiraApiCaller
         where U : JiranResponseBase, new()
     {
         var s = selector(_repo);
-        using var hreqm = new HttpRequestMessage();
-        hreqm.Method = s.Method;
-        hreqm.Headers.Add("Authorization", $"Basic {_auth}");
-        hreqm.Headers.Add("Accept", "application/json");
-
-        var props = request!.GetType().GetProperties();
+        HttpContent? content = null;
+        string url;
 
         if (s.Method == HttpMethod.Get)
         {
+            var props = request!.GetType().GetProperties();
             var expands = props.Select(a => a.GetCustomAttribute<ExpandAttribute>()).OfType<ExpandAttribute>().Select(a => $"expand={a.Value}").ToList();
-            hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/{s.Address}?{expands.StringJoin("&")}");
+            url = $"{BaseUrl}/rest/api/2/{s.Address}?{expands.StringJoin("&")}";
         }
         else
         {
-            var json = request.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-            hreqm.Content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json);
-            hreqm.RequestUri = new Uri($"{BaseUrl}/rest/api/2/{s.Address}");
+            var json = request!.ToJson(new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json);
+            url = $"{BaseUrl}/rest/api/2/{s.Address}";
         }
 
-        using var hc = new HttpClient();
-        var res = await hc.SendAsync(hreqm);
+        var res = await SendAsync(s.Method, url, content);
         return await ReadAsync<U>(res);
     }
 }
