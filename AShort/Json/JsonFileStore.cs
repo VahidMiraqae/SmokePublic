@@ -215,15 +215,7 @@ public sealed class JsonFileStore
 
     private static List<string> Load()
     {
-        try
-        {
-            if (!File.Exists(StorePath)) return new List<string>();
-            return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(StorePath)) ?? new List<string>();
-        }
-        catch
-        {
-            return new List<string>();
-        }
+        return AShort.Data.JsonFile.LoadOrDefault(StorePath, () => new List<string>());
     }
 
     private void Save()

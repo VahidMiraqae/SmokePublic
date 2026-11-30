@@ -24,16 +24,7 @@ public class JiraSettingsStore
     {
         lock (_lock)
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<JiraSettings>(File.ReadAllText(FilePath)) ?? new JiraSettings();
-            }
-            catch
-            {
-            }
-
-            return new JiraSettings();
+            return AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<JiraSettings>(s), () => new JiraSettings());
         }
     }
 

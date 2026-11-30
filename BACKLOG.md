@@ -25,13 +25,13 @@ Format: `- [ ] Title: short description (added YYYY-MM-DD)`. Mark `- [x]` when d
 - [x] Hoster SSE channel: `HosterController` uses an unbounded channel for process output, so a stalled client grows memory without limit. Use a bounded channel with DropOldest or coalesce state events (added 2026-11-30)
 - [x] Share listing: `ShareController.Describe` walks the whole share tree and stats every file on each list request. Store size and count on the share, or cache until the folder changes (added 2026-11-30)
 - [x] Startup weight: Engineering tabs and the Meriam Calculator (mathjs, nerdamer) load eagerly. Lazy-load each tab and the Calculator with React.lazy (added 2026-11-30). Already lazy in `main.jsx`
-- [ ] Prayer time duplication: `ashort-ui/src/lib/prayerTimes.js` repeats the solar code in `AShort/Data/PrayerTimes.cs`. Serve times from the backend, or share one implementation and its test values (added 2026-11-30)
-- [ ] Focus and visibility refresh: Git, Jira and Usage each hand-roll focus, visibilitychange and interval refresh. Extract a shared hook and a shared async-load hook (added 2026-11-30)
-- [ ] JSON load-or-default: about 12 stores repeat try/catch, default and optional SetAside, with inconsistent corruption handling. Add `JsonFile.LoadOrDefault<T>` (added 2026-11-30)
+- [x] Prayer time duplication: `ashort-ui/src/lib/prayerTimes.js` repeated the solar code in `AShort/Data/PrayerTimes.cs`. The Prayer page now gets times from `/api/prayer/day` (`Web/Controllers/PrayerController.cs`), and the JS solar code is removed (added 2026-11-30)
+- [ ] Focus and visibility refresh: Git, Jira and Usage now share `useVisibilityRefresh`. Still open: a shared async-load hook for their load effects (added 2026-11-30)
+- [ ] JSON load-or-default: `JsonFile.LoadOrDefault<T>` now exists (System.Text.Json and a parse-delegate overload for Newtonsoft) and 9 stores use it. Still open: `ToastStore`, `ClipboardRules`, `DataStores` and `UsageController` keep their own handling (added 2026-11-30)
 - [x] Worktree cache: `GitManager` keeps a RepoState per worktree until the repo is closed. Cap it or prune against `git worktree list` (added 2026-11-30)
 - [x] Store scans: `KvStore.All` re-parses every file under a global lock, and `Get` hashes full text on each call in `DataStores.cs`. Keep an in-memory map (added 2026-11-30)
 - [x] Static dictionaries: `PrayerIndicators` (Shown, Announced) and `UsageIndicators` (Shown) never prune old keys. Drop keys from earlier days (added 2026-11-30). Already handled: Announced is pruned daily and Shown follows the active keys
 - [x] MyCacher: `GetOrCreatePersist` and `GetOrCreate` duplicate expiry and refresh logic, and the static cache has no eviction. Share the helpers and check callers first (added 2026-11-30)
 - [x] Small Git duplicates: commit-id shortening, path-combine and repo-not-found guard extracted to helpers in `GitManager` (added 2026-11-30)
 - [x] Unmount leaks: `Hoster.jsx` setTimeout in setPortStatus is never cleared, and `Git.jsx` resize listeners are removed only on mouseup. Clean both up in effect cleanup (added 2026-11-30)
-- [ ] Per-request HttpClient: `AShort/Web/Controllers/TimeTrackerController.cs` creates an HttpClient for each request. Use a shared client, as in HttpClientController (added 2026-11-30)
+- [x] Per-request HttpClient: `TimeTrackerController` now uses one shared client. Each login clears the site's cookies first, so a stale session cannot skip the login (added 2026-11-30)

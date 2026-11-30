@@ -28,18 +28,26 @@ internal static class JsonFile
         File.Move(path, $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
 
     /// <summary>
-    /// Loads a JSON document, or returns <paramref name="factory"/>() when the file is missing, is null JSON,
+    /// Loads a System.Text.Json document, or returns <paramref name="factory"/>() when the file is missing, is null JSON,
     /// or cannot be parsed. An unparseable file is set aside first, so the next save cannot overwrite it.
-    /// Read errors (locked, permission) are not caught and propagate, as before.
+    /// Read errors (locked, permission) are not caught and propagate.
     /// </summary>
-    public static T LoadOrDefault<T>(string path, Func<T> factory) where T : class
+    public static T LoadOrDefault<T>(string path, Func<T> factory) where T : class =>
+        LoadOrDefault(path, text => System.Text.Json.JsonSerializer.Deserialize<T>(text), factory);
+
+    /// <summary>
+    /// Same as the System.Text.Json overload, for stores that parse with a custom reader (for example Newtonsoft).
+    /// <paramref name="parse"/> must throw a JSON exception for text it cannot parse.
+    /// </summary>
+    public static T LoadOrDefault<T>(string path, Func<string, T?> parse, Func<T> factory) where T : class
     {
         if (!File.Exists(path)) return factory();
+        var text = File.ReadAllText(path);
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<T>(File.ReadAllText(path)) ?? factory();
+            return parse(text) ?? factory();
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or Newtonsoft.Json.JsonException)
         {
             SetAside(path);
             return factory();

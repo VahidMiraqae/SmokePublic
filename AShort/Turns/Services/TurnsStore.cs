@@ -28,16 +28,7 @@ public class TurnsStore : ITurnsStore
     {
         lock (_lock)
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<TurnsState>(File.ReadAllText(FilePath)) ?? new TurnsState();
-            }
-            catch
-            {
-            }
-
-            return new TurnsState();
+            return AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<TurnsState>(s), () => new TurnsState());
         }
     }
 

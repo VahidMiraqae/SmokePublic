@@ -49,16 +49,7 @@ namespace AShort.Hoster.Services
 
         private static List<PortMetadata> LoadUnlocked()
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<List<PortMetadata>>(File.ReadAllText(FilePath)) ?? new List<PortMetadata>();
-            }
-            catch
-            {
-            }
-
-            return new List<PortMetadata>();
+            return AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<List<PortMetadata>>(s), () => new List<PortMetadata>());
         }
 
         private static void SaveUnlocked(List<PortMetadata> list)

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Search, Plus, X } from 'lucide-react'
 import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
-import { todayPrayers, formatTime } from '../lib/prayerTimes.js'
+import { DAY, localDate, formatTime, fetchPrayerDays } from '../lib/prayerTimes.js'
 import { PrayerIcon } from '../lib/prayerIcons.js'
 import PageHeader from '../components/PageHeader.jsx'
 
@@ -34,11 +34,22 @@ async function searchCities(q) {
 function LocationCard({ location, now, onChange, onRemove }) {
   const { city } = location
   const alerts = location.alerts || {}
-  const rows = todayPrayers(city, now)
+  // Times come from the backend for the city's local date; refetched when that date changes.
+  const day = localDate(now, city.tz)
+  const dateKey = `${day.y}-${day.m}-${day.d}`
+  const [days, setDays] = useState(null)
+  useEffect(() => {
+    let live = true
+    const [y, m, d] = dateKey.split('-').map(Number)
+    fetchPrayerDays(city, { y, m, d }).then((r) => { if (live) setDays(r) }).catch(() => {})
+    return () => { live = false }
+  }, [city, dateKey])
+
+  const rows = days ? DAY.map((p) => ({ ...p, at: days.today[p.key] ?? null })) : []
   let next = rows.find((p) => p.at !== null && p.at > now)
   let nextIsTomorrow = false
-  if (!next) {
-    next = todayPrayers(city, now + 86400000)[0]
+  if (!next && days) {
+    next = { ...DAY[0], at: days.tomorrow[DAY[0].key] ?? null }
     nextIsTomorrow = true
   }
   // Select values: 'off', or minutes before the prayer as a string.
@@ -55,14 +66,18 @@ function LocationCard({ location, now, onChange, onRemove }) {
         <button className="btn btn-ghost btn-sm btn-icon" title="Remove location" onClick={onRemove}><X /></button>
       </div>
 
-      <div className="text-secondary" style={{ fontSize: 12, marginTop: 10 }}>
-        Next{nextIsTomorrow ? ' · tomorrow' : ''}
-      </div>
-      <div className="flex gap-12 items-center" style={{ marginTop: 4, justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 22, fontWeight: 600 }}>{next.name}</span>
-        <span style={{ fontSize: 22, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTime(next.at, city.tz)}</span>
-      </div>
-      <div className="text-secondary" style={{ fontSize: 12, marginTop: 4 }}>{until(next.at - now)}</div>
+      {next && (
+        <>
+          <div className="text-secondary" style={{ fontSize: 12, marginTop: 10 }}>
+            Next{nextIsTomorrow ? ' · tomorrow' : ''}
+          </div>
+          <div className="flex gap-12 items-center" style={{ marginTop: 4, justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 22, fontWeight: 600 }}>{next.name}</span>
+            <span style={{ fontSize: 22, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTime(next.at, city.tz)}</span>
+          </div>
+          <div className="text-secondary" style={{ fontSize: 12, marginTop: 4 }}>{until(next.at - now)}</div>
+        </>
+      )}
 
       <div style={{ marginTop: 10 }}>
         {rows.map((p) => {

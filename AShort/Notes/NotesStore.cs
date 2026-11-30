@@ -28,13 +28,7 @@ public sealed class NotesStore
 
     public NotesStore()
     {
-        try
-        {
-            _items = File.Exists(StorePath)
-                ? JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(StorePath)) ?? new()
-                : new();
-        }
-        catch { _items = new(); }
+        _items = JsonFile.LoadOrDefault(StorePath, () => new List<Note>());
     }
 
     public IReadOnlyList<Note> GetAll()

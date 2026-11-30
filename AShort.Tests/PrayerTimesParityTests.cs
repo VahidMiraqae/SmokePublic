@@ -5,8 +5,8 @@ using Xunit;
 namespace AShort.Tests;
 
 /// <summary>
-/// Expected values are the output of ashort-ui/src/lib/prayerTimes.js for the same place and date.
-/// The C# port must agree within one second.
+/// Expected values are the times the former web calculation (prayerTimes.js) produced for the same place and date.
+/// The calculation now lives only in PrayerTimes.cs; these values guard it against drift within one second.
 /// </summary>
 public sealed class PrayerTimesParityTests
 {

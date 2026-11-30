@@ -43,16 +43,7 @@ namespace AShort.Hoster.Services
 
         private static List<HostRecord> LoadUnlocked()
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<List<HostRecord>>(File.ReadAllText(FilePath)) ?? new List<HostRecord>();
-            }
-            catch
-            {
-            }
-
-            return new List<HostRecord>();
+            return AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<List<HostRecord>>(s), () => new List<HostRecord>());
         }
 
         private static void SaveUnlocked(List<HostRecord> list)

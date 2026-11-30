@@ -19,16 +19,7 @@ public class GitSettingsStore
     {
         lock (_lock)
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<GitSettings>(File.ReadAllText(FilePath)) ?? new GitSettings();
-            }
-            catch
-            {
-            }
-
-            return new GitSettings();
+            return AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<GitSettings>(s), () => new GitSettings());
         }
     }
 

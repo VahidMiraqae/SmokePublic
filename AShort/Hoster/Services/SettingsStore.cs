@@ -12,19 +12,8 @@ namespace AShort.Hoster.Services
 
         private static string FilePath => Path.Combine(Directory_, "settings.json");
 
-        public AppSettings Load()
-        {
-            try
-            {
-                if (File.Exists(FilePath))
-                    return JsonConvert.DeserializeObject<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
-            }
-            catch
-            {
-            }
-
-            return new AppSettings();
-        }
+        public AppSettings Load() =>
+            AShort.Data.JsonFile.LoadOrDefault(FilePath, s => JsonConvert.DeserializeObject<AppSettings>(s), () => new AppSettings());
 
         public void Save(AppSettings settings)
         {
