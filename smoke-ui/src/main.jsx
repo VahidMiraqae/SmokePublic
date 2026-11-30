@@ -18,10 +18,7 @@ const Hoster = lazy(() => import('./pages/Hoster.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
-const Meriam = lazy(() => import('./pages/meriam/Meriam.jsx'))
-const DynMeriam = lazy(() => import('./pages/dynmeriam/Dynamic.jsx'))
 const GearStudio = lazy(() => import('./pages/gear/GearStudio.jsx'))
-const Engineering = lazy(() => import('./pages/engineering/Engineering.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
@@ -117,10 +114,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="shortcuts" element={<Shortcuts />} />
             <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />
-            <Route path="meriam/*" element={<Meriam />} />
-            <Route path="dynmeriam/*" element={<DynMeriam />} />
             <Route path="gears" element={<GearStudio />} />
-            <Route path="engineering/*" element={<Engineering />} />
 
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />

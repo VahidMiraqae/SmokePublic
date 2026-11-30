@@ -41,10 +41,7 @@ export const navGroups = [
     links: [
       { to: '/tools', label: 'Tools', icon: Wrench },
       { to: '/vault', label: 'Vault', icon: KeyRound },
-      { to: '/engineering', label: 'Engineering', icon: Calculator },
       { to: '/gears', label: 'Gears', icon: Cog },
-      { to: '/meriam', label: 'Static Meriam', icon: Ruler },
-      { to: '/dynmeriam', label: 'Dynamic Meriam', icon: Calculator },
     ],
   },
 ]
