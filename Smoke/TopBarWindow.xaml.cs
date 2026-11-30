@@ -112,6 +112,13 @@ public partial class TopBarWindow : Window
 
             WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x18, 0x27);
             WebView.CoreWebView2.WebMessageReceived += OnWebMessage;
+
+            // The page comes from the local host, but a document cached by an earlier build can outlive
+            // the update and keep drawing the old design long after the bundle it names is gone.
+            // The files are local and tiny, so start each launch with an empty HTTP cache.
+            try { await WebView.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache); }
+            catch (Exception ex) { ErrorLog.Write("top bar cache", ex); }
+
             WebView.CoreWebView2.Navigate(WebHost.BaseUrl + "/topbar");
         }
         catch (Exception ex)
