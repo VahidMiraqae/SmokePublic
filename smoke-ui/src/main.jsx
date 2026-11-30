@@ -18,7 +18,6 @@ const Hoster = lazy(() => import('./pages/Hoster.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
-const GearStudio = lazy(() => import('./pages/gear/GearStudio.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
@@ -114,7 +113,6 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="shortcuts" element={<Shortcuts />} />
             <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />
-            <Route path="gears" element={<GearStudio />} />
 
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />

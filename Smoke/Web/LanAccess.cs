@@ -16,12 +16,12 @@ public static class LanAccess
     public static readonly string[] Sections =
     {
         "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
-        "hoster", "git", "jira", "turns", "http", "json", "tools", "vault", "gears",
+        "hoster", "git", "jira", "turns", "http", "json", "tools", "vault",
         "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast",
     };
 
     // API route prefixes per section. Sections without an entry (home, todos, snippets, clocks, usage, tools,
-    // gears) use only the generic /api/data keys or no API at all.
+    // tools) use only the generic /api/data keys or no API at all.
     private static readonly (string Prefix, string Section)[] ApiPrefixes =
     {
         ("/api/timetracker", "timetracker"),
@@ -56,7 +56,6 @@ public static class LanAccess
         ("ashort.topbar.shortcuts", "shortcuts"),
         ("ashort.http.", "http"),
         ("ashort.smtp.", "smtp"),
-        ("ashort.gear.", "gears"),
         ("ashort.clocks.", "clocks"),
         ("ashort.stopwatches", "clocks"),
     };

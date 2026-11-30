@@ -27,7 +27,7 @@ const LAN_KEYS = [
   ['ashort.usage', 'usage'], ['ashort.todos', 'todos'], ['ashort.snippets', 'snippets'], ['ashort.timers', 'timetracker'],
   ['ashort.topbar.shortcuts', 'shortcuts'], ['ashort.stopwatches', 'clocks'], ['ashort.clocks.zones', 'clocks'],
   ['ashort.clocks.format', 'clocks'], ['ashort.clocks.tab', 'clocks'], ['ashort.http.saved', 'http'],
-  ['ashort.smtp.form', 'smtp'], ['ashort.smtp.profiles', 'smtp'], ['ashort.smtp.active', 'smtp'], ['ashort.gear.params', 'gears'],
+  ['ashort.smtp.form', 'smtp'], ['ashort.smtp.profiles', 'smtp'], ['ashort.smtp.active', 'smtp'],
 ]
 
 export async function initStore() {
