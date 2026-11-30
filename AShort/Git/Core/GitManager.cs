@@ -967,6 +967,11 @@ public class GitManager
         public bool IsDetached { get; private set; }
         public GitRemoteInfo? RemoteInfo { get; private set; }
         public string Filter { get; set; } = string.Empty;
+
+        // Commit pages are cached per ref snapshot. The page polls every 5 s; while no branch or
+        // remote ref moves, the same log is served from here instead of spawning git again.
+        private string _refsSignature = string.Empty;
+        private readonly Dictionary<string, List<object>> _commitPageCache = new();
         public string? SelectedKey { get; set; }
 
         /// <summary>Branch (or remote ref like "origin/x") whose commits the UI is showing.
@@ -1048,6 +1053,8 @@ public class GitManager
 
                 if (!Repo.IsValid)
                 {
+                    _commitPageCache.Clear();
+                    _refsSignature = string.Empty;
                     Branches = new List<GitBranch>();
                     RemoteOnlyBranches = new List<string>();
                     Stashes = new List<GitStash>();
@@ -1072,6 +1079,13 @@ public class GitManager
             if (!result.Succeeded) return; // keep what we had rather than blank the tree
 
             var parsed = GitBranchDoubleVerbose.ParseSimple(result.Output);
+            // Every ref's name and tip. When any of them moves, the cached commit pages are stale.
+            var signature = string.Join("\n", parsed.Select(a => a.Name + " " + a.CommitHash));
+            if (signature != _refsSignature)
+            {
+                _refsSignature = signature;
+                _commitPageCache.Clear();
+            }
             // git prints a detached HEAD as "* (HEAD detached at <sha>)", which parses to a branch named
             // "(HEAD". Name that row "HEAD": it is the ref git itself uses, so selecting it, the commit
             // log and the working-tree actions all resolve against the detached commit.
@@ -1274,6 +1288,8 @@ public class GitManager
             if (branch is null) return new List<object>();
             var searching = !string.IsNullOrWhiteSpace(query);
             RejectOptionLike(branch);
+            var cacheKey = $"{_refsSignature}\n{branch}\n{skip}\n{count}";
+            if (!searching && _commitPageCache.TryGetValue(cacheKey, out var cached)) return cached;
             var parsed = GitCommitLog.Parse(searching
                 ? Repo.SearchLog(query!, allRefs ? null : branch, count, skip)
                 : Repo.GetLog(branch, count, skip));
@@ -1284,7 +1300,7 @@ public class GitManager
             var unpushed = searching ? -1 : Repo.GetUnpushedCount(branch);
             if (unpushed >= 0)
                 for (var i = 0; i < parsed.Count; i++) parsed[i].IsLocal = skip + i < unpushed;
-            return parsed.Select(c => (object)new
+            var page = parsed.Select(c => (object)new
             {
                 id = c.Id,
                 shortId = c.ShortId,
@@ -1295,17 +1311,30 @@ public class GitManager
                 isLocal = c.IsLocal,
                 parents = c.ParentIds,
             }).ToList();
+            if (!searching) CacheCommitPage(cacheKey, page);
+            return page;
+        }
+
+        private void CacheCommitPage(string key, List<object> page)
+        {
+            // The cap only guards against very long scrolls; a ref move clears the cache anyway.
+            if (_commitPageCache.Count >= 64) _commitPageCache.Clear();
+            _commitPageCache[key] = page;
         }
 
         /// <summary>One page of the selected branch's commits for infinite scroll.</summary>
         public object GetCommitPage(int skip, int count, string? query = null, bool allRefs = false)
         {
-            if (count <= 0) count = CommitCount;
-            // Ask for one extra to know whether another page exists.
-            var commits = Commits(skip, count + 1, query, allRefs);
-            var hasMore = commits.Count > count;
-            if (hasMore) commits = commits.Take(count).ToList();
-            return new { commits, hasMore };
+            // Commits() reads and writes the page cache, so it shares the lock that ToDto and Refresh use.
+            lock (this)
+            {
+                if (count <= 0) count = CommitCount;
+                // Ask for one extra to know whether another page exists.
+                var commits = Commits(skip, count + 1, query, allRefs);
+                var hasMore = commits.Count > count;
+                if (hasMore) commits = commits.Take(count).ToList();
+                return new { commits, hasMore };
+            }
         }
 
         private object BranchDto(GitBranch b) => new
