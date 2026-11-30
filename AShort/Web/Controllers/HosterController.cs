@@ -119,7 +119,12 @@ public class HosterController : ControllerBase
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
 
-        var channel = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        // Bounded so a stalled client cannot grow memory without limit: when full, the oldest message is dropped.
+        var channel = System.Threading.Channels.Channel.CreateBounded<string>(new System.Threading.Channels.BoundedChannelOptions(1000)
+        {
+            FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+        });
 
         void OnOutput(int port, string line)
             => channel.Writer.TryWrite(JsonSerializer.Serialize(new { type = "output", port, line }));

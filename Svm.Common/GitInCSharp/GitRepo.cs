@@ -703,6 +703,109 @@ public class GitRepo
         return result;
     }
 
+    /// <summary>Text of several `rev:path` blobs through one `git cat-file --batch` process. Missing
+    /// paths and failures give empty text, as <see cref="GetFileContentByRev"/> does. The text is
+    /// built the way <see cref="Cmd.Run"/> builds its output (line by line, plus the trailing line it
+    /// adds at end of stream), so each entry matches what GetFileContentByRev would return.</summary>
+    public string[] GetFileContentsByRev(IReadOnlyList<(string Rev, string Path)> requests, int timeoutMs = Cmd.LongTimeoutMs)
+    {
+        var contents = new string[requests.Count];
+        Array.Fill(contents, string.Empty);
+
+        // A newline inside a rev or path would inject extra batch requests, so such entries stay empty.
+        var sent = new List<int>();
+        for (var i = 0; i < requests.Count; i++)
+        {
+            var (rev, path) = requests[i];
+            if (rev.IndexOfAny(['\r', '\n']) < 0 && path.IndexOfAny(['\r', '\n']) < 0) sent.Add(i);
+        }
+        if (sent.Count == 0) return contents;
+
+        using var process = new System.Diagnostics.Process();
+        process.StartInfo.FileName = GIT;
+        process.StartInfo.Arguments = "cat-file --batch";
+        process.StartInfo.UseShellExecute = false;
+        process.StartInfo.RedirectStandardInput = true;
+        process.StartInfo.RedirectStandardOutput = true;
+        process.StartInfo.RedirectStandardError = true;
+        process.StartInfo.StandardInputEncoding = new System.Text.UTF8Encoding(false);
+        process.StartInfo.CreateNoWindow = true;
+        process.StartInfo.WorkingDirectory = Directory;
+        process.ErrorDataReceived += (_, _) => { };
+
+        process.Start();
+        process.BeginErrorReadLine();
+
+        var stdout = process.StandardOutput.BaseStream;
+        var blobs = new byte[sent.Count][];
+        var reader = Task.Run(() =>
+        {
+            try
+            {
+                for (var k = 0; k < sent.Count; k++) blobs[k] = ReadBatchBlob(stdout)!;
+            }
+            catch (Exception) { /* a broken stream leaves the remaining entries empty */ }
+        });
+
+        try
+        {
+            foreach (var i in sent) process.StandardInput.WriteLine($"{requests[i].Rev}:{requests[i].Path}");
+            process.StandardInput.Close();
+        }
+        catch (System.IO.IOException) { /* git exited early; the reader sees end of stream */ }
+
+        if (!reader.Wait(timeoutMs))
+        {
+            try { process.Kill(); } catch { /* already exited */ }
+            return contents;
+        }
+
+        for (var k = 0; k < sent.Count; k++)
+        {
+            if (blobs[k] is null) continue;
+            contents[sent[k]] = BatchTextLikeCmdRun(System.Text.Encoding.UTF8.GetString(blobs[k]));
+        }
+        return contents;
+    }
+
+    /// <summary>Reads one `cat-file --batch` answer. Returns the blob bytes, or null for a missing or
+    /// ambiguous object (those have no body) and for any non-blob object.</summary>
+    private static byte[]? ReadBatchBlob(Stream stdout)
+    {
+        var header = ReadBatchHeader(stdout);
+        if (header is null) return null;
+        var parts = header.Split(' ');
+        // "<name> missing" and "<name> ambiguous" have two fields and no body.
+        if (parts.Length != 3 || !int.TryParse(parts[2], out var size)) return null;
+
+        var body = new byte[size];
+        stdout.ReadExactly(body);
+        stdout.ReadByte(); // the newline that ends every body
+        return parts[1] == "blob" ? body : null;
+    }
+
+    private static string? ReadBatchHeader(Stream stdout)
+    {
+        var bytes = new List<byte>();
+        int b;
+        while ((b = stdout.ReadByte()) >= 0 && b != '\n') bytes.Add((byte)b);
+        if (b < 0 && bytes.Count == 0) return null;
+        return System.Text.Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
+    /// <summary>Same line handling as Cmd.Run: each line is re-joined with Environment.NewLine, and
+    /// the end-of-stream line Cmd.Run appends is added too.</summary>
+    private static string BatchTextLikeCmdRun(string text)
+    {
+        var sb = new System.Text.StringBuilder();
+        using (var lines = new StringReader(text))
+        {
+            for (var line = lines.ReadLine(); line is not null; line = lines.ReadLine()) sb.AppendLine(line);
+        }
+        sb.AppendLine();
+        return sb.ToString();
+    }
+
     public CommandResult Push(string branchName, bool forceWithLease = false, string remoteName = "origin")
     {
         if (!IsValidRefName(remoteName)) return CommandResult.Failure($"Invalid remote '{remoteName}'.");

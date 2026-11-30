@@ -102,7 +102,7 @@ public class GitManager
     {
         lock (_lock)
         {
-            if (!_repos.TryGetValue(parentId, out var parent)) return new { failures = new[] { "Repository not found." } };
+            if (!_repos.TryGetValue(parentId, out var parent)) return RepoNotFound();
             var target = NormalizePath(path);
             if (NormalizePath(parent.Config.RepositoryDir) == target) return new { failures = Array.Empty<string>(), id = parentId };
 
@@ -119,6 +119,12 @@ public class GitManager
     }
 
     private static string NormalizePath(string path) => Path.GetFullPath(path).TrimEnd('\\', '/').ToLowerInvariant();
+
+    /// <summary>Short form of a commit id: its first seven characters, or the whole id when shorter.</summary>
+    private static string ShortId(string commitId) => commitId[..Math.Min(7, commitId.Length)];
+
+    /// <summary>Joins a repo-relative path (forward slashes) onto a root directory.</summary>
+    private static string CombineRepoPath(string root, string path) => Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
 
     public void SetRepoDirectory(string id, string directory)
     {
@@ -185,7 +191,7 @@ public class GitManager
     private object Run(string id, Action<RepoState, List<string>> work)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
 
         var failures = new List<string>();
         try
@@ -241,7 +247,7 @@ public class GitManager
     public object OpenRepoDirectory(string id)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(state.Config.RepositoryDir)
@@ -306,7 +312,32 @@ public class GitManager
 
     public object ResolveConflict(string id, string path, string? side) => Run(id, (s, f) => s.Ok(s.Repo.ResolveConflict(path, side), $"Resolve '{path}'", f));
 
-    public object GetWorktrees(string id) => new { worktrees = Get(id)?.Repo.GetWorktrees().Select(w => new { path = w.Path, branch = w.Branch }).ToList() };
+    public object GetWorktrees(string id)
+    {
+        var state = Get(id);
+        if (state is null) return new { worktrees = (object?)null };
+        var listed = state.Repo.GetWorktrees();
+        PruneWorktreeStates(id, listed);
+        return new { worktrees = listed.Select(w => new { path = w.Path, branch = w.Branch }).ToList() };
+    }
+
+    /// <summary>Drops worktree states of <paramref name="parentId"/> whose folder is no longer listed by
+    /// `git worktree list`. Tabs are not worktree states, so open tabs are untouched. An empty list means
+    /// the listing failed (the main worktree is always listed), so nothing is pruned then.</summary>
+    private void PruneWorktreeStates(string parentId, List<(string Path, string? Branch)> listed)
+    {
+        if (listed.Count == 0) return;
+        lock (_lock)
+        {
+            var keep = listed.Select(w => NormalizePath(w.Path)).ToHashSet();
+            foreach (var child in _worktreeParent.Where(p => p.Value == parentId).Select(p => p.Key).ToList())
+            {
+                if (keep.Contains(NormalizePath(_repos[child].Config.RepositoryDir))) continue;
+                _repos.Remove(child);
+                _worktreeParent.Remove(child);
+            }
+        }
+    }
 
     public object GetSubmodules(string id) => new { submodules = Get(id)?.Repo.GetSubmodules().Select(m => new { path = m.Path, commitId = m.CommitId, state = m.State }).ToList() };
 
@@ -418,7 +449,7 @@ public class GitManager
     public object GetDiffFiles(string id, string mode, string? commit, string? baseRef = null)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         var isCompare = string.Equals(mode, "compare", StringComparison.OrdinalIgnoreCase);
         if (isCompare && (string.IsNullOrWhiteSpace(baseRef) || string.IsNullOrWhiteSpace(commit)))
             return new { failures = new[] { "Compare mode needs a base and a target ref." } };
@@ -463,7 +494,7 @@ public class GitManager
     public object GetDiffPatch(string id, string mode, string? commit, string path, string? oldPathFromClient = null, string? baseRef = null)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         var isCompare = string.Equals(mode, "compare", StringComparison.OrdinalIgnoreCase);
         if (isCompare && (string.IsNullOrWhiteSpace(baseRef) || string.IsNullOrWhiteSpace(commit)))
             return new { failures = new[] { "Compare mode needs a base and a target ref." } };
@@ -512,19 +543,28 @@ public class GitManager
                 // The old side is read from the old path so a rename shows its real previous text
                 // rather than an empty file.
                 var oldRev = isCompare ? baseRef! : commitId is null ? "HEAD" : $"{commitId}~1";
-                oldContent = state.Repo.GetFileContentByRev(oldRev, oldPath ?? path).Output ?? string.Empty;
                 // Working tree = whatever is on disk right now (this is what shows unstaged edits).
                 // Commit = the file as of that commit.
-                newContent = isCompare
-                    ? state.Repo.GetFileContentByRev(commit!, path).Output ?? string.Empty
-                    : commitId is null
-                        ? ReadWorkingFile(state.Repo.Directory, path)
-                        : (state.Repo.GetFileContent(commitId, path).Output ?? string.Empty);
+                if (isCompare || commitId is not null)
+                {
+                    // Both sides are git revisions: one cat-file process fetches them together.
+                    var newRev = isCompare ? commit! : commitId!;
+                    var contents = state.Repo.GetFileContentsByRev(new[] { (oldRev, oldPath ?? path), (newRev, path) });
+                    oldContent = contents[0];
+                    newContent = contents[1];
+                }
+                else
+                {
+                    oldContent = state.Repo.GetFileContentByRev(oldRev, oldPath ?? path).Output ?? string.Empty;
+                    newContent = ReadWorkingFile(state.Repo.Directory, path);
+                }
             });
         }
         catch (Exception ex) { failures.Add(ex.Message); }
         return new { failures, patch, oldContent, newContent, tooLarge };
     }
+
+    private static object RepoNotFound() => new { failures = new[] { "Repository not found." } };
 
     private const int FileHistoryCount = 100;
 
@@ -532,7 +572,7 @@ public class GitManager
     public object GetFileBlame(string id, string path)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         if (string.IsNullOrWhiteSpace(path) || !TryResolveInsideRepo(Path.GetFullPath(state.Repo.Directory), path))
             return new { failures = new[] { "Invalid path." } };
         var failures = new List<string>();
@@ -556,7 +596,7 @@ public class GitManager
     public object GetFileHistory(string id, string path)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         if (string.IsNullOrWhiteSpace(path) || !TryResolveInsideRepo(Path.GetFullPath(state.Repo.Directory), path))
             return new { failures = new[] { "Invalid path." } };
         var failures = new List<string>();
@@ -586,7 +626,7 @@ public class GitManager
     {
         try
         {
-            var resolved = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+            var resolved = Path.GetFullPath(CombineRepoPath(root, path));
             if (!IsUnder(resolved, root)) return false;
 
             var info = new FileInfo(resolved);
@@ -608,13 +648,32 @@ public class GitManager
         var dto = new DiffFileDto { Path = path, Status = "?" };
         try
         {
-            var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
+            var full = CombineRepoPath(root, path);
             if (!File.Exists(full)) return dto;
-            var bytes = File.ReadAllBytes(full);
-            dto.Binary = bytes.Any(b => b == 0);
-            if (dto.Binary) return dto;
-            var text = File.ReadAllText(full);
-            dto.Additions = text.Length == 0 ? 0 : text.Count(c => c == '\n') + (text.EndsWith("\n") ? 0 : 1);
+            // One streamed pass: a NUL byte anywhere means binary, and newlines are counted per chunk,
+            // so the file is never held in memory whole.
+            using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 81920, FileOptions.SequentialScan);
+            var buffer = new byte[81920];
+            long newlines = 0;
+            long total = 0;
+            byte last = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                for (var i = 0; i < read; i++)
+                {
+                    var b = buffer[i];
+                    if (b == 0)
+                    {
+                        dto.Binary = true;
+                        return dto;
+                    }
+                    if (b == (byte)'\n') newlines++;
+                }
+                total += read;
+                last = buffer[read - 1];
+            }
+            dto.Additions = total == 0 ? 0 : (int)(newlines + (last == (byte)'\n' ? 0 : 1));
         }
         catch { dto.Binary = true; }
         return dto;
@@ -626,7 +685,7 @@ public class GitManager
     {
         try
         {
-            var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
+            var full = CombineRepoPath(root, path);
             return File.Exists(full) ? File.ReadAllText(full) : string.Empty;
         }
         catch { return string.Empty; }
@@ -786,8 +845,8 @@ public class GitManager
     });
 
     // Commit history
-    public object CherryPick(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.CherryPick(commitId), $"Cherry-pick {commitId[..Math.Min(7, commitId.Length)]}", f));
-    public object Revert(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.Revert(commitId), $"Revert {commitId[..Math.Min(7, commitId.Length)]}", f));
+    public object CherryPick(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.CherryPick(commitId), $"Cherry-pick {ShortId(commitId)}", f));
+    public object Revert(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.Revert(commitId), $"Revert {ShortId(commitId)}", f));
     public object Reflog(string id) => new { entries = GetReflog(id) };
 
     public List<GitReflogEntry> GetReflog(string id)
@@ -796,9 +855,9 @@ public class GitManager
         return s is null ? new List<GitReflogEntry>() : GitReflogEntry.Parse(s.Repo.GetReflog());
     }
 
-    public object ResetHard(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.ResetHard(commitId), $"Reset to {commitId[..Math.Min(7, commitId.Length)]}", f));
+    public object ResetHard(string id, string commitId) => Run(id, (s, f) => s.Ok(s.Repo.ResetHard(commitId), $"Reset to {ShortId(commitId)}", f));
 
-    public object Reset(string id, string commitId, string mode) => Run(id, (s, f) => s.Ok(s.Repo.Reset(commitId, mode), $"Reset ({mode}) to {commitId[..Math.Min(7, commitId.Length)]}", f));
+    public object Reset(string id, string commitId, string mode) => Run(id, (s, f) => s.Ok(s.Repo.Reset(commitId, mode), $"Reset ({mode}) to {ShortId(commitId)}", f));
 
     // Delete
     public object DeleteBranch(string id, string branch, bool force, bool local, bool remote, string? remoteName) => Run(id, (s, f) =>
@@ -842,7 +901,7 @@ public class GitManager
     public object CreateMergeRequest(string id, string branch, string target)
     {
         var state = Get(id);
-        if (state is null) return new { failures = new[] { "Repository not found." } };
+        if (state is null) return RepoNotFound();
         if (state.RemoteInfo is null) return new { failures = new[] { "This repository has no remote." } };
         if (string.IsNullOrWhiteSpace(target)) return new { failures = new[] { "Target branch is required." } };
         if (target == branch) return new { failures = new[] { "Source and target branch are the same." } };

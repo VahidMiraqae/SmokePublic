@@ -185,6 +185,11 @@ public class ShareController : ControllerBase
         };
     }
 
+    // Size and count per share root. Reused for a short time, and dropped when the root folder's last-write time changes.
+    private static readonly TimeSpan DescribeCacheTtl = TimeSpan.FromSeconds(30);
+    private static readonly Dictionary<string, (DateTime At, DateTime RootWriteUtc, long Bytes, int Files)> DescribeCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object DescribeCacheLock = new();
+
     private object Describe(ShareRecord share)
     {
         long bytes = 0;
@@ -192,13 +197,7 @@ public class ShareController : ControllerBase
         try
         {
             var root = _store.RootFor(share.Id);
-            if (Directory.Exists(root))
-            {
-                foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                {
-                    try { bytes += new FileInfo(f).Length; files++; } catch { }
-                }
-            }
+            (bytes, files) = SizeOf(root);
         }
         catch { }
 
@@ -212,6 +211,36 @@ public class ShareController : ControllerBase
             path = $"/s/{share.Id}/",
             links = ShareServer.LanAddresses().Select(a => $"http://{a}:{ShareServer.Port}/s/{share.Id}/").ToList(),
         };
+    }
+
+    private static (long Bytes, int Files) SizeOf(string root)
+    {
+        if (!Directory.Exists(root)) return (0, 0);
+
+        var now = DateTime.UtcNow;
+        var writeUtc = Directory.GetLastWriteTimeUtc(root);
+        lock (DescribeCacheLock)
+        {
+            if (DescribeCache.TryGetValue(root, out var hit) && now - hit.At < DescribeCacheTtl && hit.RootWriteUtc == writeUtc)
+                return (hit.Bytes, hit.Files);
+        }
+
+        long bytes = 0;
+        int files = 0;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                try { bytes += new FileInfo(f).Length; files++; } catch { }
+            }
+        }
+        catch { }
+
+        lock (DescribeCacheLock)
+        {
+            DescribeCache[root] = (now, writeUtc, bytes, files);
+        }
+        return (bytes, files);
     }
 
     /// <summary>Runs an action, turning its error into the shape the UI already reports.</summary>

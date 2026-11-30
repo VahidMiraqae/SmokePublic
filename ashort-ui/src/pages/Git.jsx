@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
+import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { FileDiff as FileDiffView } from './Diff.jsx'
 
 // Last repo tab the user viewed, restored across navigation and restarts.
@@ -134,22 +135,10 @@ export default function Git() {
   const busyRef = useRef(busy)
   useEffect(() => { busyRef.current = busy }, [busy])
 
-  useEffect(() => {
-    function refreshActive() {
-      if (!viewId || busyRef.current) return
-      if (document.visibilityState === 'hidden') return
-      gitApi.refresh(viewId).then(applyResponse).catch(() => {})
-    }
-    function onVisibility() { if (document.visibilityState === 'visible') refreshActive() }
-    window.addEventListener('focus', refreshActive)
-    document.addEventListener('visibilitychange', onVisibility)
-    const timer = setInterval(refreshActive, 5000)
-    return () => {
-      window.removeEventListener('focus', refreshActive)
-      document.removeEventListener('visibilitychange', onVisibility)
-      clearInterval(timer)
-    }
-  }, [viewId, applyResponse])
+  useVisibilityRefresh(() => {
+    if (!viewId || busyRef.current) return
+    gitApi.refresh(viewId).then(applyResponse).catch(() => {})
+  }, { ms: 5000 })
 
   async function run(fn, successMessage) {
     if (busy) return
@@ -286,6 +275,7 @@ function RepoView({ repo, busy, run, setDialog }) {
     return Number.isFinite(saved) && saved >= 200 ? saved : 300
   })
   const columnsRef = useRef(null)
+  const stopResize = useRef(null)
   const filterTimer = useRef(null)
   const branchScrollRef = useRef(null)
   const commitListRef = useRef(null)
@@ -439,13 +429,20 @@ function RepoView({ repo, busy, run, setDialog }) {
       setTreeWidth(Math.min(Math.max(startWidth + ev.clientX - startX, 200), maxWidth))
     }
     function onUp() {
+      stopResize.current?.()
+      setTreeWidth((w) => { localStorage.setItem('gitTreeWidth', String(w)); return w })
+    }
+    stopResize.current = () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
-      setTreeWidth((w) => { localStorage.setItem('gitTreeWidth', String(w)); return w })
+      stopResize.current = null
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
+
+  // Drop an in-progress resize drag if the page unmounts before the mouse is released.
+  useEffect(() => () => stopResize.current?.(), [])
 
   // Reset the filter box when switching repos.
   useEffect(() => { setFilter(repo.filter || '') }, [repo.id])

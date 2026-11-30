@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
 import { formatDuration, formatAgo } from '../lib/duration.js'
+import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -144,25 +145,14 @@ export default function Jira() {
 
   // Reconcile with the server on focus/visibility; when data is older than the
   // interval this re-queries Jira instead of re-reading the cached snapshot.
-  useEffect(() => {
-    function reconcile() {
-      if (document.visibilityState === 'hidden') return
-      if (isStale()) { backgroundRefresh(); return }
-      jiraApi.getState().then((s) => apply(s)).catch(() => {})
-    }
-    function onVisibility() { if (document.visibilityState === 'visible') reconcile() }
-    window.addEventListener('focus', reconcile)
-    document.addEventListener('visibilitychange', onVisibility)
-    // Timer: only while the page is visible.
-    const id = autoMinutes
-      ? setInterval(() => { if (document.visibilityState === 'visible' && isStale()) backgroundRefresh() }, 15000)
-      : null
-    return () => {
-      window.removeEventListener('focus', reconcile)
-      document.removeEventListener('visibilitychange', onVisibility)
-      if (id) clearInterval(id)
-    }
-  }, [apply, autoMinutes, isStale, backgroundRefresh])
+  // The timer only re-queries when the rows are stale; it never re-reads the snapshot.
+  useVisibilityRefresh(() => {
+    if (isStale()) { backgroundRefresh(); return }
+    jiraApi.getState().then((s) => apply(s)).catch(() => {})
+  }, {
+    ms: autoMinutes ? 15000 : 0,
+    tick: () => { if (isStale()) backgroundRefresh() },
+  })
 
   // Palette actions (refresh, run query, timer) change server state from outside this page.
   useEffect(() => {

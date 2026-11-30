@@ -43,8 +43,7 @@ public sealed class ShareStore
     private ShareDocument Doc()
     {
         if (_doc != null) return _doc;
-        try { _doc = File.Exists(_filePath) ? JsonSerializer.Deserialize<ShareDocument>(File.ReadAllText(_filePath)) ?? new() : new(); }
-        catch (JsonException) { JsonFile.SetAside(_filePath); _doc = new(); }
+        _doc = JsonFile.LoadOrDefault(_filePath, () => new ShareDocument());
         return _doc;
     }
 

@@ -20,27 +20,53 @@ public static class KvStore
     // Kept until the process restarts, because a later read would not tell whether a page that loaded without the file is still open.
     private static readonly HashSet<string> Unreadable = new(StringComparer.OrdinalIgnoreCase);
 
-    private static string PathFor(string key)
+    // In-memory copy of every readable file, keyed by file name without extension. Loaded once; writes keep it current.
+    private sealed record Entry(string Text, string Tag, JsonElement Value);
+    private static Dictionary<string, Entry>? _map;
+
+    private static string NameFor(string key)
     {
         var safe = new string(key.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_').ToArray());
         if (safe.Length == 0 || safe.Length > 100) throw new ArgumentException("Invalid key.");
-        return Path.Combine(Dir, safe + ".json");
+        return safe;
     }
+
+    private static string PathFor(string key) => Path.Combine(Dir, NameFor(key) + ".json");
 
     public static Dictionary<string, JsonElement> All()
     {
-        var result = new Dictionary<string, JsonElement>();
         lock (Lock)
+            return Map().ToDictionary(kv => kv.Key, kv => kv.Value.Value);
+    }
+
+    /// <summary>Reads every file once. Unparseable files are set aside; unreadable ones are marked so writes to them are refused.</summary>
+    private static Dictionary<string, Entry> Map()
+    {
+        if (_map is not null) return _map;
+        var map = new Dictionary<string, Entry>();
+        if (Directory.Exists(Dir))
         {
-            if (!Directory.Exists(Dir)) return result;
             foreach (var f in Directory.GetFiles(Dir, "*.json"))
             {
-                try { result[Path.GetFileNameWithoutExtension(f)] = JsonDocument.Parse(File.ReadAllText(f)).RootElement.Clone(); }
+                try
+                {
+                    var text = File.ReadAllText(f);
+                    map[Path.GetFileNameWithoutExtension(f)] = new Entry(text, Tag(text), Parse(text));
+                }
                 catch (JsonException) { JsonFile.SetAside(f); }
                 catch { Unreadable.Add(Path.GetFullPath(f)); } // locked or unreadable right now
             }
         }
-        return result;
+        _map = map;
+        return map;
+    }
+
+    /// <summary>Keeps the in-memory copy in step with a file just written. Text that does not parse is dropped, so Get reads the file as before.</summary>
+    private static void Remember(string key, string text)
+    {
+        var name = NameFor(key);
+        try { Map()[name] = new Entry(text, Tag(text), Parse(text)); }
+        catch (JsonException) { Map().Remove(name); }
     }
 
     /// <summary>Stores the value and returns its version tag.</summary>
@@ -52,6 +78,7 @@ public static class KvStore
             RefuseIfUnreadable(key, path);
             var text = value.GetRawText();
             JsonFile.WriteAtomic(path, text);
+            Remember(key, text);
             return Tag(text);
         }
     }
@@ -61,6 +88,7 @@ public static class KvStore
     {
         lock (Lock)
         {
+            if (Map().TryGetValue(NameFor(key), out var hit)) return (hit.Value, hit.Tag);
             var path = PathFor(key);
             var text = File.Exists(path) ? File.ReadAllText(path) : null;
             if (text is null) return (Parse(null), Tag(null));
@@ -80,6 +108,7 @@ public static class KvStore
             if (!string.Equals(Tag(current), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
             var text = value.GetRawText();
             JsonFile.WriteAtomic(path, text);
+            Remember(key, text);
             return Tag(text);
         }
     }
@@ -93,7 +122,11 @@ public static class KvStore
             RefuseIfUnreadable(key, path);
             var current = File.Exists(path) ? File.ReadAllText(path) : null;
             var next = change(current);
-            if (next is not null) JsonFile.WriteAtomic(path, next);
+            if (next is not null)
+            {
+                JsonFile.WriteAtomic(path, next);
+                Remember(key, next);
+            }
         }
     }
 
@@ -142,8 +175,7 @@ public static class NotificationLog
     private static List<NotificationEntry> Items()
     {
         if (_items != null) return _items;
-        try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<NotificationEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch (JsonException) { JsonFile.SetAside(FilePath); _items = new(); }
+        _items = JsonFile.LoadOrDefault(FilePath, () => new List<NotificationEntry>());
         return _items;
     }
 
@@ -189,8 +221,7 @@ public static class VaultStore
     private static List<VaultEntry> Items()
     {
         if (_items != null) return _items;
-        try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<VaultEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch (JsonException) { JsonFile.SetAside(FilePath); _items = new(); }
+        _items = JsonFile.LoadOrDefault(FilePath, () => new List<VaultEntry>());
         return _items;
     }
 

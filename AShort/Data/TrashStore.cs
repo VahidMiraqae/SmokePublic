@@ -23,8 +23,7 @@ public static class TrashStore
     private static List<TrashEntry> Items()
     {
         if (_items != null) return _items;
-        try { _items = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<TrashEntry>>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch (JsonException) { JsonFile.SetAside(FilePath); _items = new(); }
+        _items = JsonFile.LoadOrDefault(FilePath, () => new List<TrashEntry>());
         return _items;
     }
 

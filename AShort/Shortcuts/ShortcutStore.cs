@@ -129,17 +129,8 @@ public sealed class ShortcutStore
 
     private static List<Shortcut> Load()
     {
-        if (!File.Exists(StorePath)) return new List<Shortcut>();
-        try
-        {
-            return JsonSerializer.Deserialize<List<Shortcut>>(File.ReadAllText(StorePath)) ?? new List<Shortcut>();
-        }
-        catch (JsonException)
-        {
-            // Keep the unreadable file so the next save cannot overwrite it.
-            JsonFile.SetAside(StorePath);
-            return new List<Shortcut>();
-        }
+        // An unreadable file is set aside by LoadOrDefault, so the next save cannot overwrite it.
+        return JsonFile.LoadOrDefault(StorePath, () => new List<Shortcut>());
     }
 
     // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the file.

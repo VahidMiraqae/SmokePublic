@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { RefreshCw } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import { kvGet, kvRefresh, kvSet } from '../lib/serverStore.js'
+import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import {
   DAY_NAMES, DEFAULT, USAGE_KEY as KEY, WINDOWS, analyse, fmt, hm, pad, toneColor, wholeUsage,
 } from '../lib/usagePlanner.js'
@@ -196,15 +197,7 @@ export default function Usage() {
   // and when the page becomes visible again.
   useEffect(() => { refresh() }, [pathname, refresh])
   const whole = wholeUsage(WINDOWS.map((win) => ({ win, a: analyse(win, data[win.key], now, data.active) })))
-  useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
-    const tick = setInterval(onVisible, REFRESH_MS)
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(tick)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [refresh])
+  useVisibilityRefresh(refresh, { ms: REFRESH_MS, focus: false })
 
   return (
     <>

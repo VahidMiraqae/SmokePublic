@@ -10,6 +10,9 @@ public class CommandResult
 
     public bool Succeeded => ExitCode == 0;
 
+    /// <summary>True when the process did not exit within the timeout and was stopped. The only failure that is retried.</summary>
+    public bool TimedOut { get; set; }
+
     /// <summary>Best available explanation of a failure, for showing to the user.</summary>
     public string Message
     {

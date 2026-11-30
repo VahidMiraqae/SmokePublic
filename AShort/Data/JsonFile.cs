@@ -26,4 +26,23 @@ internal static class JsonFile
     /// <summary>Renames a file that cannot be parsed, so the next save cannot overwrite its contents.</summary>
     public static void SetAside(string path) =>
         File.Move(path, $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+
+    /// <summary>
+    /// Loads a JSON document, or returns <paramref name="factory"/>() when the file is missing, is null JSON,
+    /// or cannot be parsed. An unparseable file is set aside first, so the next save cannot overwrite it.
+    /// Read errors (locked, permission) are not caught and propagate, as before.
+    /// </summary>
+    public static T LoadOrDefault<T>(string path, Func<T> factory) where T : class
+    {
+        if (!File.Exists(path)) return factory();
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<T>(File.ReadAllText(path)) ?? factory();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            SetAside(path);
+            return factory();
+        }
+    }
 }

@@ -40,6 +40,7 @@ export default function Hoster() {
   const [hostRootDraft, setHostRootDraft] = useState('')
   const toast = useToast()
   const consoleRef = useRef(null)
+  const statusTimers = useRef({})
 
   const refresh = useCallback(async () => {
     try {
@@ -82,14 +83,21 @@ export default function Hoster() {
   // errors stay until the next action on that host.
   function setPortStatus(port, text, ok = true) {
     setStatusByPort((prev) => ({ ...prev, [port]: { text, ok } }))
+    clearTimeout(statusTimers.current[port])
     if (ok) {
-      setTimeout(() => {
+      statusTimers.current[port] = setTimeout(() => {
         setStatusByPort((prev) =>
           prev[port]?.text === text ? { ...prev, [port]: undefined } : prev,
         )
       }, 5000)
     }
   }
+
+  // Clear pending status fades when the page unmounts.
+  useEffect(() => {
+    const timers = statusTimers.current
+    return () => Object.values(timers).forEach(clearTimeout)
+  }, [])
 
   async function run(port, action, fn) {
     if (busy) return

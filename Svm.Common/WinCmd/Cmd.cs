@@ -50,7 +50,9 @@ public class Cmd
             // since that loop only re-runs on a returned failure, not a thrown one -- a transient
             // timeout (a slow disk, antivirus scanning git.exe, a cold cache) never got a second try.
             try { process.Kill(); } catch { /* already exited between WaitForExit and here */ }
-            return CommandResult.Failure($"'{filename} {argument}' timed out after {timeoutMs}ms and was stopped.");
+            var timedOut = CommandResult.Failure($"'{filename} {argument}' timed out after {timeoutMs}ms and was stopped.");
+            timedOut.TimedOut = true;
+            return timedOut;
 
         }
         var outPut1 = string.Empty;
@@ -80,24 +82,43 @@ public class Cmd
         };
     }
 
+    /// <summary>
+    /// Runs the command, retrying up to <paramref name="retryCount"/> times, but only after a timeout.
+    /// A non-zero exit is returned at once as a failure. A zero exit with empty output is also a failure
+    /// when <paramref name="outputCouldBeEmpty"/> is false, and it is not retried.
+    /// </summary>
     public static CommandResult RunWithRetry(string filename, string argument, string workingDirectory, int retryCount, bool outputCouldBeEmpty, int timeoutMs = TimeoutMs)
     {
         CommandResult? last = null;
         for (int i = 0; i < retryCount; i++)
         {
             var result = Run(filename, argument, workingDirectory, timeoutMs);
+            if (IsSuccess(result, outputCouldBeEmpty)) return result;
 
-            if (result.ExitCode == 0 && (outputCouldBeEmpty || !string.IsNullOrWhiteSpace(result.Output)))
-            {
-                return result;
-            }
-            else
-            {
-                last = result;
-                Thread.Sleep(100);
-            }
+            last = result;
+            if (!result.TimedOut) break;
+            Thread.Sleep(100);
         }
         // Keep the last failure's message so callers can report something useful.
         return CommandResult.Failure(last?.Message);
     }
+
+    /// <summary>Async form of <see cref="RunWithRetry"/>: the process runs on the thread pool and the retry delay is awaited, not slept.</summary>
+    public static async Task<CommandResult> RunWithRetryAsync(string filename, string argument, string workingDirectory, int retryCount, bool outputCouldBeEmpty, int timeoutMs = TimeoutMs)
+    {
+        CommandResult? last = null;
+        for (int i = 0; i < retryCount; i++)
+        {
+            var result = await Task.Run(() => Run(filename, argument, workingDirectory, timeoutMs));
+            if (IsSuccess(result, outputCouldBeEmpty)) return result;
+
+            last = result;
+            if (!result.TimedOut) break;
+            await Task.Delay(100);
+        }
+        return CommandResult.Failure(last?.Message);
+    }
+
+    private static bool IsSuccess(CommandResult result, bool outputCouldBeEmpty) =>
+        result.ExitCode == 0 && (outputCouldBeEmpty || !string.IsNullOrWhiteSpace(result.Output));
 }

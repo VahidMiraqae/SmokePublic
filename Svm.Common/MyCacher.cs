@@ -19,36 +19,42 @@ public class MyCacher
         var path = Path.Combine(dirPath, filename);
         if (path.FileExist())
         {
-            if (new FileInfo(path).CreationTimeUtc.Add(asdf(freq)) < DateTime.UtcNow)
+            if (IsDue(path, asdf(freq)))
             {
-                try
+                await RefreshOrKeep(path, async () =>
                 {
                     var result = await func();
                     path.DeleteIfExist();
                     result.WriteToFile(path);
-                }
-                catch
-                {
-                    var tempPath = path + Guid.NewGuid();
-                    path.CopyFile(tempPath);
-                    path.DeleteIfExist();
-                    tempPath.RenameFile(path);
-                }
+                });
             }
             return path.ReadAllText();
         }
         else
         {
-            try
-            {
-                var result = await func();
-                result.WriteToFile(path);
-                return result;
-            }
-            catch
-            {
-                throw;
-            }
+            var result = await func();
+            result.WriteToFile(path);
+            return result;
+        }
+    }
+
+    /// <summary>True when the file was created more than <paramref name="maxAge"/> ago.</summary>
+    private static bool IsDue(string path, TimeSpan maxAge) =>
+        new FileInfo(path).CreationTimeUtc.Add(maxAge) < DateTime.UtcNow;
+
+    /// <summary>Runs a refresh. If it fails, the existing file is kept as it was.</summary>
+    private static async Task RefreshOrKeep(string path, Func<Task> refresh)
+    {
+        try
+        {
+            await refresh();
+        }
+        catch
+        {
+            var tempPath = path + Guid.NewGuid();
+            path.CopyFile(tempPath);
+            path.DeleteIfExist();
+            tempPath.RenameFile(path);
         }
     }
 
@@ -76,33 +82,42 @@ public class MyCacher
 
 
     private static ConcurrentDictionary<string, object?> _cache = [];
+    private static DateTime _lastSweepUtc = DateTime.MinValue;
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Drops cached values whose file no longer exists. GetOrCreate never returns a cached value
+    /// for a missing file (it regenerates it), so this does not change what callers see.
+    /// Entries for expired but present files are kept: GetOrCreate returns them when a refresh fails.
+    /// </summary>
+    private static void SweepDeadEntries()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastSweepUtc < SweepInterval) return;
+        _lastSweepUtc = now;
+        foreach (var path in _cache.Keys)
+        {
+            if (!path.FileExist()) _cache.TryRemove(path, out _);
+        }
+    }
 
     public static async Task<T?> GetOrCreate<T>(string path, TimeSpan maxAge, Func<Task<Stream>> func, Func<string, Task<T?>> f1)
         where T : class
     {
+        SweepDeadEntries();
         if (path.FileExist())
         {
-            if (new FileInfo(path).CreationTimeUtc.Add(maxAge) < DateTime.UtcNow)
+            if (IsDue(path, maxAge))
             {
-                try
+                await RefreshOrKeep(path, async () =>
                 {
                     await MakeFile(path, func);
                     _cache[path] = await f1(path);
-                }
-                catch
-                {
-                    var tempPath = path + Guid.NewGuid();
-                    path.CopyFile(tempPath);
-                    path.DeleteIfExist();
-                    tempPath.RenameFile(path);
-                }
+                });
             }
-            else
+            else if (!_cache.ContainsKey(path))
             {
-                if (!_cache.ContainsKey(path))
-                {
-                    _cache[path] = await f1(path);
-                }
+                _cache[path] = await f1(path);
             }
         }
         else
