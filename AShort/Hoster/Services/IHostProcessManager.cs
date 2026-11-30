@@ -10,6 +10,8 @@ namespace AShort.Hoster.Services
 
         void Start(int port, string dllName);
         void Stop(int port);
+        /// <summary>Stops every hosted app this process owns or adopted from an earlier run.</summary>
+        void StopAll();
         bool IsRunning(int port);
         IReadOnlyList<int> ReconcileRunning();
         string ReadLog(int port);

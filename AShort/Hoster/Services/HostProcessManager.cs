@@ -112,6 +112,13 @@ namespace AShort.Hoster.Services
 
         public void Stop(int port) => StopInternal(port, raiseEvent: true);
 
+        public void StopAll()
+        {
+            var ports = _owned.Keys.Concat(_registry.GetAll().Select(r => r.Port)).Distinct().ToList();
+            foreach (int port in ports)
+                StopInternal(port, raiseEvent: false);
+        }
+
         public IReadOnlyList<int> ReconcileRunning()
         {
             var running = new List<int>();

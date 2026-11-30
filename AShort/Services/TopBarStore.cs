@@ -18,6 +18,7 @@ public sealed record TopBarProgressBand(int UpTo, TopBarSeverity Severity);
 /// Progress, when set (0-100), is drawn as a vertical bar beside the icon. ProgressBands colour that bar.
 /// Tint, when set (#RRGGBB), overrides the severity colour of the icon.
 /// IconStroke, when set, draws the icon path as a line of this width instead of a filled shape.
+/// Value, when set, is a short text (for example "12") drawn in the colour of the indicator instead of the icon.
 /// </summary>
 public sealed record TopBarIndicator(
     string Key,
@@ -35,7 +36,8 @@ public sealed record TopBarIndicator(
     int? Progress = null,
     IReadOnlyList<TopBarProgressBand>? ProgressBands = null,
     string? Tint = null,
-    double? IconStroke = null);
+    double? IconStroke = null,
+    string? Value = null);
 
 /// <summary>
 /// Indicators shown on the always-on-top top bar. Apps are independent of the top bar: they only

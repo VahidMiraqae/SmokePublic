@@ -6,6 +6,22 @@ namespace AutomationService.Services;
 
 public class TaskExecutor
 {
+    // Task processes that are running now, so app exit can end them.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Process> Running = new();
+
+    public static void KillAll()
+    {
+        foreach (var process in Running.Values.ToArray())
+        {
+            try
+            {
+                if (!process.HasExited)
+                    Process.Start("taskkill", $"/PID {process.Id} /T /F")?.WaitForExit(3000);
+            }
+            catch { }
+        }
+    }
+
     public async Task<TaskResult> ExecuteAsync(TaskDefinition task, CancellationToken cancellationToken, SessionContext? context = null)
     {
         var result = new TaskResult();
@@ -52,10 +68,12 @@ public class TaskExecutor
             startInfo.Environment["AUTOMATION_TASK_OUTPUTS_JSON"] = JsonSerializer.Serialize(context.TaskOutputs);
         }
 
+        Process? process = null;
         try
         {
-            using var process = new Process { StartInfo = startInfo };
+            process = new Process { StartInfo = startInfo };
             process.Start();
+            Running.TryAdd(process.Id, process);
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
             var stderrTask = process.StandardError.ReadToEndAsync();
@@ -89,6 +107,14 @@ public class TaskExecutor
         {
             result.Success = false;
             result.StdErr = ex.Message;
+        }
+        finally
+        {
+            if (process is not null)
+            {
+                Running.TryRemove(process.Id, out _);
+                process.Dispose();
+            }
         }
 
         return result;

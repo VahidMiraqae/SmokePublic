@@ -33,6 +33,8 @@ public class TopBarIndicatorRequest
     public List<TopBarProgressBandRequest>? ProgressBands { get; set; }
     /// <summary>Optional icon colour as #RRGGBB. Overrides the severity colour of the icon.</summary>
     public string? Tint { get; set; }
+    /// <summary>Optional short text (up to 6 characters) drawn in the indicator colour instead of the icon, for example a number.</summary>
+    public string? Value { get; set; }
     public string? Severity { get; set; }
     public string? Motion { get; set; }
     public string Label { get; set; } = string.Empty;
@@ -183,7 +185,8 @@ public class TopBarController : ControllerBase
             Icon: request.Icon,
             Progress: request.Progress,
             ProgressBands: bands,
-            Tint: request.Tint));
+            Tint: request.Tint,
+            Value: request.Value?.Trim() is { Length: > 0 } value ? value[..Math.Min(value.Length, 6)] : null));
         return Ok(new { ok = true, key });
     }
 

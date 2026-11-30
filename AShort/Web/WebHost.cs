@@ -91,6 +91,14 @@ public sealed class WebHost : IAsyncDisposable
                         : "no-cache";
             }
         });
+        // Client routes such as /topbar are served by the fallback below, which the static file options do not reach.
+        // Without this header WebView2 reuses an old page (and its old bundle) from its HTTP cache.
+        _app.Use(async (ctx, next) =>
+        {
+            if (!ctx.Request.Path.StartsWithSegments("/assets"))
+                ctx.Response.Headers.CacheControl = "no-cache";
+            await next();
+        });
         _app.UseAshortTokenAuth();
 
         _app.MapControllers();
@@ -130,6 +138,8 @@ public sealed class WebHost : IAsyncDisposable
         });
     }
 
+
+    public void StopHostedApps() => _app?.Services.GetService<HosterManager>()?.StopAllHosts();
 
     public async ValueTask DisposeAsync()
     {

@@ -131,6 +131,7 @@ public partial class TopBarWindow : Window
             progressBands = i.ProgressBands?.Select(b => new { upTo = b.UpTo, severity = b.Severity.ToString() }),
             tint = i.Tint,
             iconStroke = i.IconStroke,
+            value = i.Value,
             updatedAt = i.UpdatedAt
         });
         WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", items }));

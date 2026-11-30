@@ -82,6 +82,9 @@ namespace AShort.Hoster.Core
             Initialize();
         }
 
+        /// <summary>Called on app exit so hosted apps do not outlive AShort.</summary>
+        public void StopAllHosts() => _processManager.StopAll();
+
         public HosterState GetState()
         {
             lock (_lock)

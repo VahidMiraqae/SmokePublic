@@ -26,10 +26,37 @@ const MAX_VISIBLE = 8
 
 const post = (message) => window.chrome?.webview?.postMessage(message)
 
-// The first band that reaches the progress sets the bar colour. Past the last band, the icon's own colour is used.
-const barColor = (progress, bands, fallback) => {
-  const band = (bands ?? []).find((b) => progress <= b.upTo)
-  return band ? COLORS[band.severity] ?? fallback : fallback
+// Progress is drawn as 5 dots, each standing for 20%. Dot 0 is the bottom one and lights first.
+// A dot is either off (grey) or on. An on dot's colour follows where progress sits inside its 20%:
+// green above 2/3 of the way through, yellow from 1/3 to 2/3, red below 1/3.
+const DOTS = 5
+const DOT_R = 1.5
+const DOT_PITCH = 4
+const DOT_CX = 26
+const DOT_OFF = '#374151'
+const DOT_COLORS = { green: '#22C55E', yellow: '#F59E0B', red: '#EF4444' }
+
+const dotColor = (within) => (within > 2 / 3 ? DOT_COLORS.green : within >= 1 / 3 ? DOT_COLORS.yellow : DOT_COLORS.red)
+
+function ProgressDots({ progress }) {
+  // The stack of dots is centred in the 19px icon row.
+  const stack = (DOTS - 1) * DOT_PITCH + 2 * DOT_R
+  const top = (19 - stack) / 2
+  const segment = 100 / DOTS
+  return (
+    <g>
+      {Array.from({ length: DOTS }, (_, i) => {
+        const cy = top + DOT_R + (DOTS - 1 - i) * DOT_PITCH
+        const start = i * segment
+        const on = progress > start
+        const within = Math.min(1, (progress - start) / segment)
+        return (
+          <circle key={i} cx={DOT_CX} cy={cy} r={DOT_R}
+            fill={on ? dotColor(within) : DOT_OFF} />
+        )
+      })}
+    </g>
+  )
 }
 
 const STYLE = `
@@ -41,6 +68,7 @@ const STYLE = `
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
   .tbs-more { margin-left: 4px; font-size: 11px; }
+  .tbs-value { font-weight: 700; font-size: 13px; line-height: 19px; font-variant-numeric: tabular-nums; }
   .tbs-grip { display: flex; margin-right: 4px; opacity: 0.6; }
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
@@ -79,17 +107,17 @@ function Icon({ item }) {
     : item.motion === 'Pulse' ? 'tbs-fade 1.6s ease-in-out 10' : undefined
   const hasProgress = typeof item.progress === 'number'
   const progress = hasProgress ? Math.min(100, Math.max(0, item.progress)) : 0
-  const fill = barColor(progress, item.progressBands, color)
   const title = [item.label, item.detail, hasProgress ? `${progress}%` : null].filter(Boolean).join('\n')
 
   return (
     <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 30 : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}>
-      {hasProgress ? (
-        <svg width="30" height="19" viewBox="0 0 30 19" aria-hidden="true">
+      {item.value ? (
+        <span className="tbs-value" style={{ color }}>{item.value}</span>
+      ) : hasProgress ? (
+        <svg width="30" height="19" viewBox="0 0 30 19" overflow="visible" aria-hidden="true">
           <Glyph item={item} color={color} size={19} x={0} y={0} />
-          <rect x="26" y="0" width="4" height="19" rx="2" fill="#374151" />
-          <rect x="26" y={19 * (1 - progress / 100)} width="4" height={19 * progress / 100} rx="2" fill={fill} />
+          <ProgressDots progress={progress} />
         </svg>
       ) : (
         <Glyph item={item} color={color} size={item.icon ? 19 : 14} />

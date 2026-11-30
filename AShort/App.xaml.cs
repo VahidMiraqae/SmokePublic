@@ -133,9 +133,15 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Close the top bar window (its WebView2 processes go with it), then end everything AShort started.
+        try { TopBar?.Close(); } catch (Exception ex) { WriteErrorLog(ex); }
+        try { _webHost?.StopHostedApps(); } catch (Exception ex) { WriteErrorLog(ex); }
+        try { AutomationService.Services.TaskExecutor.KillAll(); } catch (Exception ex) { WriteErrorLog(ex); }
+
         if (_webHost is not null)
         {
-            try { _webHost.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            // Wait on a thread-pool thread: blocking the UI thread here can deadlock with the host's shutdown.
+            try { System.Threading.Tasks.Task.Run(async () => await _webHost.DisposeAsync()).Wait(TimeSpan.FromSeconds(10)); }
             catch (Exception ex) { WriteErrorLog(ex); }
         }
 
@@ -143,5 +149,8 @@ public partial class App : System.Windows.Application
         if (_ownsMutex) _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
+
+        // Nothing else should keep the process alive once everything above is stopped.
+        Environment.Exit(0);
     }
 }
