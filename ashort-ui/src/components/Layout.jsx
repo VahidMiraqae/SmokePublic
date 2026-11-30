@@ -73,7 +73,7 @@ export default function Layout() {
       <div className="app">
       <aside className="sidebar">
         <div className="brand-row">
-          <span className="brand"><img src="/favicon.svg" alt="" className="brand-mark" />AShort</span>
+          <span className="brand"><img src="/favicon.svg" alt="" className="brand-mark" /></span>
           <div className="flex gap-6">
             <button
               className="btn btn-ghost btn-icon btn-sm"

@@ -92,7 +92,9 @@ body {
   font-weight: 600;
   letter-spacing: 0.01em;
 }
-.brand-mark { width: 18px; height: 18px; }
+.brand-mark { width: 40px; height: 40px; }
+/* The mark is light grey: darken it on the light theme so it stays visible. */
+html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
