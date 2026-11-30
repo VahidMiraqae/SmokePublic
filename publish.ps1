@@ -1,21 +1,21 @@
 $ErrorActionPreference = "Stop"
 
-# Publishes AShort (WPF host + embedded API + ashort-ui) into a sibling folder.
-$publishRoot = Join-Path (Split-Path $PSScriptRoot -Parent) "AShort-Publish"
+# Publishes Smoke (WPF host + embedded API + smoke-ui) into a sibling folder.
+$publishRoot = Join-Path (Split-Path $PSScriptRoot -Parent) "Smoke-Publish"
 
-# Stop a running AShort so its files are not locked while publishing.
-$runningAShort = Get-Process -Name "AShort" -ErrorAction SilentlyContinue
-$wasRunning = [bool]$runningAShort
-if ($runningAShort) {
-    Write-Host "Stopping running AShort..."
+# Stop a running Smoke so its files are not locked while publishing.
+$runningSmoke = Get-Process -Name "Smoke" -ErrorAction SilentlyContinue
+$wasRunning = [bool]$runningSmoke
+if ($runningSmoke) {
+    Write-Host "Stopping running Smoke..."
     # Stop-Process returns before the exe is released, so keep stopping until it is gone.
-    for ($i = 0; $i -lt 20 -and (Get-Process -Name "AShort" -ErrorAction SilentlyContinue); $i++) {
-        Get-Process -Name "AShort" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20 -and (Get-Process -Name "Smoke" -ErrorAction SilentlyContinue); $i++) {
+        Get-Process -Name "Smoke" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
     }
 }
 
-$exePath = Join-Path $publishRoot "AShort.exe"
+$exePath = Join-Path $publishRoot "Smoke.exe"
 
 try {
     # Remove stale output so the publish is clean. Retry: antivirus or the just-exited
@@ -30,26 +30,26 @@ try {
         }
     }
 
-    Write-Host "Publishing AShort..."
-    Set-Location "$PSScriptRoot\AShort"
+    Write-Host "Publishing Smoke..."
+    Set-Location "$PSScriptRoot\Smoke"
     dotnet publish -c Release -o "$publishRoot"
 }
 finally {
     # Always leave the caller in the script's own directory.
     Set-Location $PSScriptRoot
-    # Relaunch even when publishing failed, so a failure never leaves AShort closed.
+    # Relaunch even when publishing failed, so a failure never leaves Smoke closed.
     if ($wasRunning -and (Test-Path $exePath)) {
         Start-Process -FilePath $exePath -WorkingDirectory $publishRoot
-        Write-Host "Restarted AShort"
+        Write-Host "Restarted Smoke"
     }
 }
 
 Write-Host "Published to $publishRoot"
-Write-Host "  - AShort.exe:           $publishRoot\AShort.exe"
+Write-Host "  - Smoke.exe:           $publishRoot\Smoke.exe"
 
-# Create/refresh a Start Menu shortcut for AShort.
+# Create/refresh a Start Menu shortcut for Smoke.
 $startMenu = [Environment]::GetFolderPath("Programs")
-$shortcutPath = Join-Path $startMenu "A Short.lnk"
+$shortcutPath = Join-Path $startMenu "Smoke.lnk"
 
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)

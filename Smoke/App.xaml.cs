@@ -1,0 +1,159 @@
+using System.IO;
+using System.Threading;
+using System.Windows;
+using Smoke.Services;
+using Smoke.Web;
+
+namespace Smoke;
+
+public partial class App : System.Windows.Application
+{
+    private const string SingleInstanceMutexName = "AShort.SingleInstance";
+
+    private Mutex? _singleInstanceMutex;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private WebHost? _webHost;
+    private string? _startupError;
+    private bool _ownsMutex;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        ProtocolRegistration.Register();
+
+        // Point an existing "start with Windows" entry at this exe, so it survives the rename or a moved install.
+        if (StartupRegistration.IsEnabled()) StartupRegistration.SetEnabled(true);
+
+        var protocolArg = e.Args.FirstOrDefault(a =>
+            a.StartsWith($"{ToastService.ProtocolScheme}://", StringComparison.OrdinalIgnoreCase));
+
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isNewInstance);
+
+        _ownsMutex = isNewInstance;
+
+        if (!isNewInstance)
+        {
+            // Another instance owns the API. Still allow opening a message window.
+            if (protocolArg != null)
+            {
+                var messageId = ExtractMessageId(protocolArg);
+                if (!string.IsNullOrWhiteSpace(messageId))
+                {
+                    var window = new MessageWindow(messageId);
+                    window.Closed += (_, _) => Shutdown();
+                    window.Show();
+                    return;
+                }
+            }
+
+            Shutdown();
+            return;
+        }
+
+        // First instance: start the embedded web host.
+        _ = System.Threading.Tasks.Task.Run(Smoke.Services.ToastStore.Cleanup);
+
+        _webHost = new WebHost();
+        try
+        {
+            await _webHost.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            _startupError =
+                $"The Smoke API could not start on {WebHost.BaseUrl}. " +
+                $"Another program may already be using port {WebHost.Port}. " +
+                $"Details: {ex.Message}";
+            WriteErrorLog(ex);
+        }
+
+        Smoke.Data.ClipboardHistory.Start();
+        Smoke.Data.TodoReminders.Start();
+        Smoke.Data.PrayerIndicators.Start();
+        Smoke.Data.UsageIndicators.Start();
+
+        // Tray app: the tray icon and the top bar are the only entry points.
+        CreateTray();
+
+        if (_startupError is not null)
+        {
+            _trayIcon?.ShowBalloonTip(10000, "Smoke", _startupError, System.Windows.Forms.ToolTipIcon.Warning);
+        }
+
+        TopBar = new TopBarWindow(() => OpenRoute("/"), OpenRoute);
+        TopBar.Show();
+    }
+
+    public TopBarWindow? TopBar { get; private set; }
+
+    public void ShowTopBar() => TopBar?.Show();
+
+    private void CreateTray()
+    {
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+            Text = "Smoke",
+            Visible = true
+        };
+
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Open UI", null, (_, _) => OpenRoute("/"));
+        menu.Items.Add("Show top bar", null, (_, _) => ShowTopBar());
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => Shutdown());
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.DoubleClick += (_, _) => OpenRoute("/");
+    }
+
+    // Opens a Smoke web page for a top bar indicator that has a route.
+    private static void OpenRoute(string route) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WebHost.BaseUrl + route) { UseShellExecute = true });
+
+    private static void WriteErrorLog(Exception ex)
+    {
+        try
+        {
+            File.AppendAllText(
+                Path.Combine(AppContext.BaseDirectory, "error.log"),
+                $"{DateTime.Now:O}: Smoke web host failed to start: {ex}\n");
+        }
+        catch
+        {
+            // Logging is best effort.
+        }
+    }
+
+    private static string? ExtractMessageId(string protocolUri)
+    {
+        const string marker = "?id=";
+        var index = protocolUri.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return null;
+        var value = protocolUri[(index + marker.Length)..].Trim();
+        return ToastStore.IsValidId(value) ? value : null;
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // Close the top bar window (its WebView2 processes go with it), then end everything Smoke started.
+        try { TopBar?.Close(); } catch (Exception ex) { WriteErrorLog(ex); }
+        try { _webHost?.StopHostedApps(); } catch (Exception ex) { WriteErrorLog(ex); }
+        try { AutomationService.Services.TaskExecutor.KillAll(); } catch (Exception ex) { WriteErrorLog(ex); }
+
+        if (_webHost is not null)
+        {
+            // Wait on a thread-pool thread: blocking the UI thread here can deadlock with the host's shutdown.
+            try { System.Threading.Tasks.Task.Run(async () => await _webHost.DisposeAsync()).Wait(TimeSpan.FromSeconds(10)); }
+            catch (Exception ex) { WriteErrorLog(ex); }
+        }
+
+        _trayIcon?.Dispose();
+        if (_ownsMutex) _singleInstanceMutex?.ReleaseMutex();
+        _singleInstanceMutex?.Dispose();
+        base.OnExit(e);
+
+        // Nothing else should keep the process alive once everything above is stopped.
+        Environment.Exit(0);
+    }
+}

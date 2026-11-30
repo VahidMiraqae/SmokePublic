@@ -1,0 +1,123 @@
+/* Static Meriam section. Uses Smoke's theme tokens (light + dark) and its flat,
+   calm look. Everything is scoped under .meriam. Canvas diagrams draw dark ink,
+   so the diagram panel stays light in both themes. */
+.meriam {
+  --panel: var(--surface);
+  --muted: var(--text-secondary);
+  --ok: #16a34a;
+  --bad: var(--danger);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+}
+[data-theme='dark'] .meriam { --ok: #4ade80; }
+.meriam .mer-muted { color: var(--text-secondary); }
+
+.meriam .mer-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 24px; overflow-x: auto; }
+.meriam .tab-list { display: flex; gap: 4px; }
+.meriam .mer-tab { display: flex; align-items: baseline; gap: 7px; padding: 8px 14px; border-bottom: 2px solid transparent; color: var(--text-secondary); text-decoration: none; white-space: nowrap; }
+.meriam .mer-tab:hover { color: var(--text); }
+.meriam .mer-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+.meriam .tab-num { font-size: 12px; opacity: 0.8; }
+.meriam .tab-title { font-size: 14px; }
+
+.meriam .chapter-head { margin-bottom: 16px; }
+.meriam .chapter-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.meriam .chapter-head p { margin: 4px 0 0; font-size: 13px; }
+.meriam .empty { padding: 32px; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.meriam .empty p { margin: 4px 0; }
+
+.meriam .problem-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.meriam .problem-card { display: flex; align-items: center; gap: 14px; padding: 11px 8px; border-bottom: 1px solid var(--border); text-decoration: none; color: var(--text); }
+.meriam .problem-card:hover { background: var(--row-hover); }
+.meriam .problem-label { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 44px; }
+.meriam .problem-title { flex: 1; }
+
+.meriam .difficulty { font-size: 12px; font-weight: 500; padding: 1px 9px; border-radius: 999px; }
+.meriam .difficulty.easy { background: #dcfce7; color: #166534; }
+.meriam .difficulty.medium { background: #fef9c3; color: #854d0e; }
+.meriam .difficulty.hard { background: var(--danger-soft); color: var(--danger); }
+[data-theme='dark'] .meriam .difficulty.easy { background: #1d2e25; color: #86efac; }
+[data-theme='dark'] .meriam .difficulty.medium { background: #33301c; color: #fde68a; }
+
+.meriam .back { display: inline-block; color: var(--text-secondary); text-decoration: none; font-size: 13px; margin-bottom: 12px; }
+.meriam .back:hover { color: var(--text); }
+.meriam .problem-head { margin-bottom: 18px; }
+.meriam .problem-head h2 { margin: 6px 0 0; font-size: 20px; font-weight: 600; }
+.meriam .problem-body { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .meriam .problem-body { grid-template-columns: 1fr; } }
+
+.meriam .diagram { background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.meriam .vector-canvas { display: block; }
+.meriam .statement { font-size: 14px; }
+.meriam .statement p { margin: 0 0 10px; }
+.meriam .ask { font-weight: 600; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+
+.meriam .answer-check { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 18px; }
+.meriam .answer-check h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+.meriam .answer-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.meriam .answer-row label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text-secondary); }
+.meriam .answer-row input, .meriam .calc-input, .meriam .calc-expr-edit {
+  height: var(--control-h); padding: 0 10px; font: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+}
+.meriam .answer-row input { width: 130px; }
+.meriam .answer-row input:focus, .meriam .calc-input:focus, .meriam .calc-expr-edit:focus { outline: none; border-color: var(--accent); }
+.meriam .answer-row button { height: var(--control-h); padding: 0 16px; font: inherit; font-weight: 500; background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: var(--radius); cursor: pointer; }
+.meriam .answer-row button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.meriam .feedback { margin: 12px 0 0; font-weight: 500; }
+.meriam .feedback.ok { color: var(--ok); }
+.meriam .feedback.bad { color: var(--bad); }
+
+.meriam .calc { position: fixed; right: 16px; bottom: 16px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); overflow: hidden; z-index: 100; }
+.meriam .calc-resize { position: absolute; top: 0; left: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 3; background-image: radial-gradient(var(--text-secondary) 1px, transparent 1px); background-size: 5px 5px; background-position: 1px 1px; opacity: 0.35; }
+.meriam .calc-resize:hover { opacity: 0.7; }
+.meriam .calc-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 22px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.meriam .calc-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.meriam .calc-bar-actions { display: flex; gap: 6px; }
+.meriam .calc-clear, .meriam .calc-eval { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; }
+.meriam .calc-clear { padding: 3px 10px; }
+.meriam .calc-eval { padding: 0 16px; height: var(--control-h); }
+.meriam .calc-clear:hover:not(:disabled), .meriam .calc-eval:hover { background: var(--row-hover); }
+.meriam .calc-clear:disabled { opacity: 0.5; cursor: default; }
+.meriam .calc-expr-edit { height: auto; width: 100%; font-family: var(--mono); font-size: 12px; padding: 3px 6px; border-color: var(--accent); }
+.meriam .calc-help { flex-shrink: 0; max-height: 45%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.meriam .calc-help-group { display: flex; align-items: baseline; gap: 8px; }
+.meriam .calc-help-title { flex: 0 0 72px; font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.meriam .calc-help-items { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.meriam .calc-help-item { font: inherit; padding: 1px 6px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.meriam .calc-help-item code { font-family: var(--mono); font-size: 12px; }
+.meriam .calc-help-item:hover { border-color: var(--accent); }
+.meriam .calc-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 12px; font-family: var(--mono); font-size: 13px; background: var(--surface); }
+.meriam .calc-hint { color: var(--text-secondary); font-size: 12px; }
+.meriam .calc-entry { margin-bottom: 10px; word-break: break-word; }
+.meriam .calc-expr { color: var(--text); white-space: pre-wrap; }
+.meriam .calc-res { color: var(--accent); font-weight: 600; padding-left: 2px; white-space: pre-wrap; }
+.meriam .calc-res.err { color: var(--danger); font-weight: 500; }
+.meriam .calc-input-row { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.meriam .calc-input { flex: 1; min-width: 0; font-family: var(--mono); }
+@media (max-width: 720px) { .meriam .calc { right: 8px; bottom: 8px; } }
+
+/* --- Whiteboard around diagrams --- */
+.meriam .wb-bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; }
+.meriam .wb-group { display: flex; align-items: center; gap: 4px; }
+.meriam .wb-btn { font: inherit; font-size: 12px; min-width: 26px; height: 26px; padding: 0 8px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.meriam .wb-btn:hover:not(:disabled) { border-color: var(--accent); }
+.meriam .wb-btn.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.meriam .wb-btn:disabled { opacity: 0.45; cursor: default; }
+.meriam .wb-size span { display: block; border-radius: 50%; background: currentColor; }
+.meriam .wb-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; outline: 1px solid var(--border); cursor: pointer; padding: 0; }
+.meriam .wb-swatch.on { border-color: var(--panel); outline: 2px solid var(--accent); }
+.meriam .wb-zoom { font-size: 12px; min-width: 40px; text-align: center; color: var(--muted); }
+.meriam .wb-view { position: relative; overflow: hidden; background: #fff; border-radius: 6px; }
+.meriam .wb-stage { transform-origin: 0 0; }
+.meriam .wb-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.meriam .wb-pen, .wb-eraser { cursor: crosshair; }
+.meriam .wb-pan { cursor: grab; }
+
+/* Animated diagrams (AnimatedScene): controls sit on the page background, outside the whiteboard */
+.meriam .diagram:has(.animated-scene) { background: transparent; border: 0; padding: 0; }
+.meriam .anim-controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--text); }
+.meriam .anim-slider { display: flex; flex-direction: column; gap: 4px; min-width: 180px; flex: 1; color: var(--text-secondary); }
+.meriam .anim-slider input[type='range'] { width: 100%; accent-color: var(--accent); }
+.meriam .anim-controls button { height: var(--control-h); min-width: 64px; padding: 0 14px; font: inherit; font-weight: 500; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.meriam .anim-controls button:hover { border-color: var(--accent); }

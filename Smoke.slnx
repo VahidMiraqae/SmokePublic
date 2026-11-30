@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Smoke/Smoke.csproj" />
+  <Project Path="Smoke.Tests/Smoke.Tests.csproj" />
+</Solution>
