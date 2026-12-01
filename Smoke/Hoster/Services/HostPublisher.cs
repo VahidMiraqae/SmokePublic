@@ -47,9 +47,16 @@ namespace Smoke.Hoster.Services
 
             using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start 'dotnet publish'.");
 
+            // Read both pipes asynchronously so the timeout below can fire while the publish is still writing.
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            string stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(_options.PublishTimeout))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                process.WaitForExit();
+                throw new TimeoutException($"'dotnet publish' did not finish within {_options.PublishTimeout.TotalMinutes:0} minutes and was stopped.");
+            }
+            string stderr = stderrTask.GetAwaiter().GetResult();
             string stdout = stdoutTask.GetAwaiter().GetResult();
 
             if (process.ExitCode != 0)

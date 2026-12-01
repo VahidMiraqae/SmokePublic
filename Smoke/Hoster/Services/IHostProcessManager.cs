@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Smoke.Hoster.Services
 {
@@ -10,6 +11,8 @@ namespace Smoke.Hoster.Services
 
         void Start(int port, string dllName);
         void Stop(int port);
+        /// <summary>Stops the app without blocking the caller while the process exits.</summary>
+        Task StopAsync(int port);
         /// <summary>Stops every hosted app this process owns or adopted from an earlier run.</summary>
         void StopAll();
         bool IsRunning(int port);

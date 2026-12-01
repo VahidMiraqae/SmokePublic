@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Smoke.Hoster.Models;
@@ -42,9 +44,12 @@ namespace Smoke.Hoster.Core
     {
         private const int MaxRecent = 10;
         private const int MaxLogLength = 200_000;
+        private const int LogTrimLength = 150_000;
 
         private readonly object _lock = new object();
-        private readonly SemaphoreSlim _operationGate = new(1, 1);
+        // One gate per port: operations on different ports do not wait for each other.
+        private readonly ConcurrentDictionary<int, SemaphoreSlim> _operationGates = new();
+        private static readonly string StateMessageJson = JsonSerializer.Serialize(new { type = "state" });
 
         private readonly ISettingsStore _settingsStore;
         private readonly IHostRegistry _registry;
@@ -64,6 +69,9 @@ namespace Smoke.Hoster.Core
 
         /// <summary>Raised whenever the port list or a port's state changes.</summary>
         public event Action? StateChanged;
+
+        /// <summary>Raised with each output or state message already serialized as the SSE JSON payload.</summary>
+        public event Action<string>? MessageReceived;
 
         public HosterManager()
         {
@@ -87,9 +95,10 @@ namespace Smoke.Hoster.Core
 
         public HosterState GetState()
         {
+            HosterState state;
             lock (_lock)
             {
-                return new HosterState
+                state = new HosterState
                 {
                     HostRoot = _options.HostRootDirectory,
                     HostRootWarning = _hostRootError,
@@ -102,7 +111,6 @@ namespace Smoke.Hoster.Core
                             Port = p.Port,
                             IsRunning = p.IsRunning,
                             ProjectDirectory = p.ProjectDirectory,
-                            Warning = GetPortWarning(p.ProjectDirectory),
                             GitBranch = p.GitBranch,
                             GitCommit = p.GitCommit,
                             GitMessage = p.GitMessage,
@@ -111,6 +119,12 @@ namespace Smoke.Hoster.Core
                         .ToList()
                 };
             }
+
+            // Folder probes run outside _lock so a slow share does not stall output handling.
+            foreach (PortState port in state.Ports)
+                port.Warning = GetPortWarning(port.ProjectDirectory);
+
+            return state;
         }
 
         public string GetLog(int port)
@@ -160,7 +174,7 @@ namespace Smoke.Hoster.Core
             RaiseStateChanged();
         }
 
-        public Task AddPortAsync(int port, string projectDirectory) => RunAsync($"Add port {port}", () =>
+        public Task AddPortAsync(int port, string projectDirectory) => RunAsync(port, $"Add port {port}", () =>
         {
             if (port < 1 || port > 65535)
                 throw new InvalidOperationException("Invalid port number. Enter a valid port (1\u201365535).");
@@ -218,7 +232,7 @@ namespace Smoke.Hoster.Core
             RaiseStateChanged();
         }
 
-        public Task StartAsync(int port, bool publish) => RunAsync(
+        public Task StartAsync(int port, bool publish) => RunAsync(port,
             publish ? $"Publish & Start (port {port})" : $"Start (port {port})",
             async () =>
         {
@@ -272,10 +286,10 @@ namespace Smoke.Hoster.Core
             RaiseStateChanged();
         });
 
-        public Task StopAsync(int port) => RunAsync($"Stop (port {port})", () =>
+        public Task StopAsync(int port) => RunAsync(port, $"Stop (port {port})", async () =>
         {
             PortEntry entry = GetPortOrThrow(port);
-            _processManager.Stop(port);
+            await _processManager.StopAsync(port);
 
             lock (_lock)
             {
@@ -283,15 +297,14 @@ namespace Smoke.Hoster.Core
             }
 
             RaiseStateChanged();
-            return Task.CompletedTask;
         });
 
-        public Task DeletePortAsync(int port) => RunAsync($"Delete port {port}", () =>
+        public Task DeletePortAsync(int port) => RunAsync(port, $"Delete port {port}", async () =>
         {
             PortEntry entry = GetPortOrThrow(port);
             string hostPath = _options.GetHostPath(port);
 
-            _processManager.Stop(port);
+            await _processManager.StopAsync(port);
             if (Directory.Exists(hostPath))
                 Directory.Delete(hostPath, recursive: true);
             _portMetadataStore.Remove(port);
@@ -303,7 +316,6 @@ namespace Smoke.Hoster.Core
             }
 
             RaiseStateChanged();
-            return Task.CompletedTask;
         });
 
         private void Initialize()
@@ -347,6 +359,7 @@ namespace Smoke.Hoster.Core
                 entry.IsRunning = true;
                 entry.Log.Clear();
                 entry.Log.Append(_processManager.ReadLog(port));
+                TrimLog(entry.Log);
             }
         }
 
@@ -433,17 +446,25 @@ namespace Smoke.Hoster.Core
                 recent.RemoveAt(recent.Count - 1);
         }
 
-        private async Task RunAsync(string action, Func<Task> work)
+        private async Task RunAsync(int port, string action, Func<Task> work)
         {
-            await _operationGate.WaitAsync();
+            SemaphoreSlim gate = _operationGates.GetOrAdd(port, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
             try
             {
                 await work();
             }
             finally
             {
-                _operationGate.Release();
+                gate.Release();
             }
+        }
+
+        /// <summary>Keeps the log under MaxLogLength by cutting it back to LogTrimLength, so this runs rarely.</summary>
+        private static void TrimLog(StringBuilder log)
+        {
+            if (log.Length > MaxLogLength)
+                log.Remove(0, log.Length - LogTrimLength);
         }
 
         private void OnOutputReceived(int port, string line)
@@ -455,11 +476,12 @@ namespace Smoke.Hoster.Core
                     return;
 
                 entry.Log.AppendLine(line);
-                if (entry.Log.Length > MaxLogLength)
-                    entry.Log.Remove(0, entry.Log.Length - MaxLogLength);
+                TrimLog(entry.Log);
             }
 
             OutputReceived?.Invoke(port, line);
+            if (MessageReceived != null)
+                MessageReceived.Invoke(JsonSerializer.Serialize(new { type = "output", port, line }));
         }
 
         private void OnHostStopped(int port)
@@ -474,7 +496,11 @@ namespace Smoke.Hoster.Core
             RaiseStateChanged();
         }
 
-        private void RaiseStateChanged() => StateChanged?.Invoke();
+        private void RaiseStateChanged()
+        {
+            StateChanged?.Invoke();
+            MessageReceived?.Invoke(StateMessageJson);
+        }
 
         private sealed class PortEntry
         {

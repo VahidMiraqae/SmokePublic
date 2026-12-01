@@ -126,14 +126,10 @@ public class HosterController : ControllerBase
             SingleReader = true,
         });
 
-        void OnOutput(int port, string line)
-            => channel.Writer.TryWrite(JsonSerializer.Serialize(new { type = "output", port, line }));
+        // HosterManager serializes each message once; every connected client just queues the same string.
+        void OnMessage(string json) => channel.Writer.TryWrite(json);
 
-        void OnState()
-            => channel.Writer.TryWrite(JsonSerializer.Serialize(new { type = "state" }));
-
-        _hoster.OutputReceived += OnOutput;
-        _hoster.StateChanged += OnState;
+        _hoster.MessageReceived += OnMessage;
 
         try
         {
@@ -141,9 +137,9 @@ public class HosterController : ControllerBase
             await Response.WriteAsync($"data: {JsonSerializer.Serialize(new { type = "state" })}\n\n", cancellationToken);
             await Response.Body.FlushAsync(cancellationToken);
 
-            while (!cancellationToken.IsCancellationRequested)
+            while (await channel.Reader.WaitToReadAsync(cancellationToken))
             {
-                await WriteEventAsync(channel.Reader, cancellationToken);
+                await WriteBatchAsync(channel.Reader, cancellationToken);
             }
         }
         catch (OperationCanceledException)
@@ -151,15 +147,15 @@ public class HosterController : ControllerBase
         }
         finally
         {
-            _hoster.OutputReceived -= OnOutput;
-            _hoster.StateChanged -= OnState;
+            _hoster.MessageReceived -= OnMessage;
         }
     }
 
-    private async Task WriteEventAsync(System.Threading.Channels.ChannelReader<string> reader, CancellationToken cancellationToken)
+    /// <summary>Writes every queued message, then flushes once for the whole batch.</summary>
+    private async Task WriteBatchAsync(System.Threading.Channels.ChannelReader<string> reader, CancellationToken cancellationToken)
     {
-        string? message = await reader.ReadAsync(cancellationToken);
-        await Response.WriteAsync($"data: {message}\n\n", cancellationToken);
+        while (reader.TryRead(out string? message))
+            await Response.WriteAsync($"data: {message}\n\n", cancellationToken);
         await Response.Body.FlushAsync(cancellationToken);
     }
 

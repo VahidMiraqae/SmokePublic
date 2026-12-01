@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Smoke.Hoster.Models;
 
 namespace Smoke.Hoster.Services
@@ -63,7 +65,7 @@ namespace Smoke.Hoster.Services
             psi.EnvironmentVariables["ASPNETCORE_ENVIRONMENT"] = "development";
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            var owned = new OwnedHost { Process = process, LogWriter = logWriter };
+            var owned = new OwnedHost { Process = process, LogWriter = logWriter, LogPath = logPath };
 
             void Handle(string? line)
             {
@@ -72,7 +74,12 @@ namespace Smoke.Hoster.Services
                 lock (owned.LogLock)
                 {
                     write = !owned.Closed;
-                    if (write) owned.LogWriter.WriteLine(line);
+                    if (write)
+                    {
+                        owned.LogWriter.WriteLine(line);
+                        if (owned.LogWriter.BaseStream.Position > _options.MaxHostLogBytes)
+                            RotateLog(owned);
+                    }
                 }
                 if (write) OutputReceived?.Invoke(port, line);
             }
@@ -138,6 +145,7 @@ namespace Smoke.Hoster.Services
             return running;
         }
 
+        /// <summary>Returns the log text, reading only the last 256 KB when the file is larger.</summary>
         public string ReadLog(int port)
         {
             string logPath = Path.Combine(_options.GetHostPath(port), _options.HostLogFileName);
@@ -146,8 +154,23 @@ namespace Smoke.Hoster.Services
                 if (File.Exists(logPath))
                 {
                     using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    const long tailBytes = 256 * 1024;
+                    bool truncated = fs.Length > tailBytes;
+                    if (truncated)
+                        fs.Seek(fs.Length - tailBytes, SeekOrigin.Begin);
+
                     using var reader = new StreamReader(fs);
-                    return reader.ReadToEnd();
+                    string text = reader.ReadToEnd();
+
+                    // The tail usually starts mid-line; drop that partial line.
+                    if (truncated)
+                    {
+                        int newline = text.IndexOf('\n');
+                        if (newline >= 0)
+                            text = text.Substring(newline + 1);
+                    }
+
+                    return text;
                 }
             }
             catch
@@ -155,6 +178,40 @@ namespace Smoke.Hoster.Services
             }
 
             return string.Empty;
+        }
+
+        /// <summary>Moves the full log to &lt;name&gt;.1 and continues in a fresh file. Caller holds LogLock.</summary>
+        private void RotateLog(OwnedHost owned)
+        {
+            owned.LogWriter.Dispose();
+            bool moved = false;
+            try
+            {
+                File.Move(owned.LogPath, owned.LogPath + ".1", overwrite: true);
+                moved = true;
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            // If the move failed, keep appending so no output is lost. If reopening the fresh file fails, fall back to appending.
+            try
+            {
+                owned.LogWriter = new StreamWriter(new FileStream(owned.LogPath, moved ? FileMode.Create : FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    AutoFlush = true
+                };
+            }
+            catch (IOException)
+            {
+                owned.LogWriter = new StreamWriter(new FileStream(owned.LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    AutoFlush = true
+                };
+            }
         }
 
         private void OnOwnedExited(int port)
@@ -176,7 +233,12 @@ namespace Smoke.Hoster.Services
             HostStopped?.Invoke(port);
         }
 
-        private void StopInternal(int port, bool raiseEvent)
+        private void StopInternal(int port, bool raiseEvent) => StopInternalAsync(port, raiseEvent).GetAwaiter().GetResult();
+
+        /// <summary>Stops the host without blocking the caller on the process wait.</summary>
+        public Task StopAsync(int port) => StopInternalAsync(port, raiseEvent: true);
+
+        private async Task StopInternalAsync(int port, bool raiseEvent)
         {
             bool stoppedSomething = false;
 
@@ -185,7 +247,7 @@ namespace Smoke.Hoster.Services
                 if (owned.ExitedHandler != null)
                     owned.Process.Exited -= owned.ExitedHandler;
 
-                TryKill(owned.Process);
+                await TryKillAsync(owned.Process).ConfigureAwait(false);
                 lock (owned.LogLock)
                 {
                     owned.Closed = true;
@@ -196,7 +258,7 @@ namespace Smoke.Hoster.Services
             }
             else if (TryGetAdoptedProcess(port, out var adopted) && adopted != null)
             {
-                TryKill(adopted);
+                await TryKillAsync(adopted).ConfigureAwait(false);
                 adopted.Dispose();
                 stoppedSomething = true;
             }
@@ -250,7 +312,7 @@ namespace Smoke.Hoster.Services
             }
         }
 
-        private static void TryKill(Process process)
+        private static async Task TryKillAsync(Process process)
         {
             try
             {
@@ -261,13 +323,19 @@ namespace Smoke.Hoster.Services
             {
             }
 
-            try { process.WaitForExit(3000); } catch { }
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch { }
         }
 
         private sealed class OwnedHost
         {
             public Process Process = null!;
             public StreamWriter LogWriter = null!;
+            public string LogPath = string.Empty;
             public readonly object LogLock = new object();
             public bool Closed;
             public EventHandler? ExitedHandler;
