@@ -11,6 +11,7 @@ import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
 import { formatDuration, formatAgo } from '../lib/duration.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
+import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -92,25 +93,20 @@ export default function Jira() {
   // Arriving on the page should show fresh issues, not the snapshot left over
   // from the last visit, so a logged-in session also asks the server to
   // re-run the JQL before the table renders.
-  useEffect(() => {
-    let cancelled = false
-    async function load() {
-      try {
-        const s = await jiraApi.getState()
-        if (cancelled) return
-        apply(s)
-        if (s?.loggedIn) {
-          const fresh = await jiraApi.refresh()
-          if (!cancelled) apply(fresh)
-        }
-      } catch (e) {
-        if (!cancelled) toast(e.message, 'error')
-      } finally {
-        if (!cancelled) setLoading(false)
+  useAsyncEffect(async (isLive) => {
+    try {
+      const s = await jiraApi.getState()
+      if (!isLive()) return
+      apply(s)
+      if (s?.loggedIn) {
+        const fresh = await jiraApi.refresh()
+        if (isLive()) apply(fresh)
       }
+    } catch (e) {
+      if (isLive()) toast(e.message, 'error')
+    } finally {
+      if (isLive()) setLoading(false)
     }
-    load()
-    return () => { cancelled = true }
   }, [apply, toast])
 
   // Tick the elapsed time locally while any timer runs. This replaced a 1 Hz

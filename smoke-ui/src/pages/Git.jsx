@@ -11,6 +11,7 @@ import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
+import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 
 // The diff view pulls in the large diff library, so it loads only when a diff tab opens.
 const FileDiffView = lazy(() => import('./Diff.jsx').then((m) => ({ default: m.FileDiff })))
@@ -108,14 +109,12 @@ export default function Git() {
   useEffect(() => { refresh() }, [refresh])
 
   // Load the selected repo's detail whenever the tab changes.
-  useEffect(() => {
+  useAsyncEffect((isLive) => {
     if (!viewId) { setActiveRepo(null); setLoading(false); return }
-    let live = true
     gitApi.getRepo(viewId)
-      .then((dto) => { if (live) setRepoIfChanged(dto) })
+      .then((dto) => { if (isLive()) setRepoIfChanged(dto) })
       .catch(() => {})
-      .finally(() => { if (live) setLoading(false) })
-    return () => { live = false }
+      .finally(() => { if (isLive()) setLoading(false) })
   }, [viewId])
 
   // Remember the selected repo tab so returning to Git reopens the same one.

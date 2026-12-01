@@ -89,23 +89,27 @@ public class SessionsController : ControllerBase
         if (format == "txt")
         {
             var lines = new List<string>();
-            foreach (var s in sessions)
+            for (var i = 0; i < sessions.Count; i += ExportBatchSize)
             {
-                var detail = _sessionRepo.GetSessionDetail(s.SessionId);
-                if (detail == null) continue;
-                lines.Add($"Session: {detail.SessionId}");
-                lines.Add($"Job: {detail.JobName} ({detail.JobId})");
-                lines.Add($"Trigger: {detail.TriggerType}");
-                lines.Add($"Result: {detail.Result ?? "Running"}");
-                lines.Add($"Start: {detail.StartTime}  End: {detail.EndTime ?? "N/A"}");
-                lines.Add("Tasks:");
-                foreach (var t in detail.Tasks)
+                var batch = sessions.Skip(i).Take(ExportBatchSize).Select(s => s.SessionId).ToList();
+                var details = _sessionRepo.GetSessionDetails(batch);
+                foreach (var id in batch)
                 {
-                    lines.Add($"  [{t.Result}] {t.TaskName}  Exit: {t.ExitCode?.ToString() ?? "-"}");
-                    if (!string.IsNullOrWhiteSpace(t.StdOut)) lines.Add($"    StdOut: {t.StdOut}");
-                    if (!string.IsNullOrWhiteSpace(t.StdErr)) lines.Add($"    StdErr: {t.StdErr}");
+                    if (!details.TryGetValue(id, out var detail)) continue;
+                    lines.Add($"Session: {detail.SessionId}");
+                    lines.Add($"Job: {detail.JobName} ({detail.JobId})");
+                    lines.Add($"Trigger: {detail.TriggerType}");
+                    lines.Add($"Result: {detail.Result ?? "Running"}");
+                    lines.Add($"Start: {detail.StartTime}  End: {detail.EndTime ?? "N/A"}");
+                    lines.Add("Tasks:");
+                    foreach (var t in detail.Tasks)
+                    {
+                        lines.Add($"  [{t.Result}] {t.TaskName}  Exit: {t.ExitCode?.ToString() ?? "-"}");
+                        if (!string.IsNullOrWhiteSpace(t.StdOut)) lines.Add($"    StdOut: {t.StdOut}");
+                        if (!string.IsNullOrWhiteSpace(t.StdErr)) lines.Add($"    StdErr: {t.StdErr}");
+                    }
+                    lines.Add("");
                 }
-                lines.Add("");
             }
             var txt = string.Join(Environment.NewLine, lines);
             return File(System.Text.Encoding.UTF8.GetBytes(txt), "text/plain", "sessions.txt");

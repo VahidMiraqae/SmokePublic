@@ -1070,6 +1070,8 @@ public class GitManager
         public List<string> RemoteOnlyBranches { get; private set; } = new();
         public List<GitStash> Stashes { get; private set; } = new();
         public List<GitTag> Tags { get; private set; } = new();
+        // Read once per Refresh with the other ref reads, so ToDto does not start a git process per build.
+        private List<string> _conflictedFiles = new();
         public GitOperationState OperationState { get; private set; } = GitOperationState.None;
         public bool IsDetached { get; private set; }
         public GitRemoteInfo? RemoteInfo { get; private set; }
@@ -1235,6 +1237,7 @@ public class GitManager
                     RemoteOnlyBranches = new List<string>();
                     Stashes = new List<GitStash>();
                     Tags = new List<GitTag>();
+                    _conflictedFiles = new List<string>();
                     OperationState = GitOperationState.None;
                     IsDetached = false;
                     return;
@@ -1244,6 +1247,7 @@ public class GitManager
                 OperationState = Repo.GetOperationState();
                 Stashes = GitStash.Parse(Repo.GetStashList());
                 Tags = GitTag.Parse(Repo.GetTags());
+                _conflictedFiles = Repo.GetConflictedFiles();
             }
         }
 
@@ -1446,7 +1450,7 @@ public class GitManager
                     ["selectedBranch"] = SelectedBranch ?? CheckedOut()?.Name,
                     ["checkedOutBranch"] = CheckedOut()?.Name,
                     ["isDetached"] = IsDetached,
-                    ["conflictedFiles"] = Repo.GetConflictedFiles(),
+                    ["conflictedFiles"] = _conflictedFiles,
                     // During a rebase "ours" is the branch being rebased onto, "theirs" the commit being replayed.
                     ["oursLabel"] = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",
                     ["theirsLabel"] = OperationState == GitOperationState.Rebasing ? "Keep replayed commit" : "Keep incoming",
