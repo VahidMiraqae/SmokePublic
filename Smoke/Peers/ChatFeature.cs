@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Smoke.Data;
+using Smoke.Services;
 
 namespace Smoke.Peers;
 
@@ -25,16 +27,32 @@ public sealed class ChatFeature : IPeerFeature
     {
         if (envelope.Kind != TextKind) throw new ArgumentException("This peer does not handle that chat message.");
 
+        var peerName = PeerIdentity.CleanName(envelope.FromName);
+        var text = ReadText(envelope.Payload);
+
         _store.Add(new StoredMessage
         {
             Id = envelope.Id,
             PeerId = envelope.From,
-            PeerName = PeerIdentity.CleanName(envelope.FromName),
+            PeerName = peerName,
             Outgoing = false,
-            Text = ReadText(envelope.Payload),
+            Text = text,
             Utc = DateTime.UtcNow,
             Status = MessageStatus.Received,
         });
+
+        // Tell the receiver, like other reminders: a Windows toast that opens the message window when clicked.
+        try
+        {
+            var preview = text.Length > 200 ? text[..200] + "…" : text;
+            var messageId = ToastStore.Save(peerName, preview);
+            NotificationLog.Add($"Message from {peerName}", preview);
+            ToastService.Show(peerName, preview, messageId);
+        }
+        catch
+        {
+            // A failed toast must not fail the incoming message.
+        }
         return Task.CompletedTask;
     }
 

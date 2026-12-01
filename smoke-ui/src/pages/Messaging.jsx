@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Send, RefreshCw, Check, Clock, AlertCircle } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import ListRow from '../components/ListRow.jsx'
@@ -7,7 +7,6 @@ import ErrorText from '../components/ErrorText.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
-import { fmtDateTime } from '../lib/dateFmt.js'
 import { messagingApi } from '../api.js'
 
 // Plain text messages between Smoke instances on the same network. Peers find each other by UDP
@@ -30,6 +29,26 @@ function sameMessages(a, b) {
   })
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// Local calendar day, used to decide where a day separator goes.
+function dayKey(v) {
+  const d = new Date(v)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+// Separator label such as "Tue Dec 1 2026".
+function dayLabel(v) {
+  const d = new Date(v)
+  return `${WEEKDAYS[d.getDay()]} ${MONTHS[d.getMonth()]} ${d.getDate()} ${d.getFullYear()}`
+}
+
+function timeLabel(v) {
+  const d = new Date(v)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export default function Messaging() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
@@ -42,6 +61,19 @@ export default function Messaging() {
   const [loadError, setLoadError] = useState(null)
   const [renaming, setRenaming] = useState(null)
   const bottomRef = useRef(null)
+  const inputRef = useRef(null)
+
+  // Grow the prompt with its text, up to 7 lines, then scroll.
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const style = getComputedStyle(el)
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+    const max = 7 * parseFloat(style.lineHeight) + padding
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`
+    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
+  }, [draft, selected])
 
   const loadState = () =>
     messagingApi.state().then((s) => { setState(s); setLoadError(s.error || null) })
@@ -74,7 +106,11 @@ export default function Messaging() {
     const text = draft.trim()
     if (!text || !selected) return
     run(() => messagingApi.send(selected, text), {
-      onSuccess: () => setDraft(''),
+      onSuccess: (r) => {
+        setDraft('')
+        if (r?.message?.status === 'failed') toast('Message not delivered', 'error')
+        else toast(`Message sent to ${selectedName || 'peer'}`, 'success')
+      },
     }).then(() => Promise.all([loadThread(selected), loadThreads()])).catch(() => {})
   }
 
@@ -169,44 +205,58 @@ export default function Messaging() {
 
                 {threadLoading && <Loading label="messages" />}
                 <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 4 }}>
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        alignSelf: m.outgoing ? 'flex-end' : 'flex-start',
-                        maxWidth: '75%',
-                        padding: '6px 10px',
-                        borderRadius: 8,
-                        background: m.outgoing ? 'var(--accent-soft)' : 'var(--surface)',
-                        border: '1px solid var(--border)',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
-                      }}
-                      title={m.error || undefined}
-                    >
-                      <div>{m.text}</div>
-                      <div className="subtitle" style={{ fontSize: 11, opacity: 0.7, display: 'flex', alignItems: 'center', gap: 4 }}>
-                        {fmtDateTime(m.utc)}
-                        {m.outgoing && STATUS_ICON[m.status] && (
-                          <span title={STATUS_ICON[m.status].label} style={{ display: 'inline-flex', color: STATUS_ICON[m.status].color }}>
-                            {(() => { const { Icon } = STATUS_ICON[m.status]; return <Icon size={12} /> })()}
-                          </span>
+                  {messages.map((m, i) => {
+                    const showDay = i === 0 || dayKey(messages[i - 1].utc) !== dayKey(m.utc)
+                    const status = m.outgoing ? STATUS_ICON[m.status] : null
+                    return (
+                      <Fragment key={m.id}>
+                        {showDay && (
+                          <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0', fontSize: 12 }}>
+                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+                            <span>{dayLabel(m.utc)}</span>
+                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+                          </div>
                         )}
-                      </div>
-                    </div>
-                  ))}
+                        <div style={{ alignSelf: m.outgoing ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+                          <div
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: 8,
+                              background: m.outgoing ? 'var(--accent-soft)' : 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              whiteSpace: 'pre-wrap',
+                              wordBreak: 'break-word',
+                              minWidth: 0,
+                            }}
+                            title={m.error || undefined}
+                          >
+                            {m.text}
+                          </div>
+                          <div className="subtitle" style={{ fontSize: 11, opacity: 0.6, display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, paddingBottom: 2 }}>
+                            <span>{timeLabel(m.utc)}</span>
+                            {status && (
+                              <span title={status.label} style={{ display: 'inline-flex', color: status.color }}>
+                                <status.Icon size={12} />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </Fragment>
+                    )
+                  })}
                   <div ref={bottomRef} />
                 </div>
 
                 <div style={{ position: 'relative', marginTop: 8, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}>
                   <textarea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={onKey}
                     rows={2}
                     maxLength={4000}
                     placeholder="Type a message. Enter sends, Shift+Enter starts a new line."
-                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 12px', font: 'inherit', color: 'inherit' }}
+                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 12px', font: 'inherit', lineHeight: '20px', color: 'inherit' }}
                     disabled={!selectedPeer}
                   />
                   <button className="btn primary btn-icon btn-sm" onClick={send} disabled={busy || !draft.trim() || !selectedPeer}
