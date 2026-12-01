@@ -7,6 +7,7 @@ import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../li
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
 import { usePollWhenVisible } from '../lib/usePolling.js'
+import Loading from './Loading.jsx'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 const title = { fontWeight: 600, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }
@@ -28,9 +29,10 @@ function Widget({ name, to, children }) {
 // Next start time for each window, from the same planner the Usage page uses.
 export function UsageWidget() {
   const [now, setNow] = useState(Date.now())
+  const [ready, setReady] = useState(false)
   useEffect(() => {
     // Same refresh as the Usage page: pick up reports and saves made elsewhere, on mount and every 30 seconds.
-    const refresh = () => kvRefresh(USAGE_KEY).then(() => setNow(Date.now()))
+    const refresh = () => kvRefresh(USAGE_KEY).then(() => setNow(Date.now())).finally(() => setReady(true))
     refresh()
     const t = setInterval(refresh, 30 * 1000)
     return () => clearInterval(t)
@@ -45,6 +47,7 @@ export function UsageWidget() {
   const whole = wholeUsage(pairs)
   return (
     <Widget name="Usage" to="/usage">
+      {!ready && <Loading label="usage" />}
       {whole && (
         <div style={{ marginBottom: 12 }}>
           <div className="text-secondary">Whole usage</div>
@@ -96,6 +99,7 @@ export function TimeWidget() {
   const STATUS = ['Not started', 'Working', 'On break', 'Day ended']
   return (
     <Widget name="Time" to="/timetracker">
+      {!snap && !error && <Loading label="time" />}
       {error && <div style={{ color: '#dc2626' }}>{error}</div>}
       {snap && (
         <>
@@ -119,14 +123,20 @@ export function TodosWidget() {
     return () => window.removeEventListener(TODOS_EVENT, r)
   }, [])
   const open = list.filter((t) => !t.done).slice(0, 6)
-  const toggle = (t) => mutateTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))
-    .catch((e) => toast(`Todo not saved: ${e.message}`, 'error'))
+  const [saving, setSaving] = useState(false)
+  const toggle = (t) => {
+    if (saving) return
+    setSaving(true)
+    mutateTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))
+      .catch((e) => toast(`Todo not saved: ${e.message}`, 'error'))
+      .finally(() => setSaving(false))
+  }
   return (
     <Widget name={`Todos (${list.filter((t) => !t.done).length} open)`} to="/todos">
       {open.length === 0 && <div className="text-secondary">Nothing open.</div>}
       {open.map((t) => (
         <label key={t.id} className="flex gap-8 items-center" style={{ padding: '3px 0' }}>
-          <input type="checkbox" checked={false} onChange={() => toggle(t)} />
+          <input type="checkbox" checked={false} disabled={saving} onChange={() => toggle(t)} />
           <span>{t.text}</span>
         </label>
       ))}

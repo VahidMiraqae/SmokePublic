@@ -3,6 +3,7 @@ import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import Dialog from '../components/Dialog.jsx'
 import { useToast } from '../components/Toast.jsx'
+import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { trashApi } from '../api.js'
 
@@ -18,6 +19,7 @@ export default function Snippets() {
   const [editId, setEditId] = useState(null)
 
   const commit = (next) => { setList(next); kvSet(KEY, next) }
+  const { busy, run } = useAsyncAction(toast)
   const close = () => { setForm(null); setEditId(null) }
   const save = () => {
     const item = { id: editId || uid(), ...form, name: form.name.trim() }
@@ -27,8 +29,10 @@ export default function Snippets() {
   const copy = (s) => navigator.clipboard.writeText(s.text).then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
   const remove = async (s) => {
     if (!confirm(`Move snippet "${s.name}" to the trash?`)) return
-    try { await trashApi.add([{ kind: 'snippet', label: s.name, item: s }]) } catch (e) { return toast(`Not moved to the trash: ${e.message}`, 'error') }
-    commit(list.filter((x) => x.id !== s.id))
+    await run(() => trashApi.add([{ kind: 'snippet', label: s.name, item: s }]), {
+      onSuccess: () => commit(list.filter((x) => x.id !== s.id)),
+      onError: (e) => toast(`Not moved to the trash: ${e.message}`, 'error'),
+    })
   }
 
   const needle = q.trim().toLowerCase()
@@ -54,7 +58,7 @@ export default function Snippets() {
           </div>
           <button className="btn btn-ghost btn-sm btn-icon" title="Copy" onClick={(e) => { e.stopPropagation(); copy(s) }}><Copy /></button>
           <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={(e) => { e.stopPropagation(); setEditId(s.id); setForm({ name: s.name, tags: s.tags, text: s.text }) }}><Pencil /></button>
-          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={(e) => { e.stopPropagation(); remove(s) }}><Trash2 /></button>
+          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" disabled={busy} onClick={(e) => { e.stopPropagation(); remove(s) }}><Trash2 /></button>
         </div>
       ))}
       {shown.length === 0 && <p className="text-secondary">{needle ? 'No matching snippets.' : 'No snippets yet.'}</p>}

@@ -190,12 +190,16 @@ export default function Git() {
   }
 
   async function openWorktree(w) {
+    if (busy) return
+    setBusy(true)
     try {
       const r = await gitApi.openWorktree(activeId, w.path)
       if (r.failures?.length) { r.failures.forEach((f) => toast(f, 'error')); return }
       setView({ parent: activeId, path: w.path, id: r.id })
     } catch (e) {
       toast(e.message, 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -272,6 +276,7 @@ export default function Git() {
 }
 
 function RepoView({ repo, busy, run, setDialog }) {
+  const [reflogLoading, setReflogLoading] = useState(false)
   const toast = useToast()
   const [filter, setFilter] = useState(repo.filter || '')
   const [allExpanded, setAllExpanded] = useState(false)
@@ -611,12 +616,13 @@ function RepoView({ repo, busy, run, setDialog }) {
                   onClick={() => setDialog(<WorktreesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><GitFork /></button>
           <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Submodules" aria-label="Submodules"
                   onClick={() => setDialog(<SubmodulesDialog repo={repo} run={run} onClose={() => setDialog(null)} />)}><Boxes /></button>
-          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid} title="Reflog" aria-label="Reflog"
+          <button className="btn btn-secondary btn-sm btn-icon" disabled={busy || !repo.isValid || reflogLoading} title="Reflog" aria-label="Reflog"
                   onClick={async () => {
+                    setReflogLoading(true)
                     try {
                       const r = await gitApi.reflog(repo.id)
                       setDialog(<ReflogDialog repo={repo} entries={r.entries || []} run={run} onClose={() => setDialog(null)} />)
-                    } catch (e) { toast(e.message, 'error') }
+                    } catch (e) { toast(e.message, 'error') } finally { setReflogLoading(false) }
                   }}><History /></button>
         </div>
         {!repo.isValid && <p className="text-error">This path is not a git repository.</p>}

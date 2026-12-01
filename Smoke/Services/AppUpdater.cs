@@ -1,0 +1,200 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Smoke.Services;
+
+public sealed record UpdateInfo(string Current, string? Latest, bool Available, string? ReleaseUrl);
+
+/// <summary>
+/// Checks the public SmokeReleases repo for a newer Smoke, downloads its zip, verifies the SHA256 from
+/// SHA256SUMS.txt, and replaces Smoke.exe after this process exits. A small PowerShell helper waits for
+/// the exit, swaps the file, and starts Smoke again.
+/// </summary>
+public static class AppUpdater
+{
+    private const string Repo = "VahidMiraqae/SmokeReleases";
+    private const string AssetPrefix = "Smoke-win-x64-";
+    private const string ChecksumName = "SHA256SUMS.txt";
+    private const string ExeName = "Smoke.exe";
+    private static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private static UpdateInfo? _cached;
+    private static DateTime _cachedAt;
+    private static int _installing;
+
+    static AppUpdater()
+    {
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Smoke-Updater");
+    }
+
+    private sealed record Release(Version Version, string PageUrl, string? ZipName, string? ZipUrl, string? SumsUrl);
+
+    /// <summary>Major.Minor.Build only, so 1.0.0.0 and 1.0.0 compare equal.</summary>
+    private static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(v.Build, 0));
+
+    private static Version CurrentVersion =>
+        Normalize(typeof(AppUpdater).Assembly.GetName().Version ?? new Version(1, 0, 0));
+
+    public static async Task<UpdateInfo> CheckAsync(bool force, CancellationToken ct = default)
+    {
+        if (!force && _cached is not null && DateTime.UtcNow - _cachedAt < CacheFor) return _cached;
+
+        var release = await FetchLatestAsync(ct);
+        var current = CurrentVersion.ToString(3);
+        var info = release is null
+            ? new UpdateInfo(current, null, false, null)
+            : new UpdateInfo(current, release.Version.ToString(3), release.Version > CurrentVersion, release.PageUrl);
+        _cached = info;
+        _cachedAt = DateTime.UtcNow;
+        return info;
+    }
+
+    /// <summary>Downloads and verifies the latest release, then schedules the swap. Returns the version being installed.</summary>
+    public static async Task<string> InstallAsync(CancellationToken ct = default)
+    {
+        if (Interlocked.Exchange(ref _installing, 1) == 1)
+            throw new InvalidOperationException("An update is already being installed.");
+
+        var staging = Path.Combine(Path.GetTempPath(), "smoke-update-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var release = await FetchLatestAsync(ct);
+            if (release is null || release.Version <= CurrentVersion)
+                throw new InvalidOperationException("Smoke is already up to date.");
+            if (release.ZipName is null || release.ZipUrl is null || release.SumsUrl is null)
+                throw new InvalidOperationException("The latest release has no Windows download.");
+
+            Directory.CreateDirectory(staging);
+            var zipPath = Path.Combine(staging, release.ZipName);
+            await DownloadAsync(release.ZipUrl, zipPath, ct);
+
+            var sums = await Http.GetStringAsync(release.SumsUrl, ct);
+            var expected = ExpectedHash(sums, release.ZipName)
+                ?? throw new InvalidOperationException($"{ChecksumName} has no entry for {release.ZipName}.");
+            await using (var zipStream = File.OpenRead(zipPath))
+            {
+                var actual = Convert.ToHexString(await SHA256.HashDataAsync(zipStream, ct));
+                if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The downloaded update failed its checksum. Nothing was installed.");
+            }
+
+            var newExe = Path.Combine(staging, ExeName);
+            using (var zip = ZipFile.OpenRead(zipPath))
+            {
+                var entry = zip.GetEntry(ExeName)
+                    ?? throw new InvalidOperationException($"{release.ZipName} does not contain {ExeName}.");
+                entry.ExtractToFile(newExe, overwrite: true);
+            }
+
+            var target = Environment.ProcessPath
+                ?? throw new InvalidOperationException("Cannot find the running Smoke.exe.");
+            var script = Path.Combine(staging, "install-update.ps1");
+            await File.WriteAllTextAsync(script, BuildScript(Environment.ProcessId, newExe, target, staging), ct);
+            Process.Start(new ProcessStartInfo("powershell.exe",
+                $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            return release.Version.ToString(3);
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _installing, 0);
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
+            throw;
+        }
+    }
+
+    private static async Task<Release?> FetchLatestAsync(CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/latest");
+        req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var res = await Http.SendAsync(req, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return null;
+        res.EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        var root = doc.RootElement;
+        var tag = root.GetProperty("tag_name").GetString() ?? "";
+        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var parsed))
+            throw new InvalidOperationException($"Release tag '{tag}' is not a version number.");
+
+        string? zipName = null, zipUrl = null, sumsUrl = null;
+        foreach (var asset in root.GetProperty("assets").EnumerateArray())
+        {
+            var name = asset.GetProperty("name").GetString() ?? "";
+            var url = asset.GetProperty("browser_download_url").GetString();
+            if (name.StartsWith(AssetPrefix, StringComparison.Ordinal) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                zipName = name;
+                zipUrl = url;
+            }
+            else if (name == ChecksumName)
+            {
+                sumsUrl = url;
+            }
+        }
+
+        var pageUrl = root.TryGetProperty("html_url", out var page) ? page.GetString() ?? "" : "";
+        return new Release(Normalize(parsed), pageUrl, zipName, zipUrl, sumsUrl);
+    }
+
+    private static async Task DownloadAsync(string url, string path, CancellationToken ct)
+    {
+        using var res = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        res.EnsureSuccessStatusCode();
+        await using var source = await res.Content.ReadAsStreamAsync(ct);
+        await using var dest = File.Create(path);
+        await source.CopyToAsync(dest, ct);
+    }
+
+    /// <summary>Finds the hash for a file in a "hash  filename" checksum list.</summary>
+    private static string? ExpectedHash(string sums, string fileName)
+    {
+        foreach (var line in sums.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 && parts[1].TrimStart('*') == fileName) return parts[0];
+        }
+        return null;
+    }
+
+    private static string BuildScript(int pid, string newExe, string target, string staging)
+    {
+        static string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        return $$"""
+        $ErrorActionPreference = 'Stop'
+        $proc = Get-Process -Id {{pid}} -ErrorAction SilentlyContinue
+        if ($proc) { $proc.WaitForExit(60000) | Out-Null }
+        $target = {{Q(target)}}
+        $new = {{Q(newExe)}}
+        $backup = $target + '.old'
+        $ok = $false
+        for ($i = 0; $i -lt 120 -and -not $ok; $i++) {
+            try {
+                if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
+                Move-Item -LiteralPath $target -Destination $backup -Force
+                Move-Item -LiteralPath $new -Destination $target -Force
+                $ok = $true
+            }
+            catch {
+                if (-not (Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $backup)) {
+                    Move-Item -LiteralPath $backup -Destination $target -Force
+                }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        if (Test-Path -LiteralPath $target) {
+            Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
+        }
+        Remove-Item -LiteralPath {{Q(staging)}} -Recurse -Force -ErrorAction SilentlyContinue
+        """;
+    }
+}

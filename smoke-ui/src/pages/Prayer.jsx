@@ -4,6 +4,7 @@ import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
 import { DAY, localDate, formatTime, fetchPrayerDays } from '../lib/prayerTimes.js'
 import { PrayerIcon } from '../lib/prayerIcons.js'
 import PageHeader from '../components/PageHeader.jsx'
+import Loading from '../components/Loading.jsx'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 16, background: 'var(--surface)' }
 
@@ -79,6 +80,7 @@ function LocationCard({ location, now, onChange, onRemove }) {
         </>
       )}
 
+      {!days && <Loading label="prayer times" className="mt-8" />}
       <div style={{ marginTop: 10 }}>
         {rows.map((p) => {
           const isNext = p === next && !nextIsTomorrow
@@ -121,6 +123,7 @@ export default function Prayer() {
   const [q, setQ] = useState('')
   const [results, setResults] = useState(null)
   const [error, setError] = useState('')
+  const [searching, setSearching] = useState(false)
 
   const update = (next) => { setLocations(next); saveCards(next) }
   const change = (id, patch) => update(locations.map((l) => (l.id === id ? { ...l, ...patch } : l)))
@@ -130,7 +133,8 @@ export default function Prayer() {
     e.preventDefault()
     if (!q.trim()) return
     setError('')
-    try { setResults(await searchCities(q.trim())) } catch (err) { setError(err.message); setResults(null) }
+    setSearching(true)
+    try { setResults(await searchCities(q.trim())) } catch (err) { setError(err.message); setResults(null) } finally { setSearching(false) }
   }
 
   function add(city) {
@@ -156,6 +160,7 @@ export default function Prayer() {
             <button className="btn btn-primary" type="submit">Search</button>
             <button className="btn btn-ghost" type="button" onClick={() => { setAdding(false); setResults(null); setError('') }}>Cancel</button>
           </form>
+          {searching && <Loading label="cities" className="mt-8" />}
           {error && <p className="text-error" style={{ marginTop: 8 }}>{error}</p>}
           {results && results.length === 0 && <p className="text-secondary" style={{ marginTop: 8 }}>No match.</p>}
           {results && results.length > 0 && (

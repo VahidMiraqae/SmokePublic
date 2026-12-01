@@ -3,6 +3,8 @@ import { ExternalLink, RefreshCw } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import Loading from '../components/Loading.jsx'
 import { timeTrackerApi } from '../api.js'
+import { useToast } from '../components/Toast.jsx'
+import { useAsyncAction } from '../lib/useAsyncAction.js'
 
 const STATUS = [
   ['Not started', '#6b7280'],
@@ -42,6 +44,7 @@ export default function TimeTracker() {
   const [snap, setSnap] = useState(null)
   const [fetchedAt, setFetchedAt] = useState(0)
   const [error, setError] = useState('')
+  const { busy, run } = useAsyncAction(useToast())
 
   const load = () => timeTrackerApi.status()
     .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
@@ -61,7 +64,7 @@ export default function TimeTracker() {
     <>
       <PageHeader title="Time" subtitle="Your Time Tracker status for today (read-only)."
         actions={<>
-          <button className="btn btn-secondary" onClick={load}><RefreshCw /> Refresh</button>
+          <button className="btn btn-secondary" onClick={() => run(load)} disabled={busy}><RefreshCw /> Refresh</button>
           <button className="btn btn-secondary" onClick={() => window.open('https://timetracker.npgnasr.com/Time')}><ExternalLink /> Open site</button>
         </>} />
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}

@@ -34,6 +34,7 @@ export default function Jira() {
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [querying, setQuerying] = useState(false)
   const [jql, setJql] = useState(DEFAULT_JQL)
   const [selectedQuery, setSelectedQuery] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
@@ -207,7 +208,12 @@ export default function Jira() {
     // a hand-edited query disowns the selection so the dropdown reflects reality.
     const queries = state?.savedQueries ?? []
     const match = queries.find((q) => q.name === selectedQuery && q.jql === jql)
-    await run(() => jiraApi.setJql(jql, match ? match.name : null), undefined, setJqlError)
+    setQuerying(true)
+    try {
+      await run(() => jiraApi.setJql(jql, match ? match.name : null), undefined, setJqlError)
+    } finally {
+      setQuerying(false)
+    }
   }
 
   function pickQuery(name) {
@@ -215,7 +221,8 @@ export default function Jira() {
     const q = state.savedQueries.find((x) => x.name === name)
     if (!q) return
     setJql(q.jql)
-    run(() => jiraApi.setJql(q.jql, q.name), undefined, setJqlError)
+    setQuerying(true)
+    run(() => jiraApi.setJql(q.jql, q.name), undefined, setJqlError).finally(() => setQuerying(false))
   }
 
   async function deleteQuery() {
@@ -573,6 +580,7 @@ export default function Jira() {
                  onKeyDown={(e) => { if (e.key === 'Escape') { if (filter) setFilter(''); else e.currentTarget.blur() } }} />
           {filter && <span className="text-secondary">{rows.length} of {tasks.length}</span>}
         </div>
+        {querying && <Loading label="results" className="mt-8" />}
         <div className="jira-scroll">
           <DriftContext.Provider value={drift}>
           <table>

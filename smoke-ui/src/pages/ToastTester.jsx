@@ -1,20 +1,18 @@
 import { useState } from 'react'
 import { Send } from 'lucide-react'
 import { smokeApi } from '../api.js'
+import { useAsyncAction } from '../lib/useAsyncAction.js'
 
 export default function ToastTester() {
   const [title, setTitle] = useState('Smoke')
   const [body, setBody] = useState('Hello from the Smoke web UI.')
   const [status, setStatus] = useState(null)
 
-  const send = async () => {
-    try {
-      await smokeApi.showToast(title, body)
-      setStatus('Toast sent.')
-    } catch (e) {
-      setStatus(`Failed: ${e.message}`)
-    }
-  }
+  const { busy, run } = useAsyncAction()
+  const send = () => run(() => smokeApi.showToast(title, body), {
+    onSuccess: () => setStatus('Toast sent.'),
+    onError: (e) => setStatus(`Failed: ${e.message}`),
+  })
 
   return (
     <div>
@@ -23,7 +21,7 @@ export default function ToastTester() {
           <h1>Toast</h1>
           <div className="subtitle">Send a toast through Smoke's native host.</div>
         </div>
-        <button className="btn btn-primary btn-icon" onClick={send} title="Send toast"><Send /></button>
+        <button className="btn btn-primary btn-icon" onClick={send} disabled={busy} title="Send toast"><Send /></button>
       </div>
 
       <div className="field">

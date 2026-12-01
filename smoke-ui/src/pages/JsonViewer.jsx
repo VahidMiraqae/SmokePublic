@@ -305,7 +305,7 @@ function RuleEditor({ rule, onChange }) {
 }
 
 // One form field: renamable label, jump-to-tree path, value editor and a kebab menu.
-function FormField({ pin, value, ctx, onPatch, onRemove, compact }) {
+function FormField({ pin, value, ctx, onPatch, onRemove, compact, busy }) {
   const [renaming, setRenaming] = useState(false)
   const [kebab, setKebab] = useState(false)
   const [name, setName] = useState(pin.name || '')
@@ -347,7 +347,7 @@ function FormField({ pin, value, ctx, onPatch, onRemove, compact }) {
             Edit as plain text
           </label>
           <RuleEditor rule={pin.rule} onChange={(r) => onPatch({ rule: r })} />
-          <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={onRemove}>Remove</button>
+          <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={onRemove} disabled={busy}>Remove</button>
         </div>
       )}
     </div>
@@ -364,6 +364,7 @@ export default function JsonViewer() {
   const [views, setViews] = useState({}) // per-file filter state, kept while switching tabs
   const [compact, setCompact] = useState(true)
   const [pins, setPins] = useState([])
+  const [reading, setReading] = useState(false)
   const [selected, setSelected] = useState(null)
   const [scrollTick, setScrollTick] = useState(0)
   const [menu, setMenu] = useState(null)
@@ -382,11 +383,13 @@ export default function JsonViewer() {
   useEffect(() => {
     setSelected(null)
     history.current = []
-    if (!active) { setData(undefined); setPins([]); return }
+    if (!active) { setData(undefined); setPins([]); setReading(false); return }
     let stale = false
+    setReading(true)
     jsonApi.read(active)
       .then((r) => { if (!stale) setData(JSON.parse(r.content)) })
       .catch((e) => { if (!stale) { setData(undefined); toast(e.message, 'error') } })
+      .finally(() => { if (!stale) setReading(false) })
     jsonApi.pins(active)
       .then((r) => { if (!stale) setPins(r.pins) })
       .catch(() => { if (!stale) setPins([]) })
@@ -403,7 +406,7 @@ export default function JsonViewer() {
   // Pins and their rules live on the server, next to the file links.
   const savePins = (next) => {
     setPins(next)
-    jsonApi.setPins(active, next).catch((e) => toast(e.message, 'error'))
+    run(() => jsonApi.setPins(active, next))
   }
   const pinned = (path) => pins.some((p) => keyOf(p.path) === keyOf(path))
   const togglePin = (path) =>
@@ -555,6 +558,7 @@ export default function JsonViewer() {
         </div>
       </div>
 
+      {reading && <Loading label="file" />}
       {ready && (
         <>
           <div className="section">
@@ -637,7 +641,7 @@ export default function JsonViewer() {
                 Compact
               </label>
               {pins.length > 0 && (
-                <button className="btn btn-secondary btn-sm" onClick={() => savePins([])}>Clear form</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => savePins([])} disabled={busy}>Clear form</button>
               )}
             </div>
             {pins.length === 0 && (
@@ -648,7 +652,7 @@ export default function JsonViewer() {
               if (value === undefined || isContainer(value)) return null
               return (
                 <FormField key={keyOf(p.path)} pin={p} value={value} ctx={ctx} compact={compact}
-                  onPatch={(patch) => patchPin(p.path, patch)} onRemove={() => togglePin(p.path)} />
+                  onPatch={(patch) => patchPin(p.path, patch)} onRemove={() => togglePin(p.path)} busy={busy} />
               )
             })}
           </div>
@@ -658,7 +662,7 @@ export default function JsonViewer() {
       {menu && (
         <div className="card" style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 50, padding: 4 }}>
           {!isContainer(leafAt(menu.path)) && (
-            <button className="btn btn-ghost btn-sm" onClick={() => togglePin(menu.path)}>
+            <button className="btn btn-ghost btn-sm" onClick={() => togglePin(menu.path)} disabled={busy}>
               {pinned(menu.path) ? <PinOff /> : <Pin />}
               {pinned(menu.path) ? 'Remove from form' : 'Add to form'}
             </button>

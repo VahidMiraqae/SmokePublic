@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from './Toast.jsx'
 import { getTopbarIds, moveTopbarId, onTopbarChanged } from '../lib/topbar.js'
@@ -23,6 +23,12 @@ export default function TopBar() {
   const [ids, setIds] = useState(getTopbarIds)
   const [dragId, setDragId] = useState(null)
   const toast = useToast()
+  const running = useRef(false) // blocks a second launch while one is in flight
+  const runShortcut = (id) => {
+    if (running.current) return
+    running.current = true
+    shortcutsApi.run(id).catch((e) => toast(e.message, 'error')).finally(() => { running.current = false })
+  }
 
   useEffect(() => {
     const load = () => shortcutsApi.list().then((r) => setItems(r.shortcuts)).catch(() => {})
@@ -43,7 +49,7 @@ export default function TopBar() {
           onDrop={(e) => { e.preventDefault(); if (dragId && dragId !== s.id) moveTopbarId(dragId, s.id); setDragId(null) }}
           onDragEnd={() => setDragId(null)}
           style={{ ...(s.color ? { background: s.color, color: textOn(s.color) || undefined } : {}), ...(dragId === s.id ? { opacity: 0.4 } : {}) }}
-          onClick={() => shortcutsApi.run(s.id).catch((e) => toast(e.message, 'error'))}>
+          onClick={() => runShortcut(s.id)}>
           {s.name}
         </button>
       ))}

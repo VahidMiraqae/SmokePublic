@@ -35,6 +35,7 @@ export default function Hoster() {
   const [selectedPort, setSelectedPort] = useState(null)
   const [statusByPort, setStatusByPort] = useState({})
   const [busy, setBusy] = useState(false)
+  const [logLoading, setLogLoading] = useState(false)
   const [dialog, setDialog] = useState(null) // null | { mode: 'new' } | { mode: 'edit', host }
   const [hostsFolderOpen, setHostsFolderOpen] = useState(false)
   const [hostRootDraft, setHostRootDraft] = useState('')
@@ -59,11 +60,13 @@ export default function Hoster() {
   useEffect(() => { refresh() }, [refresh])
 
   useEffect(() => {
-    if (selectedPort == null) { consoleRef.current?.replace(''); return }
+    if (selectedPort == null) { consoleRef.current?.replace(''); setLogLoading(false); return }
     let active = true
+    setLogLoading(true)
     hosterApi.getLog(selectedPort)
       .then((d) => { if (active) consoleRef.current?.replace(d.log || '') })
       .catch(() => {})
+      .finally(() => { if (active) setLogLoading(false) })
     return () => { active = false }
   }, [selectedPort])
 
@@ -255,6 +258,7 @@ export default function Hoster() {
             </div>
 
             <div className="flex gap-6 items-center mb-8"><Terminal className="icon-muted" /><span className="text-secondary">Console</span></div>
+            {logLoading && <Loading label="log" />}
             <HosterConsole ref={consoleRef} />
           </div>
         ) : (

@@ -6,6 +6,7 @@ import Layout from './components/Layout.jsx'
 import TopBarStrip from './components/TopBarStrip.jsx'
 import { initStore } from './lib/serverStore.js'
 import Home from './pages/Home.jsx'
+import Settings from './pages/Settings.jsx'
 
 // Routes are code-split so the initial bundle only carries the shell plus the
 // landing page. Git alone is ~34 kB built; most sessions never open it.
@@ -75,6 +76,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
           <Route path="/topbar" element={<TopBarStrip />} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Home />} />
+            <Route path="settings" element={<Settings />} />
             <Route path="toast" element={<ToastTester />} />
 
             {/* Automation section */}

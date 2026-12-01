@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Send, RefreshCw } from 'lucide-react'
+import { Send, RefreshCw, Check, Clock, AlertCircle } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
@@ -13,7 +13,12 @@ import { messagingApi } from '../api.js'
 // Plain text messages between Smoke instances on the same network. Peers find each other by UDP
 // announce; messages travel over the peer listener on port 5255. Only text for now.
 
-const STATUS_LABEL = { sending: 'Sending…', sent: 'Sent', failed: 'Not delivered', received: '' }
+// Outgoing status shown as an icon; the label becomes the tooltip.
+const STATUS_ICON = {
+  sending: { Icon: Clock, label: 'Sending' },
+  sent: { Icon: Check, label: 'Sent' },
+  failed: { Icon: AlertCircle, label: 'Not delivered', color: 'var(--danger, #dc2626)' },
+}
 
 // True when a poll returned the same messages in the same order, so the previous array can be kept.
 function sameMessages(a, b) {
@@ -32,6 +37,7 @@ export default function Messaging() {
   const [threads, setThreads] = useState([])
   const [selected, setSelected] = useState(null)
   const [messages, setMessages] = useState([])
+  const [threadLoading, setThreadLoading] = useState(false)
   const [draft, setDraft] = useState('')
   const [loadError, setLoadError] = useState(null)
   const [renaming, setRenaming] = useState(null)
@@ -52,8 +58,10 @@ export default function Messaging() {
   usePollWhenVisible(() => { loadState(); loadThreads(); if (selected) loadThread(selected) }, 3000)
 
   useEffect(() => {
-    if (!selected) { setMessages([]); return }
+    if (!selected) { setMessages([]); setThreadLoading(false); return }
+    setThreadLoading(true)
     loadThread(selected).then(() => messagingApi.markRead(selected)).then(loadThreads).catch(() => {})
+      .finally(() => setThreadLoading(false))
   }, [selected])
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ block: 'end' }) }, [messages.length])
@@ -90,7 +98,7 @@ export default function Messaging() {
   ]
 
   return (
-    <>
+    <div className="messaging-page">
       <PageHeader
         title="Messages"
         subtitle={state ? `You are "${state.self.name}" on the network` : 'Messages to other Smoke instances on this network'}
@@ -106,7 +114,7 @@ export default function Messaging() {
       {!state && !loadError && <Loading />}
 
       {state && (
-        <div className="messaging" style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 12, minHeight: 420 }}>
+        <div className="messaging" style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 12, flex: 1, minHeight: 0 }}>
           <div className="list" style={{ overflowY: 'auto' }}>
             <div className="subtitle" style={{ padding: '4px 8px' }}>
               {renaming !== null ? (
@@ -149,7 +157,7 @@ export default function Messaging() {
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
             {!selected && <div className="subtitle">Choose a person to start a conversation.</div>}
 
             {selected && (
@@ -159,7 +167,8 @@ export default function Messaging() {
                   {!selectedPeer && <span className="subtitle"> · offline, messages cannot be sent</span>}
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 4 }}>
+                {threadLoading && <Loading label="messages" />}
+                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 4 }}>
                   {messages.map((m) => (
                     <div
                       key={m.id}
@@ -176,16 +185,20 @@ export default function Messaging() {
                       title={m.error || undefined}
                     >
                       <div>{m.text}</div>
-                      <div className="subtitle" style={{ fontSize: 11 }}>
+                      <div className="subtitle" style={{ fontSize: 11, opacity: 0.7, display: 'flex', alignItems: 'center', gap: 4 }}>
                         {fmtDateTime(m.utc)}
-                        {m.outgoing && STATUS_LABEL[m.status] ? ` · ${STATUS_LABEL[m.status]}` : ''}
+                        {m.outgoing && STATUS_ICON[m.status] && (
+                          <span title={STATUS_ICON[m.status].label} style={{ display: 'inline-flex', color: STATUS_ICON[m.status].color }}>
+                            {(() => { const { Icon } = STATUS_ICON[m.status]; return <Icon size={12} /> })()}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}
                   <div ref={bottomRef} />
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <div style={{ position: 'relative', marginTop: 8, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}>
                   <textarea
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -193,11 +206,13 @@ export default function Messaging() {
                     rows={2}
                     maxLength={4000}
                     placeholder="Type a message. Enter sends, Shift+Enter starts a new line."
-                    style={{ flex: 1, resize: 'none' }}
+                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 12px', font: 'inherit', color: 'inherit' }}
                     disabled={!selectedPeer}
                   />
-                  <button className="btn primary" onClick={send} disabled={busy || !draft.trim() || !selectedPeer}>
-                    <Send size={14} /> Send
+                  <button className="btn primary btn-icon btn-sm" onClick={send} disabled={busy || !draft.trim() || !selectedPeer}
+                          title="Send (Enter)" aria-label="Send"
+                          style={{ position: 'absolute', right: 8, bottom: 8 }}>
+                    <Send />
                   </button>
                 </div>
               </>
@@ -205,6 +220,6 @@ export default function Messaging() {
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }

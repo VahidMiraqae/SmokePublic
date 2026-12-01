@@ -139,7 +139,7 @@ export default function Notes() {
 
   // The list has no images, so export fetches each note in full.
   async function exportNotes() {
-    try {
+    await run(async () => {
       const all = await Promise.all(notes.map((n) => notesApi.get(n.id).then((r) => r.note)))
       const data = JSON.stringify({ notes: all }, null, 2)
       const a = document.createElement('a')
@@ -147,7 +147,7 @@ export default function Notes() {
       a.download = `notes-${new Date().toISOString().slice(0, 10)}.json`
       a.click()
       URL.revokeObjectURL(a.href)
-    } catch (e) { toast(e.message, 'error') }
+    })
   }
 
   // Adds notes from an export file; skips ones identical to an existing note. Existing notes carry no images,
@@ -192,10 +192,11 @@ export default function Notes() {
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
           <button className="btn btn-ghost btn-icon" title="Import notes" aria-label="Import notes" disabled={busy}
             onClick={() => importRef.current.click()}><Upload /></button>
-          <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={!notes.length}
+          <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={busy || !notes.length}
             onClick={exportNotes}><Download /></button>
           <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
         </>} />
+      {busy && <Loading label="notes" />}
       <div className="note-search">
         <Search size={16} />
         <input className="input" placeholder="Search" aria-label="Search notes" value={query}

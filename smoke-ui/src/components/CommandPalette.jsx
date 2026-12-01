@@ -5,6 +5,8 @@ import { navLinks } from '../sections.js'
 import { jiraApi, notesApi, shortcutsApi } from '../api.js'
 import { loadTodos } from '../lib/todoWatcher.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
+import { useAsyncAction } from '../lib/useAsyncAction.js'
+import Loading from './Loading.jsx'
 
 // Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
 export default function CommandPalette() {
@@ -13,6 +15,8 @@ export default function CommandPalette() {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [data, setData] = useState({ shortcuts: [], notes: [], todos: [], jira: null })
+  const [loading, setLoading] = useState(false)
+  const { busy, run } = useAsyncAction()
   const nav = useNavigate()
   const input = useRef(null)
 
@@ -29,11 +33,13 @@ export default function CommandPalette() {
     if (!open) return
     setQ(''); setSel(0)
     setTimeout(() => input.current?.focus(), 0)
+    setLoading(true)
     Promise.all([
       shortcutsApi.list().then((r) => r.shortcuts).catch(() => []),
       notesApi.list().then((r) => r.notes).catch(() => []),
       jiraApi.getState().then((s) => (s?.loggedIn ? s : null)).catch(() => null),
     ]).then(([shortcuts, notes, jira]) => setData({ shortcuts, notes, todos: loadTodos().filter((t) => !t.done), jira }))
+      .finally(() => setLoading(false))
   }, [open])
 
   const items = useMemo(() => {
@@ -41,23 +47,23 @@ export default function CommandPalette() {
     const changed = () => window.dispatchEvent(new Event('jira-changed'))
     const jira = data.jira ? [
       { key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') },
-      { key: 'jrefresh', label: 'Jira: refresh', hint: 'Jira', run: () => jiraApi.refresh().then(changed).catch(() => {}) },
+      { key: 'jrefresh', label: 'Jira: refresh', hint: 'Jira', run: () => run(() => jiraApi.refresh().then(changed)) },
       ...(data.jira.savedQueries ?? []).map((sq) => ({ key: `jq${sq.name}`, label: `Jira: run query ${sq.name}`, hint: 'Jira', text: sq.jql,
-        run: () => { nav('/jira'); jiraApi.setJql(sq.jql, sq.name).then(changed).catch((e) => alert(e.message)) } })),
+        run: () => { nav('/jira'); run(() => jiraApi.setJql(sq.jql, sq.name).then(changed), { onError: (e) => alert(e.message) }) } })),
       ...[...(data.jira.tasks ?? []), ...(data.jira.detachedRunning ?? [])].map((t) => ({ key: `jt${t.id}`,
         label: `Jira: ${t.isTimerRunning ? 'stop' : 'start'} timer ${t.key}`, hint: 'Jira', text: t.summary,
-        run: () => jiraApi.toggleTimer(t.id).then(changed).catch(() => {}) })),
+        run: () => run(() => jiraApi.toggleTimer(t.id).then(changed)) })),
     ] : [{ key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') }]
     const all = [
       ...jira,
       ...navLinks.filter((l) => isShown(l, allowed)).map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
-      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => shortcutsApi.run(s.id).catch(() => {}) })),
+      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => run(() => shortcutsApi.run(s.id)) })),
       ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.body || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.body}`, run: () => nav('/notes') })),
       ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
     ]
     const s = q.trim().toLowerCase()
     return (s ? all.filter((i) => `${i.label} ${i.text || ''}`.toLowerCase().includes(s)) : all).slice(0, 12)
-  }, [q, data, nav, allowed])
+  }, [q, data, nav, allowed, run])
 
   if (!open) return null
   const go = (i) => { if (i) { setOpen(false); i.run() } }
@@ -83,7 +89,7 @@ export default function CommandPalette() {
               <span className="text-secondary" style={{ fontSize: 12 }}>{i.hint}</span>
             </div>
           ))}
-          {items.length === 0 && <p className="text-secondary" style={{ padding: 10 }}>No results.</p>}
+          {items.length === 0 && (loading ? <Loading label="results" /> : <p className="text-secondary" style={{ padding: 10 }}>No results.</p>)}
         </div>
       </div>
     </div>

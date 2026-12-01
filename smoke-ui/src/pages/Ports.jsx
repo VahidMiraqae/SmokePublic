@@ -15,14 +15,14 @@ export default function Ports() {
   const [processes, setProcesses] = useState(null)
   const [q, setQ] = useState('')
 
-  const load = useCallback(() => Promise.all([portsApi.listPorts(), portsApi.listProcesses()])
-    .then(([p, r]) => { setPorts(p.items); setProcesses(r.items) })
-    .catch((e) => toast(e.message, 'error')), [toast])
+  const fetchAll = useCallback(() => Promise.all([portsApi.listPorts(), portsApi.listProcesses()])
+    .then(([p, r]) => { setPorts(p.items); setProcesses(r.items) }), [])
+  const load = useCallback(() => run(fetchAll), [run, fetchAll])
   useEffect(() => { load() }, [load])
 
   const stop = (pid, name) => {
     if (!confirm(`Stop "${name}" (PID ${pid})? Unsaved work in it will be lost.`)) return
-    run(() => portsApi.stopProcess(pid), { onSuccess: () => load() })
+    run(async () => { await portsApi.stopProcess(pid); await fetchAll() })
   }
 
   if (!ports || !processes) return <Loading label="ports" />
@@ -45,6 +45,7 @@ export default function Ports() {
         subtitle="Ports this PC is listening on, and the programs running on it. Stopping a program can lose its unsaved work."
         actions={<button className="btn btn-ghost" disabled={busy} onClick={load}><RefreshCw /> Refresh</button>}
       />
+      {busy && <Loading label="ports" />}
       <div className="flex gap-6 items-center" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
         {tabButton('ports', `Listening ports (${ports.length})`)}
         {tabButton('processes', `Processes (${processes.length})`)}

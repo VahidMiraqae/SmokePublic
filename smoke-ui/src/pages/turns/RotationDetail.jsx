@@ -214,7 +214,7 @@ export default function RotationDetail() {
               </tbody>
             </table>
             {hist.records.length < hist.total && (
-              <button className="btn btn-ghost btn-sm mt-8" onClick={loadOlder}>
+              <button className="btn btn-ghost btn-sm mt-8" onClick={() => run(loadOlder)} disabled={busy}>
                 Show older
               </button>
             )}

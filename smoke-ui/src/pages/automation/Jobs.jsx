@@ -9,6 +9,7 @@ import ListRow from '../../components/ListRow.jsx'
 import StatusDot from '../../components/StatusDot.jsx'
 import ActionButtons from '../../components/ActionButtons.jsx'
 import { fmtDateTime } from '../../lib/dateFmt.js'
+import { useAsyncAction } from '../../lib/useAsyncAction.js'
 
 function resultLabel(status) {
   if (status === 'Success') return 'Succeeded'
@@ -21,6 +22,7 @@ export default function Jobs() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const toast = useToast()
+  const { busy, run } = useAsyncAction(toast)
 
   useEffect(() => { loadJobs() }, [])
 
@@ -37,23 +39,15 @@ export default function Jobs() {
 
   async function handleDelete(id, name) {
     if (!confirm(`Delete job "${name}"?`)) return
-    try {
-      await managerApi.deleteJob(id)
-      toast('Job deleted')
-      loadJobs()
-    } catch (e) {
-      toast(e.message, 'error')
-    }
+    await run(() => managerApi.deleteJob(id), {
+      onSuccess: () => { toast('Job deleted'); loadJobs() },
+    })
   }
 
   async function handleToggle(job) {
-    try {
-      if (job.enabled) await managerApi.disableJob(job.id)
-      else await managerApi.enableJob(job.id)
-      loadJobs()
-    } catch (e) {
-      toast(e.message, 'error')
-    }
+    await run(() => (job.enabled ? managerApi.disableJob(job.id) : managerApi.enableJob(job.id)), {
+      onSuccess: () => loadJobs(),
+    })
   }
 
   function handleExportJob(id) {
@@ -67,26 +61,20 @@ export default function Jobs() {
     input.onchange = async (e) => {
       const file = e.target.files[0]
       if (!file) return
-      try {
+      await run(async () => {
         const job = JSON.parse(await file.text())
         await managerApi.importJob(job)
-        toast('Job imported')
-        loadJobs()
-      } catch (err) {
-        toast(err.message, 'error')
-      }
+      }, {
+        onSuccess: () => { toast('Job imported'); loadJobs() },
+      })
     }
     input.click()
   }
 
   async function handleRun(id) {
-    try {
-      await managerApi.runJob(id)
-      toast('Job started')
-      loadJobs()
-    } catch (e) {
-      toast(e.message, 'error')
-    }
+    await run(() => managerApi.runJob(id), {
+      onSuccess: () => { toast('Job started'); loadJobs() },
+    })
   }
 
   if (loading) return <Loading label="jobs" />
@@ -94,10 +82,11 @@ export default function Jobs() {
 
   return (
     <div>
+      {busy && <Loading label="job" />}
       <div className="flex-between mb-16">
         <span className="text-secondary">{jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}</span>
         <div className="flex gap-8">
-          <button className="btn btn-ghost" onClick={handleImportJob}>
+          <button className="btn btn-ghost" onClick={handleImportJob} disabled={busy}>
             <Download /> Import
           </button>
           <Link to="/automation/job/new" className="btn btn-primary">
@@ -134,7 +123,7 @@ export default function Jobs() {
                 </div>
               }
               trailing={
-                <button className="btn btn-secondary btn-sm" onClick={() => handleRun(job.id)}>
+                <button className="btn btn-secondary btn-sm" onClick={() => handleRun(job.id)} disabled={busy}>
                   <Play /> Run
                 </button>
               }
@@ -142,9 +131,9 @@ export default function Jobs() {
                 <ActionButtons
                   bare
                   items={[
-                    { key: 'toggle', icon: job.enabled ? PowerOff : Power, title: job.enabled ? 'Disable' : 'Enable', onClick: () => handleToggle(job) },
+                    { key: 'toggle', icon: job.enabled ? PowerOff : Power, title: job.enabled ? 'Disable' : 'Enable', onClick: () => handleToggle(job), disabled: busy },
                     { key: 'export', icon: Upload, title: 'Export', onClick: () => handleExportJob(job.id) },
-                    { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(job.id, job.name), variant: 'danger' },
+                    { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(job.id, job.name), variant: 'danger', disabled: busy },
                   ]}
                 />
               }

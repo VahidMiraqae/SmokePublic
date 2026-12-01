@@ -95,6 +95,8 @@ export const managerApi = {
 export const smokeApi = {
   ping: () => request(backends.smoke, '/api/ping'),
   getInfo: () => request(backends.smoke, '/api/info'),
+  getUpdate: (force = false) => request(backends.smoke, `/api/update${force ? '?force=true' : ''}`),
+  installUpdate: () => request(backends.smoke, '/api/update/install', { method: 'POST' }),
   showToast: (title, body) =>
     request(backends.smoke, '/toast', { method: 'POST', body: JSON.stringify({ title, body }) }),
   getToastMessage: (messageId) => request(backends.smoke, `/api/toast/messages/${messageId}`),

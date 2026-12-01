@@ -2,7 +2,7 @@ import { Home as HomeIcon, MessageSquare, Share2, Server, Workflow, Bell, Clipbo
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators. Occasional
-// admin pages live in the Settings dialog (settingsLinks) so the sidebar stays short.
+// admin pages live on the Settings page (settingsLinks) so the sidebar stays short.
 // Every page is still reachable from the command palette (navLinks).
 
 export const homeLink = { to: '/', label: 'Home', end: true, icon: HomeIcon }
@@ -58,7 +58,7 @@ export const settingsLinks = [
   { to: '/lan', label: 'LAN access', icon: Share2 },
 ]
 
-// Sections that send indicators to the top bar. Each gets an on/off setting in the Settings dialog.
+// Sections that send indicators to the top bar. Each gets an on/off setting on the Settings page.
 export const topbarSections = [
   { owner: 'prayer', label: 'Prayer' },
   { owner: 'usage', label: 'Usage' },
