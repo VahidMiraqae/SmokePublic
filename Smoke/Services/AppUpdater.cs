@@ -17,7 +17,7 @@ public sealed record UpdateInfo(string Current, string? Latest, bool Available, 
 /// </summary>
 public static class AppUpdater
 {
-    private const string Repo = "VahidMiraqae/SmokeReleases";
+    private const string Repo = "VahidMiraqae/SmokePublic";
     private const string AssetPrefix = "Smoke-win-x64-";
     private const string ChecksumName = "SHA256SUMS.txt";
     private const string ExeName = "Smoke.exe";
