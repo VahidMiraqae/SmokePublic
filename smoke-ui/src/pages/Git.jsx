@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RefreshCw, Plus, X, Folder, FolderOpen, GitBranch, Tag, Archive, Cloud,
   Pin, Check, ChevronRight, ChevronDown, Play, Trash2, Copy, Upload, Download,
@@ -11,7 +11,9 @@ import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
-import { FileDiff as FileDiffView } from './Diff.jsx'
+
+// The diff view pulls in the large diff library, so it loads only when a diff tab opens.
+const FileDiffView = lazy(() => import('./Diff.jsx').then((m) => ({ default: m.FileDiff })))
 
 // Last repo tab the user viewed, restored across navigation and restarts.
 const ACTIVE_REPO_KEY = 'ashort-git-active-repo'
@@ -51,15 +53,21 @@ export default function Git() {
   // Tabs come from /state and carry only { id, name }. The active repo's full
   // detail (tree, branches, commits) is a separate request, so opening Git no
   // longer builds every repo's tree and runs git log for each of them.
+  // Keep the previous object when the server repeats the same detail, so the 5 s poll
+  // does not re-render the page or rebuild the commit observer.
+  const setRepoIfChanged = useCallback((dto) => {
+    setActiveRepo((prev) => (prev && JSON.stringify(prev) === JSON.stringify(dto) ? prev : dto))
+  }, [])
+
   const reloadActive = useCallback(async () => {
     const id = viewIdRef.current
     if (!id) return
     try {
-      setActiveRepo(await gitApi.getRepo(id))
+      setRepoIfChanged(await gitApi.getRepo(id))
     } catch {
       // keep the previous detail rather than blanking the page
     }
-  }, [])
+  }, [setRepoIfChanged])
 
   // Returns true when the selection changed (the activeId effect then loads
   // the detail); false means the caller should reload the current one.
@@ -83,9 +91,9 @@ export default function Git() {
     if (r.state && Array.isArray(r.state.repos)) { if (!applyTabs(r.state)) reloadActive(); return }
     if (r.state?.id) {
       // Only the repo the user is looking at; ignore anything else.
-      if (r.state.id === viewIdRef.current) setActiveRepo(r.state)
+      if (r.state.id === viewIdRef.current) setRepoIfChanged(r.state)
     }
-  }, [applyTabs, reloadActive])
+  }, [applyTabs, reloadActive, setRepoIfChanged])
 
   const refresh = useCallback(async () => {
     try {
@@ -104,7 +112,7 @@ export default function Git() {
     if (!viewId) { setActiveRepo(null); setLoading(false); return }
     let live = true
     gitApi.getRepo(viewId)
-      .then((dto) => { if (live) setActiveRepo(dto) })
+      .then((dto) => { if (live) setRepoIfChanged(dto) })
       .catch(() => {})
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
@@ -135,9 +143,15 @@ export default function Git() {
   const busyRef = useRef(busy)
   useEffect(() => { busyRef.current = busy }, [busy])
 
+  // A slow refresh must not be overlapped by the next tick or wake.
+  const refreshingRef = useRef(false)
   useVisibilityRefresh(() => {
-    if (!viewId || busyRef.current) return
-    gitApi.refresh(viewId).then(applyResponse).catch(() => {})
+    if (!viewId || busyRef.current || refreshingRef.current) return
+    refreshingRef.current = true
+    gitApi.refresh(viewId)
+      .then(applyResponse)
+      .catch(() => {})
+      .finally(() => { refreshingRef.current = false })
   }, { ms: 5000 })
 
   async function run(fn, successMessage) {
@@ -355,15 +369,27 @@ function RepoView({ repo, busy, run, setDialog }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo.id, repo.selectedBranch, firstCommitId])
 
+  // The commit arrays are read through refs, so the observer below is not rebuilt
+  // when a poll or a page changes them.
+  const repoCommitsRef = useRef(repo.commits)
+  const extraCommitsRef = useRef(extraCommits)
+  const searchResultsRef = useRef(searchResults)
+  useEffect(() => {
+    repoCommitsRef.current = repo.commits
+    extraCommitsRef.current = extraCommits
+    searchResultsRef.current = searchResults
+  })
+
   const loadMoreCommits = useCallback(async () => {
-    const searching = searchResults !== null
+    const results = searchResultsRef.current
+    const searching = results !== null
     if (commitsLoadingRef.current || !(searching ? searchHasMore : commitsHasMore)) return
     const branch = commitsBranchRef.current
     if (!branch || branch !== repo.selectedBranch) return
     commitsLoadingRef.current = true
     setCommitsLoading(true)
     try {
-      const skip = searching ? searchResults.length : (repo.commits?.length ?? 0) + extraCommits.length
+      const skip = searching ? results.length : (repoCommitsRef.current?.length ?? 0) + extraCommitsRef.current.length
       const r = await gitApi.getCommitPage(repo.id, skip, COMMIT_PAGE_SIZE, searching ? search : '', searchAllRefs)
       // Drop the page if the user switched branches while it was in flight.
       if (commitsBranchRef.current !== repo.selectedBranch) return
@@ -380,7 +406,7 @@ function RepoView({ repo, busy, run, setDialog }) {
       commitsLoadingRef.current = false
       setCommitsLoading(false)
     }
-  }, [repo.id, repo.selectedBranch, repo.commits, extraCommits, commitsHasMore, searchResults, searchHasMore, search, searchAllRefs, COMMIT_PAGE_SIZE])
+  }, [repo.id, repo.selectedBranch, commitsHasMore, searchHasMore, search, searchAllRefs, COMMIT_PAGE_SIZE])
 
   // Debounced server-side search; clearing the box restores the normal list.
   useEffect(() => {
@@ -413,8 +439,19 @@ function RepoView({ repo, busy, run, setDialog }) {
     return () => observer.disconnect()
   }, [loadMoreCommits, listHasMore, repo.id])
 
-  const allCommitsRaw = searchResults !== null ? searchResults : extraCommits.length ? [...(repo.commits || []), ...extraCommits] : (repo.commits || [])
+  // Memoized so the graph below only recomputes when the list really changes.
+  const allCommitsRaw = useMemo(
+    () => (searchResults !== null ? searchResults : extraCommits.length ? [...(repo.commits || []), ...extraCommits] : (repo.commits || [])),
+    [searchResults, extraCommits, repo.commits],
+  )
   const allCommits = allCommitsRaw
+  // Read by CommitRow's "Interactive rebase from here" action, so rows need not be rebuilt per render.
+  const allCommitsRef = useRef(allCommits)
+  useEffect(() => { allCommitsRef.current = allCommits })
+  // Stable wrapper so memoized commit rows are not re-rendered by each new run() identity.
+  const runRef = useRef(run)
+  useEffect(() => { runRef.current = run })
+  const stableRun = useCallback((...args) => runRef.current(...args), [])
   // Lanes only make sense for the plain branch log, not for filtered search results.
   const graph = useMemo(() => (searchResults === null ? computeGraph(allCommitsRaw) : null), [searchResults, allCommitsRaw])
   const graphWidth = graph ? Math.max(1, ...graph.map((g) => Math.max(g.before.length, g.after.length, g.col + 1))) : 0
@@ -425,8 +462,13 @@ function RepoView({ repo, busy, run, setDialog }) {
     const startWidth = treeWidth
     const maxWidth = Math.max((columnsRef.current?.offsetWidth ?? 1200) - 260, 260)
 
+    // One width update per animation frame; the latest mouse position wins.
+    let frame = 0
+    let lastX = startX
+    const widthFor = (x) => Math.min(Math.max(startWidth + x - startX, 200), maxWidth)
     function onMove(ev) {
-      setTreeWidth(Math.min(Math.max(startWidth + ev.clientX - startX, 200), maxWidth))
+      lastX = ev.clientX
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; setTreeWidth(widthFor(lastX)) })
     }
     function onUp() {
       stopResize.current?.()
@@ -435,6 +477,12 @@ function RepoView({ repo, busy, run, setDialog }) {
     stopResize.current = () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      if (frame) {
+        // Apply the last pending position before the width is saved.
+        cancelAnimationFrame(frame)
+        frame = 0
+        setTreeWidth(widthFor(lastX))
+      }
       stopResize.current = null
     }
     window.addEventListener('mousemove', onMove)
@@ -675,9 +723,9 @@ function RepoView({ repo, busy, run, setDialog }) {
                 </div>
                 <div className="commit-list" ref={commitListRef}>
                   {allCommits.map((c, i) => (
-                    <CommitRow key={c.id} repo={repo} commit={c} busy={busy} run={run} setDialog={setDialog} toast={toast} dateMode={dateMode}
-                               graph={graph?.[i]} graphWidth={graphWidth} getAbove={() => allCommits.slice(0, i)}
-                               selected={c.id === selCommit} onSelect={() => setSelectedCommitId(c.id)} />
+                    <MemoCommitRow key={c.id} repo={repo} commit={c} busy={busy} run={stableRun} setDialog={setDialog} toast={toast} dateMode={dateMode}
+                                   graph={graph?.[i]} graphWidth={graphWidth} index={i} allCommitsRef={allCommitsRef}
+                                   selected={c.id === selCommit} onSelect={setSelectedCommitId} />
                   ))}
                   {allCommits.length === 0 && <p className="text-secondary">No commits.</p>}
                   {listHasMore && <div ref={commitSentinelRef} className="commit-sentinel" />}
@@ -687,7 +735,9 @@ function RepoView({ repo, busy, run, setDialog }) {
             ) : (
               docTabs.filter((t) => t.key === activeDoc).map((t) => (
                 <div key={t.key} className="git-doc-body">
-                  <FileDiffView repoId={repo.id} mode={t.mode} commit={t.commit} file={t.file} />
+                  <Suspense fallback={null}>
+                    <FileDiffView repoId={repo.id} mode={t.mode} commit={t.commit} file={t.file} />
+                  </Suspense>
                 </div>
               ))
             )}
@@ -1299,12 +1349,13 @@ function GraphCell({ g, width }) {
   )
 }
 
-function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph, graphWidth, getAbove, selected, onSelect }) {
+function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph, graphWidth, index, allCommitsRef, selected, onSelect }) {
   const [open, setOpen] = useState(false)
   const anchorRef = useRef(null)
   const menuPos = useMenuPosition(anchorRef, open, 200)
+  const getAbove = () => allCommitsRef.current.slice(0, index)
   return (
-    <div className={`commit-row${selected ? ' selected' : ''}`} onClick={() => { if (!open) onSelect() }}>
+    <div className={`commit-row${selected ? ' selected' : ''}`} onClick={() => { if (!open) onSelect(commit.id) }}>
       {graph && <GraphCell g={graph} width={graphWidth} />}
       <span className="mono text-secondary commit-hash">{commit.shortId}</span>
       {commit.isLocal && <Upload className="icon-warn" title="Not pushed to origin yet" />}
@@ -1319,6 +1370,8 @@ function CommitRow({ repo, commit, busy, run, setDialog, toast, dateMode, graph,
     </div>
   )
 }
+
+const MemoCommitRow = memo(CommitRow)
 
 function CommitMenu({ repo, commit, getAbove, busy, run, setDialog, toast, pos, onClose }) {
   const canMutate = !repo.isInOperation

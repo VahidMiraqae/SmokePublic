@@ -7,8 +7,11 @@ import { useEffect, useRef } from 'react'
 //
 // `wake` runs on window focus (unless focus is false) and when the page becomes visible.
 // `tick` runs every `ms` milliseconds; it defaults to `wake`. Pass ms 0 for no timer.
-// Every trigger is skipped while the page is hidden. The callbacks are read through refs,
-// so inline functions do not re-attach listeners or restart the timer on each render.
+// Every trigger is skipped while the page is hidden. One window return fires both focus and
+// visibilitychange, so wakes closer than WAKE_DEDUPE_MS together run once. The callbacks are
+// read through refs, so inline functions do not re-attach listeners or restart the timer on each render.
+const WAKE_DEDUPE_MS = 500
+
 export function useVisibilityRefresh(wake, { ms = 0, tick, focus = true } = {}) {
   const wakeRef = useRef(wake)
   const tickRef = useRef(tick ?? wake)
@@ -19,7 +22,14 @@ export function useVisibilityRefresh(wake, { ms = 0, tick, focus = true } = {}) 
 
   useEffect(() => {
     const visible = () => document.visibilityState !== 'hidden'
-    const onWake = () => { if (visible()) wakeRef.current() }
+    let lastWake = 0
+    const onWake = () => {
+      if (!visible()) return
+      const nowMs = Date.now()
+      if (nowMs - lastWake < WAKE_DEDUPE_MS) return
+      lastWake = nowMs
+      wakeRef.current()
+    }
     const onTick = () => { if (visible()) tickRef.current() }
     if (focus) window.addEventListener('focus', onWake)
     document.addEventListener('visibilitychange', onWake)

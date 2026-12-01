@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
@@ -356,27 +356,12 @@ export default function Jira() {
     }
   }, [state, drift])
 
+  // Rows hold server values only; the 1 s drift is applied by liveRow() in the cells that show it,
+  // so the row objects stay the same between ticks and their memoized rows are not re-rendered.
   const tasks = useMemo(() => {
     const list = state?.tasks ?? []
     const pinned = state?.pinnedTaskIds ?? []
-    const rows = list.map((t) => {
-      const createdAgo = formatAgo(t.created)
-      const rest = { ...t, createdAgo, pinned: pinned.includes(t.id) }
-      if (!t.isTimerRunning) return rest
-
-      // The Log button offer is whole minutes, matching what the server
-      // posts; leftover seconds are not something Jira can record.
-      const timedSeconds = t.timedSeconds + drift
-      const pendingSeconds = Math.floor(Math.max(0, t.pendingSeconds + drift) / 60) * 60
-      return {
-        ...rest,
-        timedSeconds,
-        timedLabel: formatDuration(timedSeconds),
-        pendingSeconds,
-        logButtonLabel: formatDuration(pendingSeconds),
-        canLogTime: pendingSeconds >= 60,
-      }
-    })
+    const rows = list.map((t) => ({ ...t, pinned: pinned.includes(t.id) }))
 
     // Pinned tickets sink to the bottom in the order they were pinned, so the
     // JQL's own ORDER BY keeps deciding the rest of the list.
@@ -392,7 +377,7 @@ export default function Jira() {
       if (rb < 0) return 1
       return ra - rb
     })
-  }, [state, drift])
+  }, [state])
 
   // Running tasks that dropped out of the current filter, ticking like rows do.
   const detached = useMemo(() => {
@@ -415,10 +400,34 @@ export default function Jira() {
     const bottom = list.filter((t) => t.pinned)
     if (sort) {
       const dir = sort.dir === 'desc' ? -1 : 1
-      top.sort((a, b) => dir * compareValues(sortValue(a, sort.key), sortValue(b, sort.key)))
+      top.sort((a, b) => dir * compareValues(sortValue(liveRow(a, drift), sort.key), sortValue(liveRow(b, drift), sort.key)))
     }
     return [...top, ...bottom]
-  }, [tasks, filter, sort])
+  }, [tasks, filter, sort, drift])
+
+  // Column lists are memoized so the memoized rows see the same props between ticks.
+  const columnViews = useMemo(
+    () => (paneScope ? { ...(state?.columnViews ?? {}), ...paneScope.views } : (state?.columnViews ?? {})),
+    [state, paneScope],
+  )
+  const visibleColumns = useMemo(
+    () => (state?.columns ?? [])
+      .filter((c) => (paneScope && c.key in paneScope.hidden ? !paneScope.hidden[c.key] : c.visible))
+      .map((c) => c.key),
+    [state, paneScope],
+  )
+  // Schema type per column, used to pick a renderer and a cycle length.
+  const typeByKey = useMemo(() => Object.fromEntries((state?.columns ?? []).map((c) => [c.key, c.type])), [state])
+
+  // Row handlers read the latest closures through a ref, so JiraRow keeps a stable identity.
+  const rowHandlers = useRef(null)
+  useEffect(() => { rowHandlers.current = { toggleTimer, copyLink, openMenu, onRowKey } })
+  const rowActions = useMemo(() => ({
+    toggleTimer: (id) => rowHandlers.current.toggleTimer(id),
+    copyLink: (url) => rowHandlers.current.copyLink(url),
+    openMenu: (e, t) => rowHandlers.current.openMenu(e, t),
+    onRowKey: (e, t) => rowHandlers.current.onRowKey(e, t),
+  }), [])
 
   if (loading) return <Loading label="Jira" />
 
@@ -456,12 +465,10 @@ export default function Jira() {
     )
   }
 
-  const columnViews = paneScope ? { ...(state.columnViews ?? {}), ...paneScope.views } : (state.columnViews ?? {})
   const isColumnVisible = (c) => (paneScope && c.key in paneScope.hidden ? !paneScope.hidden[c.key] : c.visible)
-  const visibleColumns = state.columns.filter(isColumnVisible).map((c) => c.key)
   const headerByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.header]))
-  // Schema type per column, used to pick a renderer and a cycle length.
-  const typeByKey = Object.fromEntries(state.columns.map((c) => [c.key, c.type]))
+  // The row that holds focus, or the first row when none does; computed once, not per row.
+  const focusTarget = rows.some((r) => r.id === focusId) ? focusId : rows[0]?.id
 
   // Built-in columns declare a fixed cycle; a custom field's cycle comes from its
   // schema type, so a user picker rotates through name formats like Assignee.
@@ -571,6 +578,7 @@ export default function Jira() {
           {filter && <span className="text-secondary">{rows.length} of {tasks.length}</span>}
         </div>
         <div className="jira-scroll">
+          <DriftContext.Provider value={drift}>
           <table>
             {/* Headerless leading column holds each row's start/stop button,
                 so the time values to its right line up. Columns size to
@@ -610,40 +618,9 @@ export default function Jira() {
             </thead>
             <tbody>
               {rows.map((t) => (
-                <tr key={t.id} data-id={t.id} tabIndex={(rows.some((r) => r.id === focusId) ? focusId : rows[0]?.id) === t.id ? 0 : -1}
-                    onFocus={(e) => { if (e.target === e.currentTarget) setFocusId(t.id) }}
-                    onKeyDown={(e) => onRowKey(e, t)}
-                    className={[t.isTimerRunning ? 'running' : '', t.pinned ? 'pinned' : ''].filter(Boolean).join(' ')}
-                    onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
-                  {/* Headerless leading cell: start/stop only, so the time
-                      column beside it stays vertically aligned. */}
-                  <td className="jira-col-TimerAction">
-                    <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
-                            onClick={() => toggleTimer(t.id)} title={t.isTimerRunning ? 'Stop' : 'Start'}>
-                      {t.isTimerRunning ? <Square /> : <Play />}
-                    </button>
-                  </td>
-                  {visibleColumns.map((key) => <JiraCell key={key} col={key} t={t} busy={busy}
-                                                   onLogTime={setLogTimeTask}
-                                                   statusColors={state.statusColors}
-                                                   priorityColors={state.priorityColors}
-                                                   view={columnViews[key] ?? 0}
-                                                   colType={typeByKey[key]} />)}
-                  <td className="jira-col-Copy">
-                    <span className="jira-row-actions">
-                      <button className="btn btn-ghost btn-icon btn-sm jira-copy-btn"
-                              onClick={() => copyLink(t.issuePageUrl)}
-                              title="Copy link to this ticket">
-                        <Link2 />
-                      </button>
-                      <button className="btn btn-ghost btn-icon btn-sm jira-menu-btn"
-                              onClick={(e) => openMenu(e, t)}
-                              title="More actions">
-                        <MoreVertical />
-                      </button>
-                    </span>
-                  </td>
-                </tr>
+                <JiraRow key={t.id} t={t} visibleColumns={visibleColumns} columnViews={columnViews} typeByKey={typeByKey}
+                         statusColors={state.statusColors} priorityColors={state.priorityColors} busy={busy}
+                         tabbable={t.id === focusTarget} actions={rowActions} setFocusId={setFocusId} setLogTimeTask={setLogTimeTask} />
               ))}
               {rows.length === 0 && (
                 <tr><td colSpan={visibleColumns.length + 2}>
@@ -652,6 +629,7 @@ export default function Jira() {
               )}
             </tbody>
           </table>
+          </DriftContext.Provider>
         </div>
       </div>
 
@@ -751,7 +729,7 @@ Examples:
 
       {logTimeTask && (
         <LogTimeDialog
-          task={logTimeTask}
+          task={liveRow(logTimeTask, drift)}
           onCancel={() => setLogTimeTask(null)}
           onLog={submitLogTime}
         />
@@ -791,7 +769,7 @@ Examples:
 
       {correctTimeTask && (
         <CorrectTimeDialog
-          task={correctTimeTask}
+          task={liveRow(correctTimeTask, drift)}
           busy={busy}
           onCancel={() => setCorrectTimeTask(null)}
           onSave={submitCorrectTime}
@@ -1051,12 +1029,20 @@ const VIEW_COUNTS = {
 
 const isPersonColumn = (col) => col === 'Assignee' || col === 'Creator' || col === 'Reporter'
 
+// Same parts Date#toLocaleString() uses by default, built once instead of per cell.
+const localeDateFormat = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+})
+
+// Same text as Date#toLocaleString() for a Date.
+const localeDate = (d) => (Number.isNaN(d.getTime()) ? 'Invalid Date' : localeDateFormat.format(d))
+
 // A blank date means Jira had no value; render nothing rather than "Invalid Date".
 const formatDate = (value) => {
   if (!value) return ''
   const d = new Date(value)
   // A malformed value must not render "Invalid Date"; show nothing instead.
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? '' : localeDateFormat.format(d)
 }
 
 // Counts of zero are noise in an otherwise empty column, so show a dash.
@@ -1121,38 +1107,120 @@ function formatPerson(name, view) {
   }
 }
 
+// Elapsed values for a running task at the current drift (seconds since the last snapshot).
+// A stopped task is returned unchanged.
+function liveRow(t, drift) {
+  if (!t || !t.isTimerRunning) return t
+  // The Log button offer is whole minutes, matching what the server
+  // posts; leftover seconds are not something Jira can record.
+  const timedSeconds = t.timedSeconds + drift
+  const pendingSeconds = Math.floor(Math.max(0, t.pendingSeconds + drift) / 60) * 60
+  return {
+    ...t,
+    timedSeconds,
+    timedLabel: formatDuration(timedSeconds),
+    pendingSeconds,
+    logButtonLabel: formatDuration(pendingSeconds),
+    canLogTime: pendingSeconds >= 60,
+  }
+}
+
+// The clock, provided once for the table. Only the cells that show elapsed time read it,
+// so a 1 s tick re-renders those cells and not the rows.
+const DriftContext = createContext(0)
+
+function TimerCell({ t }) {
+  const drift = useContext(DriftContext)
+  // The start/stop button lives in the headerless leading column, so this
+  // cell holds only the elapsed value and stays vertically aligned.
+  return (
+    <td>
+      <span className="jira-num jira-timer-value">{liveRow(t, drift).timedLabel}</span>
+    </td>
+  )
+}
+
+function LogTimeCell({ t, busy, onLogTime }) {
+  const drift = useContext(DriftContext)
+  const row = liveRow(t, drift)
+  // Say why there is nothing to log, instead of leaving a dead button.
+  if (!row.canLogTime) {
+    return (
+      <td>
+        <span className="text-secondary" title="No unlogged time on this task today.">
+          Nothing to log
+        </span>
+      </td>
+    )
+  }
+  return (
+    <td>
+      <button className="btn btn-ghost btn-sm jira-logtime-btn" disabled={busy}
+              onClick={() => onLogTime(t)}
+              title={busy ? 'Another action is running - wait for it to finish.' : `Log ${row.logButtonLabel} to Jira`}>
+        <Save />{row.logButtonLabel}
+      </button>
+    </td>
+  )
+}
+
+// A relative age; it reads the clock so it keeps ticking while a timer runs.
+function AgeCell({ value }) {
+  useContext(DriftContext)
+  return <td>{formatAgo(value)}</td>
+}
+
+// One table row. Memoized: it re-renders only when its own task or the table's shared props change,
+// not on each clock tick or keystroke in the filter.
+const JiraRow = memo(function JiraRow({
+  t, visibleColumns, columnViews, typeByKey, statusColors, priorityColors, busy, tabbable, actions, setFocusId, setLogTimeTask,
+}) {
+  return (
+    <tr data-id={t.id} tabIndex={tabbable ? 0 : -1}
+        onFocus={(e) => { if (e.target === e.currentTarget) setFocusId(t.id) }}
+        onKeyDown={(e) => actions.onRowKey(e, t)}
+        className={[t.isTimerRunning ? 'running' : '', t.pinned ? 'pinned' : ''].filter(Boolean).join(' ')}
+        onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
+      {/* Headerless leading cell: start/stop only, so the time
+          column beside it stays vertically aligned. */}
+      <td className="jira-col-TimerAction">
+        <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                onClick={() => actions.toggleTimer(t.id)} title={t.isTimerRunning ? 'Stop' : 'Start'}>
+          {t.isTimerRunning ? <Square /> : <Play />}
+        </button>
+      </td>
+      {visibleColumns.map((key) => <JiraCell key={key} col={key} t={t} busy={busy}
+                                       onLogTime={setLogTimeTask}
+                                       statusColors={statusColors}
+                                       priorityColors={priorityColors}
+                                       view={columnViews[key] ?? 0}
+                                       colType={typeByKey[key]} />)}
+      <td className="jira-col-Copy">
+        <span className="jira-row-actions">
+          <button className="btn btn-ghost btn-icon btn-sm jira-copy-btn"
+                  onClick={() => actions.copyLink(t.issuePageUrl)}
+                  title="Copy link to this ticket">
+            <Link2 />
+          </button>
+          <button className="btn btn-ghost btn-icon btn-sm jira-menu-btn"
+                  onClick={(e) => actions.openMenu(e, t)}
+                  title="More actions">
+            <MoreVertical />
+          </button>
+        </span>
+      </td>
+    </tr>
+  )
+})
+
 function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view, colType }) {
   switch (col) {
     case 'Timer':
-      // The start/stop button lives in the headerless leading column, so this
-      // cell holds only the elapsed value and stays vertically aligned.
-      return (
-        <td>
-          <span className="jira-num jira-timer-value">{t.timedLabel}</span>
-        </td>
-      )
+      return <TimerCell t={t} />
     case 'LoggedInJira':
       return <td className="jira-num">{t.jiraLoggedSummary}</td>
     case 'LogTime':
-      // Say why there is nothing to log, instead of leaving a dead button.
-      if (!t.canLogTime) {
-        return (
-          <td>
-            <span className="text-secondary" title="No unlogged time on this task today.">
-              Nothing to log
-            </span>
-          </td>
-        )
-      }
-      return (
-        <td>
-          <button className="btn btn-ghost btn-sm jira-logtime-btn" disabled={busy}
-                  onClick={() => onLogTime(t)}
-                  title={busy ? 'Another action is running - wait for it to finish.' : `Log ${t.logButtonLabel} to Jira`}>
-            <Save />{t.logButtonLabel}
-          </button>
-        </td>
-      )
+      return <LogTimeCell t={t} busy={busy} onLogTime={onLogTime} />
     case 'Summary':
       // The span is what actually overflows and ellipsizes; the cell's own
       // max-width: 0 (in CSS) removes the min-content floor that nowrap text
@@ -1180,7 +1248,7 @@ function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view,
       return <td>{renderPerson(t.assignee, t.assigneeAvatar, view)}</td>
     case 'Created':
       // View 0 is the absolute timestamp, view 1 the relative age.
-      return <td>{view === 1 ? t.createdAgo : (t.created ? new Date(t.created).toLocaleString() : '')}</td>
+      return view === 1 ? <AgeCell value={t.created} /> : <td>{t.created ? localeDate(new Date(t.created)) : ''}</td>
     case 'Creator':
       return <td>{renderPerson(t.creator, t.creatorAvatar, view)}</td>
     case 'Priority':
@@ -1197,7 +1265,7 @@ function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view,
       return <td>{t.project}</td>
     case 'Updated':
       // View 0 is the absolute timestamp, view 1 the relative age.
-      return <td>{view === 1 ? formatAgo(t.updated) : formatDate(t.updated)}</td>
+      return view === 1 ? <AgeCell value={t.updated} /> : <td>{formatDate(t.updated)}</td>
     case 'DueDate':
       return <td>{formatDate(t.dueDate)}</td>
     case 'Resolution':
@@ -1250,7 +1318,7 @@ function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view,
       }
 
       if (colType === 'date' || colType === 'datetime') {
-        return <td>{view === 1 ? formatAgo(raw) : formatDate(raw)}</td>
+        return view === 1 ? <AgeCell value={raw} /> : <td>{formatDate(raw)}</td>
       }
 
       return <td>{raw}</td>
