@@ -440,14 +440,24 @@ public class GitRepo
     {
         var a = all ? "-a" : "";
         var vv = doubleVerbose ? "-vv" : "";
-        return Cmd.RunWithRetry(GIT, $"--no-pager branch {a} {vv}", Directory, 5, false);
+        return Cmd.RunWithRetry(GIT, $"--no-pager branch {a} {vv}", Directory, 2, false);
     }
 
+    /// <summary>One cheap process: a folder is a repo when rev-parse finds a git dir. A timeout is
+    /// not evidence that the folder is not a repo, so it is treated as "still a repo", as before.</summary>
     private bool IsGitRepo()
     {
-        var result = Cmd.Run(GIT, "status", Directory);
-        return !result.Output.TrimStart().StartsWith("fatal");
+        var result = Cmd.Run(GIT, "rev-parse --git-dir", Directory);
+        return result.Succeeded || result.TimedOut;
     }
+
+    /// <summary>Every local and remote-tracking ref, tag and stash with its tip. Used as the cheap change
+    /// signature for the periodic refresh; a failure simply means "unknown, do a full refresh".</summary>
+    public CommandResult GetRefSnapshot() =>
+        Cmd.Run(GIT, "for-each-ref --format=\"%(refname) %(objectname)\" refs/heads refs/remotes refs/tags refs/stash", Directory);
+
+    /// <summary>Branch header and working-tree state in one process (`status --porcelain=v2 --branch`).</summary>
+    public CommandResult GetStatusSnapshot() => Cmd.Run(GIT, "status --porcelain=v2 --branch", Directory);
 
     public CommandResult DeleteBranch(string name, bool force = false)
     {
@@ -862,7 +872,7 @@ public class GitRepo
     {
         var sh = @short ? "-s" : "";
         // A clean working tree legitimately prints nothing, so empty output is success here.
-        return Cmd.RunWithRetry(GIT, $"status {sh}", Directory, 5, outputCouldBeEmpty: true);
+        return Cmd.RunWithRetry(GIT, $"status {sh}", Directory, 2, outputCouldBeEmpty: true);
     }
 
     // ---------------------------------------------------------------------

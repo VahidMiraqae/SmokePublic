@@ -49,7 +49,8 @@ public class Cmd
             // "Command failed: ..." reporting. It also skipped RunWithRetry's retry loop entirely,
             // since that loop only re-runs on a returned failure, not a thrown one -- a transient
             // timeout (a slow disk, antivirus scanning git.exe, a cold cache) never got a second try.
-            try { process.Kill(); } catch { /* already exited between WaitForExit and here */ }
+            // Kill the whole tree: git spawns helpers (credential managers, ssh) that would otherwise survive.
+            try { process.Kill(entireProcessTree: true); } catch { /* already exited between WaitForExit and here */ }
             var timedOut = CommandResult.Failure($"'{filename} {argument}' timed out after {timeoutMs}ms and was stopped.");
             timedOut.TimedOut = true;
             return timedOut;

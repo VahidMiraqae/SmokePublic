@@ -51,16 +51,17 @@ public class GitManager
 
     public string AddRepo(string directory)
     {
+        var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = directory ?? string.Empty };
+        var state = new RepoState(cfg);
+        // Refresh before publishing, so no reader can see a state that has not run git yet. Git runs outside the lock.
+        state.Refresh();
         lock (_lock)
         {
-            var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = directory ?? string.Empty };
-            var state = new RepoState(cfg);
             _repos[cfg.Id] = state;
             _order.Add(cfg.Id);
             Persist();
-            state.Refresh();
-            return cfg.Id;
         }
+        return cfg.Id;
     }
 
     /// <summary>Runs git init in an existing folder, then adds it. Failures come back in the result, not as exceptions.</summary>
@@ -100,23 +101,36 @@ public class GitManager
     /// The main worktree maps to the parent itself. Reuses the state on later calls.</summary>
     public object OpenWorktree(string parentId, string path)
     {
+        var target = string.Empty;
         lock (_lock)
         {
             if (!_repos.TryGetValue(parentId, out var parent)) return RepoNotFound();
-            var target = NormalizePath(path);
+            target = NormalizePath(path);
             if (NormalizePath(parent.Config.RepositoryDir) == target) return new { failures = Array.Empty<string>(), id = parentId };
 
-            var existing = _worktreeParent.FirstOrDefault(p => p.Value == parentId && NormalizePath(_repos[p.Key].Config.RepositoryDir) == target);
-            if (existing.Key is not null) return new { failures = Array.Empty<string>(), id = existing.Key };
+            var existing = FindWorktreeState(parentId, target);
+            if (existing is not null) return new { failures = Array.Empty<string>(), id = existing };
+        }
 
-            var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = path };
-            var state = new RepoState(cfg);
+        // Refresh outside the lock; the state is published only after it has run git.
+        var cfg = new GitRepoConfig { Id = Guid.NewGuid().ToString("N"), RepositoryDir = path };
+        var state = new RepoState(cfg);
+        state.Refresh();
+        lock (_lock)
+        {
+            // Another request may have opened the same worktree while this one was refreshing.
+            var raced = FindWorktreeState(parentId, target);
+            if (raced is not null) return new { failures = Array.Empty<string>(), id = raced };
             _repos[cfg.Id] = state;
             _worktreeParent[cfg.Id] = parentId;
-            state.Refresh();
-            return new { failures = Array.Empty<string>(), id = cfg.Id };
         }
+        return new { failures = Array.Empty<string>(), id = cfg.Id };
     }
+
+    /// <summary>Id of an open worktree state of <paramref name="parentId"/> at the normalized path, or null. Caller holds _lock.</summary>
+    private string? FindWorktreeState(string parentId, string normalizedTarget) =>
+        _worktreeParent.Where(p => p.Value == parentId && NormalizePath(_repos[p.Key].Config.RepositoryDir) == normalizedTarget)
+            .Select(p => p.Key).FirstOrDefault();
 
     private static string NormalizePath(string path) => Path.GetFullPath(path).TrimEnd('\\', '/').ToLowerInvariant();
 
@@ -140,6 +154,7 @@ public class GitManager
         var state = Get(id);
         if (state is null) return;
         state.Config.DisplayName = name;
+        state.InvalidateDto();
         Persist();
     }
 
@@ -188,7 +203,8 @@ public class GitManager
     // Command entry points. Each returns the repo's refreshed state plus any failures.
     // ---------------------------------------------------------------------
 
-    private object Run(string id, Action<RepoState, List<string>> work)
+    /// <param name="snapshotBefore">Set by the periodic refresh: the DTO built here is cached under this signature.</param>
+    private object Run(string id, Action<RepoState, List<string>> work, string? snapshotBefore = null)
     {
         var state = Get(id);
         if (state is null) return RepoNotFound();
@@ -204,16 +220,29 @@ public class GitManager
         }
 
         state.Refresh();
-        return new { failures, state = state.ToDto() };
+        var dto = state.ToDto();
+        if (snapshotBefore is not null && failures.Count == 0) state.CacheDto(snapshotBefore, dto);
+        return new { failures, state = dto };
     }
 
-    public object Refresh(string id) => Run(id, (_, _) => { });
+    /// <summary>The 5 s poll. One for-each-ref and one status read form the signature; when it matches the
+    /// last built state, the cached DTO is returned without a refresh or a DTO build.</summary>
+    public object Refresh(string id)
+    {
+        var state = Get(id);
+        if (state is null) return RepoNotFound();
+        var before = state.ReadSnapshot();
+        if (before is not null && state.TryGetCachedDto(before, out var cached))
+            return new { failures = new List<string>(), state = cached };
+        return Run(id, (_, _) => { }, before);
+    }
 
     public object SetFilter(string id, string filter)
     {
         var state = Get(id);
         if (state is null) return new { failures = Array.Empty<string>() };
         state.Filter = filter ?? string.Empty;
+        state.InvalidateDto();
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
 
@@ -222,6 +251,7 @@ public class GitManager
         var state = Get(id);
         if (state is null) return new { failures = Array.Empty<string>() };
         state.SetExpanded(path, expanded);
+        state.InvalidateDto();
         // Return the rebuilt state so the tree reflects the new expansion immediately.
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
@@ -233,6 +263,7 @@ public class GitManager
         var state = Get(id);
         if (state is null) return new { failures = Array.Empty<string>() };
         state.SelectedBranch = string.IsNullOrWhiteSpace(branch) ? null : branch;
+        state.InvalidateDto();
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
 
@@ -241,6 +272,7 @@ public class GitManager
         var state = Get(id);
         if (state is null) return new { failures = Array.Empty<string>() };
         state.SetAllExpanded(expanded);
+        state.InvalidateDto();
         return new { failures = Array.Empty<string>(), state = state.ToDto() };
     }
 
@@ -1025,7 +1057,13 @@ public class GitManager
         public GitOperationState OperationState { get; private set; } = GitOperationState.None;
         public bool IsDetached { get; private set; }
         public GitRemoteInfo? RemoteInfo { get; private set; }
+        /// <summary>Configured remotes (name, fetch URL), read once per Refresh.</summary>
+        public List<(string Name, string Url)> Remotes { get; private set; } = new();
         public string Filter { get; set; } = string.Empty;
+
+        // Last DTO built by the periodic refresh, and the snapshot signature it was built under.
+        private string? _cachedSignature;
+        private object? _cachedDto;
 
         // Commit pages are cached per ref snapshot. The page polls every 5 s; while no branch or
         // remote ref moves, the same log is served from here instead of spawning git again.
@@ -1053,6 +1091,44 @@ public class GitManager
         }
 
         public GitBranch? CheckedOut() => Branches.FirstOrDefault(b => b.IsCheckedout);
+
+        /// <summary>Cheap change signature: every ref tip, the branch header, working-tree state and the paused operation.
+        /// Null when git could not be read, which means the caller must do a full refresh.</summary>
+        public string? ReadSnapshot()
+        {
+            var refs = Repo.GetRefSnapshot();
+            var status = Repo.GetStatusSnapshot();
+            if (!refs.Succeeded || !status.Succeeded) return null;
+            return $"{Repo.GetOperationState()}\n{refs.Output}\n{status.Output}";
+        }
+
+        public bool TryGetCachedDto(string signature, out object? dto)
+        {
+            lock (this)
+            {
+                dto = _cachedDto;
+                return _cachedDto is not null && _cachedSignature == signature;
+            }
+        }
+
+        public void CacheDto(string signature, object dto)
+        {
+            lock (this)
+            {
+                _cachedSignature = signature;
+                _cachedDto = dto;
+            }
+        }
+
+        /// <summary>Drops the cached DTO; called wherever a field the DTO shows changes without a git refresh.</summary>
+        public void InvalidateDto()
+        {
+            lock (this)
+            {
+                _cachedSignature = null;
+                _cachedDto = null;
+            }
+        }
 
         public bool Ok(CommandResult result, string what, List<string> failures)
         {
@@ -1108,7 +1184,10 @@ public class GitManager
             lock (this)
             {
                 Repo = new GitRepo(Config.RepositoryDir ?? string.Empty);
-                RemoteInfo = Repo.IsValid ? GitRemoteParser.Parse(Repo.GetRemoteUrl()) : null;
+                InvalidateDto();
+                // One `git remote -v` serves both the origin parse and the DTO's remote list.
+                Remotes = Repo.IsValid ? Repo.GetRemotes() : new List<(string Name, string Url)>();
+                RemoteInfo = Repo.IsValid ? GitRemoteParser.Parse(Remotes.FirstOrDefault(r => r.Name == "origin").Url) : null;
 
                 if (!Repo.IsValid)
                 {
@@ -1332,7 +1411,7 @@ public class GitManager
                     // During a rebase "ours" is the branch being rebased onto, "theirs" the commit being replayed.
                     oursLabel = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",
                     theirsLabel = OperationState == GitOperationState.Rebasing ? "Keep replayed commit" : "Keep incoming",
-                    remotes = Repo.GetRemotes().Select(r => new { name = r.Name, url = r.Url }).ToList(),
+                    remotes = Remotes.Select(r => new { name = r.Name, url = r.Url }).ToList(),
                     pinned = pinned,
                     tree = BuildTree(),
                     commits = Commits(),
@@ -1376,8 +1455,8 @@ public class GitManager
 
         private void CacheCommitPage(string key, List<object> page)
         {
-            // The cap only guards against very long scrolls; a ref move clears the cache anyway.
-            if (_commitPageCache.Count >= 64) _commitPageCache.Clear();
+            // The cap bounds memory across long scrolls and searches; a ref move clears the cache anyway.
+            if (_commitPageCache.Count >= 20) _commitPageCache.Clear();
             _commitPageCache[key] = page;
         }
 
