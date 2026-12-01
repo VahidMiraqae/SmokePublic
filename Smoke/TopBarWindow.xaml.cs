@@ -53,6 +53,7 @@ public partial class TopBarWindow : Window
     private readonly DispatcherTimer _sweepTimer;
     private readonly ContextMenu _menu;
     private bool _pageReady;
+    private bool _pushQueued;
 
     private sealed record SavedPosition(double Left, double Top);
 
@@ -78,7 +79,16 @@ public partial class TopBarWindow : Window
         TopBarStore.Changed += OnStoreChanged;
         _sweepTimer = new DispatcherTimer { Interval = SweepInterval };
         _sweepTimer.Tick += (_, _) => TopBarStore.Sweep();
-        _sweepTimer.Start();
+        // The sweep and the pushes run only while the bar is visible; Show restarts the sweep and pushes once.
+        IsVisibleChanged += (_, e) =>
+        {
+            if ((bool)e.NewValue)
+            {
+                _sweepTimer.Start();
+                PushIndicators();
+            }
+            else _sweepTimer.Stop();
+        };
         Closed += (_, _) =>
         {
             TopBarStore.Changed -= OnStoreChanged;
@@ -111,12 +121,22 @@ public partial class TopBarWindow : Window
         }
     }
 
-    private void OnStoreChanged() => Dispatcher.BeginInvoke(PushIndicators);
+    // Many store changes in one dispatcher turn cause one push. While hidden, nothing is pushed; Show pushes once.
+    private void OnStoreChanged()
+    {
+        if (_pushQueued) return;
+        _pushQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _pushQueued = false;
+            if (IsVisible) PushIndicators();
+        });
+    }
 
     // Sends the current indicators to the page. The page sorts them and draws the icons.
     private void PushIndicators()
     {
-        if (!_pageReady) return;
+        if (!_pageReady || WebView.CoreWebView2 is null) return;
 
         var items = TopBarStore.Snapshot().Select(i => new
         {

@@ -271,13 +271,25 @@ public sealed class ShareServer : IAsyncDisposable
         }
     }
 
+    private static readonly HashSet<string> AlreadyCompressed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif",
+        ".mp3", ".m4a", ".aac", ".ogg", ".flac",
+        ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv",
+        ".zip", ".7z", ".rar", ".gz", ".tgz", ".bz2", ".xz", ".jar", ".apk", ".docx", ".xlsx", ".pptx"
+    };
+
     private static async Task AddToZipAsync(ZipArchive archive, string dir, string prefix)
     {
         foreach (var file in Directory.GetFiles(dir))
         {
             var fileName = Path.GetFileName(file);
             if (fileName.StartsWith('.')) continue;
-            var entry = archive.CreateEntry(prefix + fileName, CompressionLevel.Optimal);
+            // Media and archives are already compressed; storing them avoids spending CPU for no size gain.
+            var level = AlreadyCompressed.Contains(Path.GetExtension(fileName))
+                ? CompressionLevel.NoCompression
+                : CompressionLevel.Optimal;
+            var entry = archive.CreateEntry(prefix + fileName, level);
             await using (var writer = entry.Open())
             await using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 await fs.CopyToAsync(writer);

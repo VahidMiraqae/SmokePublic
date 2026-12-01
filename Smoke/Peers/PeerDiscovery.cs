@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
+using Smoke.Services;
 
 namespace Smoke.Peers;
 
@@ -13,6 +14,7 @@ public sealed class PeerDiscovery : IAsyncDisposable
 {
     public const int Port = 5256;
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan ErrorBackoff = TimeSpan.FromSeconds(1);
 
     private readonly PeerIdentity _identity;
     private readonly PeerRegistry _registry;
@@ -21,6 +23,7 @@ public sealed class PeerDiscovery : IAsyncDisposable
     private Task? _sendLoop;
     private Task? _receiveLoop;
     private int _httpPort;
+    private volatile IPAddress[] _targets = Array.Empty<IPAddress>();
 
     public PeerDiscovery(PeerIdentity identity, PeerRegistry registry)
     {
@@ -47,6 +50,8 @@ public sealed class PeerDiscovery : IAsyncDisposable
 
         LastError = null;
         _httpPort = httpPort;
+        _targets = BroadcastTargets().ToArray();
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         _cts = new CancellationTokenSource();
         var udp = _udp;
         _sendLoop = Task.Run(() => SendLoopAsync(udp, _cts.Token));
@@ -61,12 +66,14 @@ public sealed class PeerDiscovery : IAsyncDisposable
             {
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(
                     new PeerAnnounce(_identity.Id, _identity.Name, _httpPort), PeerProtocol.JsonOptions);
-                foreach (var target in BroadcastTargets())
+                foreach (var target in _targets)
                     await udp.SendAsync(bytes, bytes.Length, new IPEndPoint(target, Port));
             }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            catch (ObjectDisposedException) when (ct.IsCancellationRequested || _udp is null) { return; }
+            catch (Exception ex)
             {
-                // A network that went away or changed is retried on the next tick.
+                // A network that went away or changed is retried on the next tick. Other failures are logged, and the loop keeps running.
+                ErrorLog.WriteOnce("PeerDiscovery announce", ex);
             }
 
             try { await Task.Delay(Interval, ct); }
@@ -85,8 +92,20 @@ public sealed class PeerDiscovery : IAsyncDisposable
             }
             catch (OperationCanceledException) { return; }
             catch (ObjectDisposedException) { return; }
-            catch (SocketException) { }
+            catch (Exception ex)
+            {
+                // Back off so a persistent socket error does not spin, then keep listening.
+                ErrorLog.WriteOnce("PeerDiscovery receive", ex);
+                try { await Task.Delay(ErrorBackoff, ct); }
+                catch (OperationCanceledException) { return; }
+            }
         }
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        try { _targets = BroadcastTargets().ToArray(); }
+        catch (Exception ex) { ErrorLog.Write("PeerDiscovery network change", ex); }
     }
 
     private void Handle(UdpReceiveResult packet)
@@ -126,6 +145,7 @@ public sealed class PeerDiscovery : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
         _cts?.Cancel();
         _udp?.Close(); // Unblocks the receive loop.
         _udp = null;

@@ -411,19 +411,26 @@ public static class ClipboardHistory
 
     /// <summary>
     /// Puts text on the clipboard without keeping it in Smoke's history or Windows clipboard history. The formats ask
-    /// password managers and the cloud clipboard not to keep it, and the monitor above skips it. Call on the UI thread.
+    /// password managers and the cloud clipboard not to keep it, and the monitor above skips it. Can be called from any thread;
+    /// each attempt runs on the UI dispatcher, and a busy clipboard is retried after a short async delay.
     /// </summary>
-    public static void CopyWithoutHistory(string text)
+    public static async System.Threading.Tasks.Task CopyWithoutHistoryAsync(string text)
+    {
+        var dispatcher = System.Windows.Application.Current.Dispatcher;
+        for (var attempt = 1; ; attempt++)
+        {
+            try { await dispatcher.InvokeAsync(() => SetClipboard(text)); return; }
+            catch (System.Runtime.InteropServices.COMException) when (attempt < 10) { await System.Threading.Tasks.Task.Delay(50); } // clipboard busy
+        }
+    }
+
+    private static void SetClipboard(string text)
     {
         var data = new System.Windows.DataObject();
         data.SetText(text);
         data.SetData(ExcludeFormat, new MemoryStream(new byte[] { 0 }));
         data.SetData("CanIncludeInClipboardHistory", new MemoryStream(BitConverter.GetBytes(0)));
         data.SetData("CanUploadToCloudClipboard", new MemoryStream(BitConverter.GetBytes(0)));
-        for (var attempt = 1; ; attempt++)
-        {
-            try { System.Windows.Clipboard.SetDataObject(data, true); return; }
-            catch (System.Runtime.InteropServices.COMException) when (attempt < 10) { System.Threading.Thread.Sleep(50); } // clipboard busy
-        }
+        System.Windows.Clipboard.SetDataObject(data, true);
     }
 }

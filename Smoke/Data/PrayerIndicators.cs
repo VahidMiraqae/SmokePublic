@@ -67,7 +67,7 @@ public static class PrayerIndicators
         catch (Exception ex)
         {
             // Try again on the next tick; the log shows why it failed.
-            ErrorLog.Write("prayer indicators", ex);
+            ErrorLog.WriteOnce("prayer indicators", ex);
         }
     }
 

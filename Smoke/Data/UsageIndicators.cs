@@ -59,7 +59,7 @@ public static class UsageIndicators
         catch (Exception ex)
         {
             // Try again on the next tick; the log shows why it failed.
-            ErrorLog.Write("usage indicators", ex);
+            ErrorLog.WriteOnce("usage indicators", ex);
         }
     }
 

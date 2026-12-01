@@ -355,6 +355,8 @@ public class TurnsManager
 
     public TurnsView MarkDone(string id, string? note)
     {
+        PendingToast? toast = null;
+        TurnsView view;
         lock (_lock)
         {
             var r = Find(id);
@@ -384,7 +386,7 @@ public class TurnsManager
                 }
                 r.Current = next;
                 r.HeldSince = now;
-                MaybeNotify(r, "done");
+                toast = MaybeNotify(r, "done");
             }
             else
             {
@@ -394,12 +396,16 @@ public class TurnsManager
             }
 
             _store.Save(_state);
-            return BuildView(now);
+            view = BuildView(now);
         }
+        ShowToast(toast);
+        return view;
     }
 
     public TurnsView SkipTurn(string id, string? note)
     {
+        PendingToast? toast = null;
+        TurnsView view;
         lock (_lock)
         {
             var r = Find(id);
@@ -431,11 +437,13 @@ public class TurnsManager
             }
 
             r.HeldSince = now;
-            MaybeNotify(r, "skip");
+            toast = MaybeNotify(r, "skip");
 
             _store.Save(_state);
-            return BuildView(now);
+            view = BuildView(now);
         }
+        ShowToast(toast);
+        return view;
     }
 
     // ---------------------------------------------------------------- internals
@@ -499,16 +507,33 @@ public class TurnsManager
             r.History.RemoveRange(0, r.History.Count - MaxHistory);
     }
 
-    private void MaybeNotify(Rotation r, string action)
+    private sealed record PendingToast(string Title, string Body);
+
+    // Called under _lock: only builds the text. The toast is shown by ShowToast after the lock is released.
+    private PendingToast? MaybeNotify(Rotation r, string action)
     {
-        if (!r.Notify || r.People.Count == 0) return;
+        if (!r.Notify || r.People.Count == 0) return null;
         try
         {
             var idx = Clamp(r.Current, r.People.Count);
             var name = PersonName(r.People[idx]);
             var body = action == "skip" ? $"Turn skipped — now {name}'s turn" : $"Now {name}'s turn";
-            var messageId = ToastStore.Save(r.Name, body);
-            ToastService.Show(r.Name, body, messageId);
+            return new PendingToast(r.Name, body);
+        }
+        catch
+        {
+            // Toast delivery must never break the handoff.
+            return null;
+        }
+    }
+
+    private static void ShowToast(PendingToast? toast)
+    {
+        if (toast is null) return;
+        try
+        {
+            var messageId = ToastStore.Save(toast.Title, toast.Body);
+            ToastService.Show(toast.Title, toast.Body, messageId);
         }
         catch
         {

@@ -22,9 +22,9 @@ public partial class MessageWindow : Window
         BodyText.Text = record.Body;
     }
 
-    private void CopyButton_Click(object sender, RoutedEventArgs e)
+    private async void CopyButton_Click(object sender, RoutedEventArgs e)
     {
-        ClipboardHistory.CopyWithoutHistory(BodyText.Text);
+        await ClipboardHistory.CopyWithoutHistoryAsync(BodyText.Text);
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)

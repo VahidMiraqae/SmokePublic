@@ -139,7 +139,7 @@ public class DataController : ControllerBase
     {
         var s = VaultStore.Reveal(id);
         if (s == null) return NotFound();
-        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => ClipboardHistory.CopyWithoutHistory(s));
+        await ClipboardHistory.CopyWithoutHistoryAsync(s);
         return NoContent();
     }
 

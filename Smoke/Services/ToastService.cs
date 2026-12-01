@@ -11,11 +11,20 @@ public static class ToastService
 {
     public const string ProtocolScheme = "ashort";
 
+    /// <summary>
+    /// Queues the toast on a background thread. powershell.exe takes about a second and can block for up to 3 s,
+    /// so the caller (for example the to-do reminder loop) does not wait for it.
+    /// </summary>
     public static void Show(string title, string body, string messageId)
+    {
+        if (!ToastStore.IsValidId(messageId)) return;
+        _ = System.Threading.Tasks.Task.Run(() => ShowNow(title, body, messageId));
+    }
+
+    private static void ShowNow(string title, string body, string messageId)
     {
         try
         {
-            if (!ToastStore.IsValidId(messageId)) return;
             var launch = $"{ProtocolScheme}://message?id={messageId}";
             var script =
                 "$null = [Windows.UI.Notifications.ToastNotificationManager,Windows.UI,ContentType=WindowsRuntime]; " +

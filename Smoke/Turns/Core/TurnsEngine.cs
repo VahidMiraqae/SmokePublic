@@ -48,6 +48,29 @@ public static class TurnsEngine
         var interval = Math.Max(1, r.IntervalDays);
         var count = r.People.Count;
 
+        if (!r.SkipWeekends)
+        {
+            // Without weekend shifts, slot i starts at anchor + i * interval, so the current index is arithmetic.
+            // The result matches the walk below: the current slot and at most one following slot.
+            SlotWindow Unshifted(int i)
+            {
+                var s = anchor.AddDays(i * (double)interval);
+                return new SlotWindow
+                {
+                    Index = i,
+                    Start = s,
+                    End = s.AddDays(interval),
+                    PersonIndex = PersonIndexForSlot(r.FirstIndex, count, i)
+                };
+            }
+
+            var notStartedNoSkip = now < anchor;
+            var index = notStartedNoSkip ? 0 : (int)((now - anchor).Ticks / ((long)interval * TimeSpan.TicksPerDay));
+            var next = new List<SlotWindow>();
+            if (!notStartedNoSkip && extra > 0) next.Add(Unshifted(index + 1));
+            return new ScheduleEvaluation { Current = Unshifted(index), NotStarted = notStartedNoSkip, Next = next };
+        }
+
         const int cap = 400_000;
         var slots = new List<SlotWindow>(extra + 2);
         var start = anchor;
