@@ -598,13 +598,6 @@ function RepoView({ repo, busy, run, setDialog }) {
                    onBlur={(e) => { if (e.target.value !== repo.repositoryDir) run(() => gitApi.setDirectory(repo.id, e.target.value)) }}
                    onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }} />
           </div>
-          <div className="current-branch-banner">
-            <GitBranch />
-            {repo.isDetached ? <span>Detached HEAD</span> : <>
-              <span>On branch</span>
-              <b className="current-branch-name">{repo.checkedOutBranch || repo.selectedBranch || '--'}</b>
-            </>}
-          </div>
         </div>
         <div className="flex gap-8">
           <button className="btn btn-secondary btn-sm btn-icon" disabled={busy} title="Rename tab" aria-label="Rename tab"
@@ -633,6 +626,9 @@ function RepoView({ repo, busy, run, setDialog }) {
         <div className="git-columns" ref={columnsRef}
              style={{ gridTemplateColumns: `${treeWidth}px 8px 1fr` }}>
           <div className="section">
+            <div className="current-branch-name">
+              {repo.isDetached ? 'Detached HEAD' : (repo.checkedOutBranch || repo.selectedBranch || '--')}
+            </div>
             <div className="section-title">
               <div className="flex gap-8 items-center git-branch-toolbar">
                 <input className="git-filter" value={filter} placeholder="Filter…"
