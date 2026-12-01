@@ -211,6 +211,7 @@ export default function Git() {
           <div className="subtitle">Browse and manage your repositories.</div>
         </div>
         <div className="flex gap-8 items-center">
+          {repo?.busy && <span className="subtitle" role="status">Syncing…</span>}
           {repo && (
             <button className="btn btn-secondary btn-icon" disabled={busy}
                     onClick={() => run(() => gitApi.refresh(repo.id))} title="Refresh"><RefreshCw /></button>

@@ -25,12 +25,6 @@ public class JobRepository
             .Where(t => !string.IsNullOrWhiteSpace(t.ConfigJson?.CronExpression))
             .ToDictionary(t => t.JobId, t => t.ConfigJson!.CronExpression!);
 
-        // Load last session info for all jobs in one query
-        var lastSessions = _db.Sessions
-            .GroupBy(s => s.JobId)
-            .Select(g => new { JobId = g.Key, Last = g.OrderByDescending(s => s.StartTime).First() })
-            .ToDictionary(x => x.JobId, x => x.Last);
-
         return jobs.Select(j =>
         {
             string? nextRun = null;
@@ -46,15 +40,13 @@ public class JobRepository
                 catch { }
             }
 
-            lastSessions.TryGetValue(j.Id, out var last);
-
             return new JobSummary
             {
                 Id = j.Id,
                 Name = j.Name,
                 Enabled = j.Enabled,
-                LastRunStatus = last?.Result,
-                LastRunTime = last?.StartTime,
+                LastRunStatus = j.LastRunStatus,
+                LastRunTime = j.LastRunAt,
                 NextRunTime = nextRun
             };
         }).ToList();
@@ -176,7 +168,9 @@ public class JobRepository
                 Id = trigger.Id,
                 JobId = job.Id,
                 Type = trigger.Type,
-                ConfigJson = trigger.Config
+                ConfigJson = trigger.Config,
+                ChainedJobId = trigger.Type == "Chained" ? trigger.Config.ChainedJobId : null,
+                ChainedResult = trigger.Type == "Chained" ? trigger.Config.ChainedOnResult : null
             });
         }
 
@@ -245,7 +239,9 @@ public class JobRepository
                 Id = trigger.Id,
                 JobId = jobId,
                 Type = trigger.Type,
-                ConfigJson = trigger.Config
+                ConfigJson = trigger.Config,
+                ChainedJobId = trigger.Type == "Chained" ? trigger.Config.ChainedJobId : null,
+                ChainedResult = trigger.Type == "Chained" ? trigger.Config.ChainedOnResult : null
             });
         }
 

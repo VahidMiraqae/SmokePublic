@@ -134,9 +134,7 @@ public class TriggerManager : IHostedService, IDisposable
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AutomationDbContext>();
             var chainedTriggers = db.Triggers
-                .Where(t => t.Type == "Chained")
-                .ToList()
-                .Where(t => t.ConfigJson?.ChainedJobId == jobId && t.ConfigJson?.ChainedOnResult == result)
+                .Where(t => t.Type == "Chained" && t.ChainedJobId == jobId && t.ChainedResult == result)
                 .ToList();
 
             foreach (var trigger in chainedTriggers)

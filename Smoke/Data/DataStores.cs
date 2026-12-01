@@ -339,75 +339,191 @@ public static class VaultStore
     }
 }
 
-/// <summary>Text clipboard history, captured by a UI-thread timer started in App. Newest first.</summary>
+/// <summary>Text clipboard history, captured on WM_CLIPBOARDUPDATE by a hidden message-only window started in App. Newest first.</summary>
 public static class ClipboardHistory
 {
     // Password managers set this format on what they copy, and so does Smoke's Vault copy. Content with it is never kept.
     private const string ExcludeFormat = "ExcludeClipboardContentFromMonitorProcessing";
-    private static readonly string FilePath = Path.Combine(AppDir.Root, "clipboard.json");
+    private const int WmClipboardUpdate = 0x031D;
+    private const uint CfUnicodeText = 13;
+    // Largest allocation a copy of MaxLen characters can need (with NUL and some allocator padding). Larger ones are dropped unread.
+    private const int OversizeBytes = (ClipboardRules.MaxLen + 1) * 2 + 64;
+    // Compact the log after this many appended records (it is also compacted on load when it has grown well past the live history).
+    private const int CompactEvery = 1000;
+    private static readonly string FilePath = Path.Combine(AppDir.Root, "clipboard.log");
+    private static readonly string LegacyPath = Path.Combine(AppDir.Root, "clipboard.json");
     private static readonly object Lock = new();
     private static ClipboardState? _state;
-    private static uint _seq; // clipboard sequence number at the last check
-    private static System.Windows.Threading.DispatcherTimer? _timer;
+    private static int _appended;
+    private static System.Windows.Interop.HwndSource? _listener;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool OpenClipboard(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool CloseClipboard();
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern uint GetClipboardSequenceNumber();
+    private static extern bool IsClipboardFormatAvailable(uint format);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint RegisterClipboardFormat(string name);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetClipboardData(uint format);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern nuint GlobalSize(IntPtr hMem);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GlobalUnlock(IntPtr hMem);
 
     public static bool Paused
     {
         get { lock (Lock) return State().Paused; }
-        set { lock (Lock) { State().Paused = value; Save(); } }
+        set { lock (Lock) { State().Paused = value; Persist(() => ClipboardRules.AppendPaused(FilePath, value)); } }
     }
 
     // Throws if the file cannot be read right now. Nothing is saved then, so the file is not overwritten.
-    private static ClipboardState State() => _state ??= ClipboardRules.Load(FilePath);
+    // Throws if the file cannot be read right now. Nothing is saved then, so the file is not overwritten.
+    private static ClipboardState State() => _state ??= ClipboardRules.Load(FilePath, LegacyPath);
 
-    private static void Save() => ClipboardRules.Save(FilePath, State());
-
-    /// <summary>Call on the UI thread.</summary>
-    public static void Start()
+    // Appends one record to the log (called under Lock, after the in-memory change).
+    private static void Persist(Action append)
     {
-        _timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _timer.Tick += (_, _) => { try { Expire(); Poll(); } catch (IOException) { } }; // file busy: try again on the next tick
-        _timer.Start();
+        append();
+        if (++_appended < CompactEvery) return;
+        _appended = 0;
+        ClipboardRules.Compact(FilePath, State());
     }
 
-    // Removes unpinned entries that are too old. Saves only when something was removed.
+    /// <summary>Call on the UI thread. Listens for clipboard changes on a hidden message-only window (HWND_MESSAGE).</summary>
+    public static void Start()
+    {
+        _listener = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("SmokeClipboardListener") { ParentWindow = new IntPtr(-3) });
+        _listener.AddHook(OnListenerMessage);
+        AddClipboardFormatListener(_listener.Handle);
+        try { Expire(); } catch (IOException) { } // file busy: the next copy expires it
+    }
+
+    private static IntPtr OnListenerMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmClipboardUpdate) return IntPtr.Zero;
+        handled = true;
+        try { Expire(); Capture(); } catch (IOException) { } // file busy: the next copy saves it
+        return IntPtr.Zero;
+    }
+
+    // Reads the copied text after a change and keeps it. Runs on the UI thread.
+    private static void Capture(int attempt = 1)
+    {
+        if (Paused) return; // copies made while paused are never read or kept
+        string? text;
+        try { text = ReadClipboardText(); }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            if (attempt < 10) RetryCapture(attempt + 1); // clipboard busy
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(text) || text.Length > ClipboardRules.MaxLen) return;
+        lock (Lock)
+        {
+            var entry = ClipboardRules.Add(State().Items, text, DateTime.UtcNow);
+            Persist(() => ClipboardRules.AppendTop(FilePath, entry));
+        }
+    }
+
+    private static async void RetryCapture(int attempt)
+    {
+        await System.Threading.Tasks.Task.Delay(50);
+        try { Capture(attempt); } catch (IOException) { } // file busy: the next copy saves it
+    }
+
+    /// <summary>
+    /// Reads the Unicode text on the clipboard. The size is checked (GlobalSize) before any text is copied, so an oversize
+    /// copy is dropped without reading it. Returns null for no text, an excluded copy, or a copy over the limit.
+    /// Throws COMException when the clipboard is busy.
+    /// </summary>
+    private static string? ReadClipboardText()
+    {
+        if (!OpenClipboard(IntPtr.Zero)) throw new System.Runtime.InteropServices.COMException("Clipboard busy.");
+        try
+        {
+            if (IsClipboardFormatAvailable(RegisterClipboardFormat(ExcludeFormat))) return null;
+            if (IsClipboardFormatAvailable(CfUnicodeText)) return ReadUnicodeUpToLimit();
+        }
+        finally { CloseClipboard(); }
+        // No Unicode text (plain CF_TEXT or an OLE-only copy): WPF reads it, then the length check in Capture applies.
+        return System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : null;
+    }
+
+    // Called with the clipboard open.
+    private static string? ReadUnicodeUpToLimit()
+    {
+        var handle = GetClipboardData(CfUnicodeText);
+        if (handle == IntPtr.Zero) throw new System.Runtime.InteropServices.COMException("Clipboard busy.");
+        var bytes = GlobalSize(handle);
+        if (bytes > OversizeBytes) return null;
+        var ptr = GlobalLock(handle);
+        if (ptr == IntPtr.Zero) return null;
+        try
+        {
+            // Read at most MaxLen + 1 characters and never past the allocation; a text that is still unterminated there is too long.
+            var chars = (int)Math.Min((ulong)bytes / 2, (ulong)ClipboardRules.MaxLen + 1);
+            var raw = System.Runtime.InteropServices.Marshal.PtrToStringUni(ptr, chars) ?? string.Empty;
+            var end = raw.IndexOf('\0');
+            var text = end < 0 ? raw : raw[..end];
+            return text.Length > ClipboardRules.MaxLen ? null : text;
+        }
+        finally { GlobalUnlock(ptr); }
+    }
+
+    // Removes unpinned entries that are too old. Logs a removal for each one.
     private static void Expire()
     {
         lock (Lock)
         {
-            if (ClipboardRules.RemoveExpired(State().Items, DateTime.UtcNow)) Save();
+            foreach (var id in ClipboardRules.RemoveExpired(State().Items, DateTime.UtcNow))
+                Persist(() => ClipboardRules.AppendDelete(FilePath, id));
         }
     }
 
-    private static void Poll()
+    public static List<ClipEntry> All() { Expire(); lock (Lock) return State().Items.ToList(); }
+
+    public static void Remove(string id)
     {
-        // The sequence number changes on every copy, even of the same text. If it has not changed, nothing was copied.
-        var seq = GetClipboardSequenceNumber();
-        if (seq == _seq) return;
-        if (Paused) { _seq = seq; return; } // copies made while paused are never read or kept
-        string? text;
-        try
-        {
-            text = System.Windows.Clipboard.ContainsData(ExcludeFormat) || !System.Windows.Clipboard.ContainsText()
-                ? null
-                : System.Windows.Clipboard.GetText();
-        }
-        catch { return; } // clipboard busy: try again on the next tick
-        _seq = seq;
-        if (string.IsNullOrWhiteSpace(text) || text.Length > ClipboardRules.MaxLen) return;
         lock (Lock)
         {
-            ClipboardRules.Add(State().Items, text, DateTime.UtcNow);
-            Save();
+            if (State().Items.RemoveAll(i => i.Id == id) > 0) Persist(() => ClipboardRules.AppendDelete(FilePath, id));
         }
     }
 
-    public static List<ClipEntry> All() { lock (Lock) return State().Items.ToList(); }
-    public static void Remove(string id) { lock (Lock) { State().Items.RemoveAll(i => i.Id == id); Save(); } }
-    public static void TogglePin(string id) { lock (Lock) { var i = State().Items.FirstOrDefault(x => x.Id == id); if (i != null) { i.Pinned = !i.Pinned; Save(); } } }
-    public static void ClearUnpinned() { lock (Lock) { State().Items.RemoveAll(i => !i.Pinned); Save(); } }
+    public static void TogglePin(string id)
+    {
+        lock (Lock)
+        {
+            var i = State().Items.FirstOrDefault(x => x.Id == id);
+            if (i == null) return;
+            i.Pinned = !i.Pinned;
+            Persist(() => ClipboardRules.AppendPin(FilePath, id, i.Pinned));
+        }
+    }
+
+    public static void ClearUnpinned()
+    {
+        lock (Lock)
+        {
+            var ids = State().Items.Where(i => !i.Pinned).Select(i => i.Id).ToList();
+            State().Items.RemoveAll(i => !i.Pinned);
+            foreach (var id in ids) Persist(() => ClipboardRules.AppendDelete(FilePath, id));
+        }
+    }
 
     /// <summary>
     /// Puts text on the clipboard without keeping it in Smoke's history or Windows clipboard history. The formats ask

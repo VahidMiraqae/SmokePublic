@@ -162,6 +162,9 @@ export const smtpApi = {
 // --- Shortcuts (runs on the Smoke backend) ---
 export const notesApi = {
   list: () => request(backends.smoke, '/api/notes'),
+  get: (id) => request(backends.smoke, `/api/notes/${id}`),
+  // Image URL for an <img src>; the list carries only imageCount.
+  imageUrl: (id, i) => `${backends.smoke.base}/api/notes/${id}/images/${i}`,
   add: (n) => request(backends.smoke, '/api/notes', { method: 'POST', body: JSON.stringify(n) }),
   update: (id, n) =>
     request(backends.smoke, `/api/notes/${id}`, { method: 'PUT', body: JSON.stringify(n) }),

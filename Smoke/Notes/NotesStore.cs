@@ -37,6 +37,12 @@ public sealed class NotesStore
             return _items.OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedUtc).ToList();
     }
 
+    public Note? Find(string id)
+    {
+        lock (_lock)
+            return _items.FirstOrDefault(n => n.Id == id);
+    }
+
     public Note? Upsert(string? id, Note input)
     {
         lock (_lock)
@@ -59,13 +65,13 @@ public sealed class NotesStore
         }
     }
 
-    /// <summary>Moves the note to the trash.</summary>
-    public void Delete(string id)
+    /// <summary>Moves the note to the trash. Returns false when there is no such note.</summary>
+    public bool Delete(string id)
     {
         lock (_lock)
         {
             var note = _items.FirstOrDefault(n => n.Id == id);
-            if (note == null) return;
+            if (note == null) return false;
             var entry = TrashStore.Add("note", Label(note), note);
             try
             {
@@ -78,6 +84,7 @@ public sealed class NotesStore
                 TrashStore.Remove(entry.Id);
                 throw;
             }
+            return true;
         }
     }
 

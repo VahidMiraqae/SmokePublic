@@ -30,6 +30,14 @@ function readImage(file) {
 
 const blank = { title: '', body: '', pinned: false, images: [] }
 
+// A list row is the note's text plus imageCount, never the image data.
+const toSummary = ({ images, ...n }) => ({ ...n, imageCount: images?.length ?? n.imageCount ?? 0 })
+const newestFirst = (a, b) => (b.pinned - a.pinned) || (b.updatedUtc > a.updatedUtc) - (b.updatedUtc < a.updatedUtc)
+function mergeNote(list, note) {
+  const s = toSummary(note)
+  return [...list.filter((x) => x.id !== s.id), s].sort(newestFirst)
+}
+
 // The editor is a bare writing surface: borderless title and body, images
 // inline, and one toolbar with icon tools and the single primary action.
 function Editor({ initial, onSave, onDelete, busy }) {
@@ -86,12 +94,24 @@ export default function Notes() {
   const [notes, setNotes] = useState(null)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null) // null | 'new' | note id
+  const [full, setFull] = useState(null) // the opened note, with images
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
 
   useEffect(() => {
     notesApi.list().then((r) => setNotes(r.notes)).catch((e) => toast(e.message, 'error'))
   }, [toast])
+
+  // The list has no images; the editor loads the note in full when it opens.
+  useEffect(() => {
+    if (!editing || editing === 'new') return
+    let stale = false
+    setFull(null) // drop the previously opened note so the editor never shows or saves stale text
+    notesApi.get(editing)
+      .then((r) => { if (!stale) setFull(r.note) })
+      .catch((e) => { if (!stale) { toast(e.message, 'error'); setEditing(null) } })
+    return () => { stale = true }
+  }, [editing, toast])
 
   // Lowercased once per notes change, not once per keystroke; the query is deferred so typing stays responsive.
   const lowered = useMemo(
@@ -105,43 +125,61 @@ export default function Notes() {
     return q ? lowered.filter((e) => e.text.includes(q)).map((e) => e.note) : notes
   }, [notes, lowered, deferredQuery])
 
-  const done = (r) => { setNotes(r.notes); setEditing(null) }
-  const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: done })
+  // Save and delete return only the changed note (or its id); the list is merged, not replaced.
+  const saved = (r) => { setNotes((l) => mergeNote(l, r.note)); setEditing(null) }
+  const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: saved })
   const remove = (id) => {
     if (!confirm('Move this note to the trash?')) return
-    run(() => notesApi.remove(id), { onSuccess: done })
+    run(() => notesApi.remove(id), {
+      onSuccess: (r) => { setNotes((l) => l.filter((x) => x.id !== r.id)); setEditing(null) },
+    })
   }
 
   const importRef = useRef(null)
 
-  function exportNotes() {
-    const data = JSON.stringify({ notes }, null, 2)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-    a.download = `notes-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(a.href)
+  // The list has no images, so export fetches each note in full.
+  async function exportNotes() {
+    try {
+      const all = await Promise.all(notes.map((n) => notesApi.get(n.id).then((r) => r.note)))
+      const data = JSON.stringify({ notes: all }, null, 2)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+      a.download = `notes-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(a.href)
+    } catch (e) { toast(e.message, 'error') }
   }
 
-  // Adds notes from an export file; skips ones identical to an existing note.
+  // Adds notes from an export file; skips ones identical to an existing note. Existing notes carry no images,
+  // so a full note is fetched only when its title, body and image count already match.
   async function importNotes(file) {
     await run(async () => {
       const parsed = JSON.parse(await file.text())
       const list = Array.isArray(parsed) ? parsed : parsed.notes
       if (!Array.isArray(list)) throw new Error('Not a notes export file')
-      const key = (n) => JSON.stringify([n.title || '', n.body || '', n.images || []])
-      const seen = new Set(notes.map(key))
-      let added = 0
-      let r = { notes }
+      const textKey = (n) => JSON.stringify([n.title || '', n.body || ''])
+      const fullKey = (n) => JSON.stringify([n.title || '', n.body || '', n.images || []])
+      const byText = new Map()
+      const remember = (n) => byText.set(textKey(n), [...(byText.get(textKey(n)) ?? []), n])
+      notes.forEach(remember)
+      const added = []
       for (const n of list) {
-        if (seen.has(key(n))) continue
-        seen.add(key(n))
-        r = await notesApi.add({ title: n.title || '', body: n.body || '', pinned: !!n.pinned, images: n.images || [] })
-        added++
+        const images = n.images || []
+        let dup = false
+        for (const e of byText.get(textKey(n)) ?? []) {
+          const count = e.images ? e.images.length : e.imageCount
+          if (count !== images.length) continue
+          const existing = e.images ? e : (await notesApi.get(e.id)).note
+          if (fullKey(existing) === fullKey({ ...n, images })) { dup = true; break }
+        }
+        if (dup) continue
+        const r = await notesApi.add({ title: n.title || '', body: n.body || '', pinned: !!n.pinned, images })
+        added.push(r.note)
+        remember(r.note)
       }
-      toast(`Imported ${added} note${added === 1 ? '' : 's'}`, 'success')
-      return r
-    }, { onSuccess: (r) => setNotes(r.notes) })
+      toast(`Imported ${added.length} note${added.length === 1 ? '' : 's'}`, 'success')
+      return added
+    }, { onSuccess: (added) => setNotes((l) => added.reduce(mergeNote, l)) })
   }
 
   if (!notes) return <Loading />
@@ -165,9 +203,11 @@ export default function Notes() {
       </div>
       {editing && (
         <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : 'Edit note'} onClose={() => setEditing(null)}>
-          <Editor initial={editing === 'new' ? blank : notes.find((x) => x.id === editing)} busy={busy}
-            onSave={(n) => save(editing === 'new' ? null : editing, n)}
-            onDelete={editing === 'new' ? undefined : () => remove(editing)} />
+          {editing === 'new' || full?.id === editing
+            ? <Editor initial={editing === 'new' ? blank : full} busy={busy}
+              onSave={(n) => save(editing === 'new' ? null : editing, n)}
+              onDelete={editing === 'new' ? undefined : () => remove(editing)} />
+            : <Loading />}
         </Dialog>
       )}
       {shown.length === 0
@@ -189,8 +229,8 @@ export default function Notes() {
                     {n.title && <span className="note-card-title">{n.title}</span>}
                   </div>
                 )}
-                {n.images[0] && <img className="note-card-cover" src={n.images[0]} alt="" />}
-                {n.images.length > 1 && <div className="note-card-count">+{n.images.length - 1} more</div>}
+                {n.imageCount > 0 && <img className="note-card-cover" src={notesApi.imageUrl(n.id, 0)} alt="" loading="lazy" />}
+                {n.imageCount > 1 && <div className="note-card-count">+{n.imageCount - 1} more</div>}
                 {n.body && <div className="note-card-body">{n.body}</div>}
               </div>
             ))}

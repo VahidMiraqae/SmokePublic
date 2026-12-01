@@ -24,6 +24,13 @@ public class SessionRepository
             TriggerType = session.TriggerType,
             TriggerConfig = session.TriggerConfig
         });
+        // Keep the job row's last run current; a session older than the stored last run leaves it unchanged.
+        var job = _db.Jobs.Find(session.JobId);
+        if (job != null && string.CompareOrdinal(session.StartTime, job.LastRunAt) >= 0)
+        {
+            job.LastRunAt = session.StartTime;
+            job.LastRunStatus = null;
+        }
         _db.SaveChanges();
         return session.Id;
     }
@@ -35,6 +42,9 @@ public class SessionRepository
         {
             session.Result = result;
             session.EndTime = endTime;
+            var job = _db.Jobs.Find(session.JobId);
+            if (job != null && job.LastRunAt == session.StartTime)
+                job.LastRunStatus = result;
         }
         foreach (var log in taskLogs)
         {
@@ -188,6 +198,8 @@ public class SessionRepository
         using var tx = _db.Database.BeginTransaction();
         _db.TaskLogs.Where(tl => expiredIds.Contains(tl.SessionId)).ExecuteDelete();
         expired.ExecuteDelete();
+        // A job whose newest session was just deleted falls back to its remaining newest session (or none).
+        _db.Database.ExecuteSqlRaw("UPDATE \"Job\" " + AutomationDbContext.JobLastRunSet + " WHERE \"LastRunAt\" < {0}", dateStr);
         tx.Commit();
     }
 

@@ -68,6 +68,7 @@ public class AutomationDbContext : DbContext
             e.HasKey(t => t.Id);
             e.Property(t => t.Type).IsRequired();
             e.Property(t => t.ConfigJson).IsRequired().HasConversion(new JsonStringConverter<TriggerConfig>());
+            e.HasIndex(t => new { t.ChainedJobId, t.ChainedResult }).HasDatabaseName("IX_Trigger_ChainedJobId_ChainedResult");
             e.HasOne<JobEntity>().WithMany().HasForeignKey(t => t.JobId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -90,6 +91,7 @@ public class AutomationDbContext : DbContext
             e.Property(t => t.TaskName).IsRequired();
             e.Property(t => t.StartTime).IsRequired();
             e.Property(t => t.OrderInSession).IsRequired();
+            e.HasIndex(t => t.SessionId).HasDatabaseName("IX_TaskLog_SessionId");
             e.HasOne<SessionEntity>().WithMany().HasForeignKey(t => t.SessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -121,7 +123,51 @@ public class AutomationDbContext : DbContext
 
         if (!columnNames.Contains("NotificationFailureText"))
             Database.ExecuteSqlRaw("ALTER TABLE \"Job\" ADD COLUMN \"NotificationFailureText\" TEXT NULL;");
+
+        if (!columnNames.Contains("LastRunStatus"))
+            Database.ExecuteSqlRaw("ALTER TABLE \"Job\" ADD COLUMN \"LastRunStatus\" TEXT NULL;");
+
+        if (!columnNames.Contains("LastRunAt"))
+            Database.ExecuteSqlRaw("ALTER TABLE \"Job\" ADD COLUMN \"LastRunAt\" TEXT NULL;");
+
+        // Backfill once: jobs with sessions but no stored last run (same rule as the old grouped query: newest StartTime wins).
+        Database.ExecuteSqlRaw($"UPDATE \"Job\" {JobLastRunSet} WHERE \"LastRunAt\" IS NULL AND EXISTS (SELECT 1 FROM \"Session\" s WHERE s.\"JobId\" = \"Job\".\"Id\");");
+
+        columnNames.Clear();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA table_info(\"Trigger\");";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                columnNames.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        if (!columnNames.Contains("ChainedJobId"))
+            Database.ExecuteSqlRaw("ALTER TABLE \"Trigger\" ADD COLUMN \"ChainedJobId\" TEXT NULL;");
+
+        if (!columnNames.Contains("ChainedResult"))
+            Database.ExecuteSqlRaw("ALTER TABLE \"Trigger\" ADD COLUMN \"ChainedResult\" TEXT NULL;");
+
+        // Backfill once from ConfigJson for chained triggers that have no column values yet.
+        var unbackfilled = Triggers.Where(t => t.Type == "Chained" && t.ChainedJobId == null).ToList();
+        if (unbackfilled.Count > 0)
+        {
+            foreach (var trigger in unbackfilled)
+            {
+                trigger.ChainedJobId = trigger.ConfigJson?.ChainedJobId;
+                trigger.ChainedResult = trigger.ConfigJson?.ChainedOnResult;
+            }
+            SaveChanges();
+        }
+
+        Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_Trigger_ChainedJobId_ChainedResult\" ON \"Trigger\" (\"ChainedJobId\", \"ChainedResult\");");
+        Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_TaskLog_SessionId\" ON \"TaskLog\" (\"SessionId\");");
     }
+
+    /// <summary>SET clause that copies the newest session's StartTime and Result onto a Job row.</summary>
+    internal const string JobLastRunSet =
+        "SET \"LastRunAt\" = (SELECT s.\"StartTime\" FROM \"Session\" s WHERE s.\"JobId\" = \"Job\".\"Id\" ORDER BY s.\"StartTime\" DESC LIMIT 1), " +
+        "\"LastRunStatus\" = (SELECT s.\"Result\" FROM \"Session\" s WHERE s.\"JobId\" = \"Job\".\"Id\" ORDER BY s.\"StartTime\" DESC LIMIT 1)";
 
     private class JsonStringConverter<T> : ValueConverter<T, string>
     {
@@ -146,6 +192,8 @@ public class JobEntity
     public string? NotificationSuccessText { get; set; }
     public string? NotificationFailureText { get; set; }
     public bool NotificationWriteToEventLog { get; set; } = false;
+    public string? LastRunStatus { get; set; }
+    public string? LastRunAt { get; set; }
 }
 
 public class TaskEntity
@@ -178,6 +226,8 @@ public class TriggerEntity
     public string JobId { get; set; } = string.Empty;
     public string Type { get; set; } = "Manual";
     public TriggerConfig ConfigJson { get; set; } = new();
+    public string? ChainedJobId { get; set; }
+    public string? ChainedResult { get; set; }
 }
 
 public class SessionEntity

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Smoke.Git.Models;
 using Smoke.Git.Services;
@@ -146,6 +147,7 @@ public class GitManager
         if (state is null) return;
         state.Config.RepositoryDir = directory ?? string.Empty;
         Persist();
+        state.InvalidateRemotes();
         state.Refresh();
     }
 
@@ -177,7 +179,7 @@ public class GitManager
         }
     }
 
-    public object? GetRepoState(string id) => Get(id)?.ToDto();
+    public object? GetRepoState(string id) => Get(id)?.ToDtoOrBusy();
 
     /// <summary>One page of commits for the selected branch, used by infinite scroll.</summary>
     public object? GetCommitPage(string id, int skip, int count, string? query, bool allRefs) => Get(id)?.GetCommitPage(skip, count, query, allRefs);
@@ -231,10 +233,24 @@ public class GitManager
     {
         var state = Get(id);
         if (state is null) return RepoNotFound();
-        var before = state.ReadSnapshot();
-        if (before is not null && state.TryGetCachedDto(before, out var cached))
-            return new { failures = new List<string>(), state = cached };
-        return Run(id, (_, _) => { }, before);
+        // Zero-wait read: while a fetch, pull or push holds the repo lock, answer with the last snapshot marked busy.
+        if (!Monitor.TryEnter(state))
+        {
+            var busy = state.BusyDto();
+            if (busy is not null) return new { failures = new List<string>(), state = busy };
+            Monitor.Enter(state); // nothing built yet to show: wait as before
+        }
+        try
+        {
+            var before = state.ReadSnapshot();
+            if (before is not null && state.TryGetCachedDto(before, out var cached))
+                return new { failures = new List<string>(), state = cached };
+            return Run(id, (_, _) => { }, before);
+        }
+        finally
+        {
+            Monitor.Exit(state);
+        }
     }
 
     public object SetFilter(string id, string filter)
@@ -1064,6 +1080,10 @@ public class GitManager
         // Last DTO built by the periodic refresh, and the snapshot signature it was built under.
         private string? _cachedSignature;
         private object? _cachedDto;
+        // Last DTO built by ToDto, kept across InvalidateDto so a busy read can return it.
+        private volatile Dictionary<string, object?>? _lastDto;
+        // Remote list from `git remote -v`; cleared by any action (RunGuarded) and by InvalidateRemotes.
+        private List<(string Name, string Url)>? _remotesCache;
 
         // Commit pages are cached per ref snapshot. The page polls every 5 s; while no branch or
         // remote ref moves, the same log is served from here instead of spawning git again.
@@ -1087,7 +1107,24 @@ public class GitManager
         /// <summary>Runs one command with a per-repo lock so concurrent UI actions can't interleave.</summary>
         public void RunGuarded(Action work)
         {
-            lock (this) work();
+            lock (this)
+            {
+                // Any action may change remotes (add, remove, rename, fetch, ...); the next Refresh re-reads them.
+                _remotesCache = null;
+                work();
+            }
+        }
+
+        public void InvalidateRemotes()
+        {
+            lock (this) _remotesCache = null;
+        }
+
+        /// <summary>The last built DTO marked busy: true, or null when none has been built yet.</summary>
+        public Dictionary<string, object?>? BusyDto()
+        {
+            var last = _lastDto;
+            return last is null ? null : new Dictionary<string, object?>(last) { ["busy"] = true };
         }
 
         public GitBranch? CheckedOut() => Branches.FirstOrDefault(b => b.IsCheckedout);
@@ -1185,8 +1222,9 @@ public class GitManager
             {
                 Repo = new GitRepo(Config.RepositoryDir ?? string.Empty);
                 InvalidateDto();
-                // One `git remote -v` serves both the origin parse and the DTO's remote list.
-                Remotes = Repo.IsValid ? Repo.GetRemotes() : new List<(string Name, string Url)>();
+                // One `git remote -v` serves both the origin parse and the DTO's remote list, and is cached until the next action.
+                _remotesCache = Repo.IsValid ? _remotesCache ?? Repo.GetRemotes() : null;
+                Remotes = _remotesCache ?? new List<(string Name, string Url)>();
                 RemoteInfo = Repo.IsValid ? GitRemoteParser.Parse(Remotes.FirstOrDefault(r => r.Name == "origin").Url) : null;
 
                 if (!Repo.IsValid)
@@ -1384,39 +1422,62 @@ public class GitManager
             name = string.IsNullOrWhiteSpace(Config.DisplayName) ? Path.GetFileName(Config.RepositoryDir) : Config.DisplayName,
         };
 
-        public object ToDto()
+        /// <summary>Full detail. <c>busy</c> is false here; a busy read returns <see cref="BusyDto"/> instead.</summary>
+        public Dictionary<string, object?> ToDto()
         {
             lock (this)
             {
                 var filtered = Filtered();
                 var pinned = filtered.Where(b => b.IsPinned).Select(BranchDto).ToList();
 
-                return new
+                var dto = new Dictionary<string, object?>
                 {
-                    id = Config.Id,
-                    name = string.IsNullOrWhiteSpace(Config.DisplayName) ? Path.GetFileName(Config.RepositoryDir) : Config.DisplayName,
-                    repositoryDir = Config.RepositoryDir,
-                    developerName = Config.DeveloperName,
-                    isValid = Repo.IsValid,
-                    filter = Filter,
-                    canCreateMergeRequest = RemoteInfo is not null && RemoteInfo.Provider != GitHostProvider.Unknown,
-                    isInOperation = OperationState != GitOperationState.None,
-                    operationLabel = OperationLabel(),
-                    showContinueButton = OperationState is GitOperationState.Rebasing or GitOperationState.CherryPicking or GitOperationState.Reverting,
-                    showSkipButton = OperationState == GitOperationState.Rebasing,
-                    selectedBranch = SelectedBranch ?? CheckedOut()?.Name,
-                    checkedOutBranch = CheckedOut()?.Name,
-                    isDetached = IsDetached,
-                    conflictedFiles = Repo.GetConflictedFiles(),
+                    ["id"] = Config.Id,
+                    ["name"] = string.IsNullOrWhiteSpace(Config.DisplayName) ? Path.GetFileName(Config.RepositoryDir) : Config.DisplayName,
+                    ["repositoryDir"] = Config.RepositoryDir,
+                    ["developerName"] = Config.DeveloperName,
+                    ["isValid"] = Repo.IsValid,
+                    ["filter"] = Filter,
+                    ["canCreateMergeRequest"] = RemoteInfo is not null && RemoteInfo.Provider != GitHostProvider.Unknown,
+                    ["isInOperation"] = OperationState != GitOperationState.None,
+                    ["operationLabel"] = OperationLabel(),
+                    ["showContinueButton"] = OperationState is GitOperationState.Rebasing or GitOperationState.CherryPicking or GitOperationState.Reverting,
+                    ["showSkipButton"] = OperationState == GitOperationState.Rebasing,
+                    ["selectedBranch"] = SelectedBranch ?? CheckedOut()?.Name,
+                    ["checkedOutBranch"] = CheckedOut()?.Name,
+                    ["isDetached"] = IsDetached,
+                    ["conflictedFiles"] = Repo.GetConflictedFiles(),
                     // During a rebase "ours" is the branch being rebased onto, "theirs" the commit being replayed.
-                    oursLabel = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",
-                    theirsLabel = OperationState == GitOperationState.Rebasing ? "Keep replayed commit" : "Keep incoming",
-                    remotes = Remotes.Select(r => new { name = r.Name, url = r.Url }).ToList(),
-                    pinned = pinned,
-                    tree = BuildTree(),
-                    commits = Commits(),
-                    lastMergeRequestTargetBranch = Config.LastMergeRequestTargetBranch,
+                    ["oursLabel"] = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",
+                    ["theirsLabel"] = OperationState == GitOperationState.Rebasing ? "Keep replayed commit" : "Keep incoming",
+                    ["remotes"] = Remotes.Select(r => new { name = r.Name, url = r.Url }).ToList(),
+                    ["pinned"] = pinned,
+                    ["tree"] = BuildTree(),
+                    ["commits"] = Commits(),
+                    ["lastMergeRequestTargetBranch"] = Config.LastMergeRequestTargetBranch,
+                    ["busy"] = false,
                 };
+                _lastDto = dto;
+                return dto;
+            }
+        }
+
+        /// <summary>Read path that never waits behind a write: when the repo lock is held, returns the last DTO marked busy.</summary>
+        public object ToDtoOrBusy()
+        {
+            if (!Monitor.TryEnter(this))
+            {
+                var busy = BusyDto();
+                if (busy is not null) return busy;
+                Monitor.Enter(this); // nothing built yet to show: wait as before
+            }
+            try
+            {
+                return ToDto();
+            }
+            finally
+            {
+                Monitor.Exit(this);
             }
         }
 
