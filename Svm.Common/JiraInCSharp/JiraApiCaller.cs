@@ -137,17 +137,70 @@ public class JiraApiCaller
         return result;
     }
 
+    // Avatar cache, per caller instance (so a new login or host never sees another host's bytes).
+    // Only successful, non-empty responses are stored; failures are retried on the next request.
+    private const int AvatarCacheMaxEntries = 200;
+    private const long AvatarCacheMaxTotalBytes = 32L * 1024 * 1024;
+    private const int AvatarCacheMaxEntryBytes = 512 * 1024;
+    private static readonly TimeSpan AvatarCacheTtl = TimeSpan.FromHours(1);
+    private sealed record CachedBinary(byte[] Bytes, string ContentType, DateTime ExpiresUtc);
+    private readonly Dictionary<string, CachedBinary> _avatarCache = new();
+    private readonly object _avatarCacheLock = new();
+    private long _avatarCacheBytes;
+
     /// <summary>Fetches an instance URL with the stored credentials and returns the raw
     /// bytes plus content type. Used to proxy avatars, which a browser cannot
-    /// authenticate for on a private instance.</summary>
+    /// authenticate for on a private instance. Results are cached by URL for a short TTL.</summary>
     public async Task<(byte[] Bytes, string ContentType)> GetBinaryAsync(string url)
     {
+        lock (_avatarCacheLock)
+        {
+            if (_avatarCache.TryGetValue(url, out var hit) && hit.ExpiresUtc > DateTime.UtcNow)
+                return (hit.Bytes, hit.ContentType);
+        }
+
         var res = await SendAsync(HttpMethod.Get, url, acceptJson: false);
         if (!res.IsSuccessStatusCode) return (Array.Empty<byte>(), string.Empty);
 
         var bytes = await res.Content.ReadAsByteArrayAsync();
         var contentType = res.Content.Headers.ContentType?.MediaType ?? "image/png";
+        StoreAvatar(url, bytes, contentType);
         return (bytes, contentType);
+    }
+
+    private void StoreAvatar(string url, byte[] bytes, string contentType)
+    {
+        if (bytes.Length == 0 || bytes.Length > AvatarCacheMaxEntryBytes) return;
+
+        lock (_avatarCacheLock)
+        {
+            RemoveAvatar(url);
+            var now = DateTime.UtcNow;
+
+            if (_avatarCache.Count >= AvatarCacheMaxEntries || _avatarCacheBytes + bytes.Length > AvatarCacheMaxTotalBytes)
+            {
+                // Drop expired entries first, then the oldest (fixed TTL, so earliest expiry = oldest).
+                foreach (var key in _avatarCache.Where(kv => kv.Value.ExpiresUtc <= now).Select(kv => kv.Key).ToList())
+                    RemoveAvatar(key);
+
+                while (_avatarCache.Count > 0 &&
+                       (_avatarCache.Count >= AvatarCacheMaxEntries || _avatarCacheBytes + bytes.Length > AvatarCacheMaxTotalBytes))
+                {
+                    var oldest = _avatarCache.OrderBy(kv => kv.Value.ExpiresUtc).First().Key;
+                    RemoveAvatar(oldest);
+                }
+            }
+
+            _avatarCache[url] = new CachedBinary(bytes, contentType, now + AvatarCacheTtl);
+            _avatarCacheBytes += bytes.Length;
+        }
+    }
+
+    // Caller must hold _avatarCacheLock.
+    private void RemoveAvatar(string url)
+    {
+        if (!_avatarCache.Remove(url, out var old)) return;
+        _avatarCacheBytes -= old.Bytes.Length;
     }
 
     /// <summary>
@@ -191,34 +244,50 @@ public class JiraApiCaller
         const int pageSize = 500;
         const int maxPages = 40;
 
-        var all = new List<JiraWorklog>();
+        var url = $"{BaseUrl}/rest/api/2/issue/{Uri.EscapeDataString(issueKey)}/worklog";
         var options = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             Converters = { new CustomDateTimeConverter() }
         };
 
-        var startAt = 0;
+        // The first page tells us the total and the page size the server actually honours.
+        var first = await FetchWorklogPageAsync(url, 0, pageSize, options);
+        if (first?.Worklogs is not { Length: > 0 } firstItems) return (new List<JiraWorklog>(), false);
+        var size = firstItems.Length;
+
+        // Recent entries sit on the last pages (Jira lists worklogs oldest first), so walk
+        // backwards from the end and stop at the first page with nothing started since `since`.
+        var newestFirst = new List<JiraWorklog[]>();
         var complete = false;
-        for (var page = 0; page < maxPages; page++)
+        for (var start = ((first.Total - 1) / size) * size; ; start -= size)
         {
-            var res = await SendAsync(HttpMethod.Get,
-                $"{BaseUrl}/rest/api/2/issue/{Uri.EscapeDataString(issueKey)}/worklog" +
-                $"?startAt={startAt}&maxResults={pageSize}");
-            if (!res.IsSuccessStatusCode) break;
+            if (newestFirst.Count >= maxPages) break;
 
-            var pageData = await res.FromJsonToObject<WorklogField>(options: options);
-            var items = pageData?.Worklogs;
-            if (items is null || items.Length == 0) break;
+            var page = start == 0 ? firstItems : (await FetchWorklogPageAsync(url, start, size, options))?.Worklogs;
+            if (page is not { Length: > 0 }) break;
 
-            foreach (var w in items) all.Add(w);
-            startAt += items.Length;
-            if (pageData!.Total <= startAt) { complete = true; break; }
+            newestFirst.Add(page);
+            if (start == 0 || !page.Any(w => w.Started >= since)) { complete = true; break; }
         }
 
         // Filter locally: the server-side startedAfter parameter is not
         // honoured by every Jira version (ours ignored it and returned all).
-        return (all.Where(w => w.Started >= since).ToList(), complete);
+        // Oldest first, as before.
+        var result = new List<JiraWorklog>();
+        for (var i = newestFirst.Count - 1; i >= 0; i--)
+            foreach (var w in newestFirst[i])
+                if (w.Started >= since) result.Add(w);
+
+        return (result, complete);
+    }
+
+    private async Task<WorklogField?> FetchWorklogPageAsync(string url, int startAt, int maxResults, JsonSerializerOptions options)
+    {
+        var res = await SendAsync(HttpMethod.Get, $"{url}?startAt={startAt}&maxResults={maxResults}");
+        if (!res.IsSuccessStatusCode) return null;
+
+        return await res.FromJsonToObject<WorklogField>(options: options);
     }
 
 

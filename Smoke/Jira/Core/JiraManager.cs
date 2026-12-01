@@ -225,11 +225,11 @@ public class JiraManager : IDisposable
             await SeedColorPaletteAsync(host);
             await SeedCustomFieldsAsync();
         }
-        else if ((_settings.CustomFields?.Count ?? 0) == 0)
+        else if ((_settings.CustomFields?.Count ?? 0) == 0 || CustomFieldsAreStale())
         {
-            // Users who were already logged in when this feature arrived never hit
-            // the host-change branch above, so backfill the catalog once. The seeder
-            // bails on an empty metadata response, keeping this idempotent and safe.
+            // Backfills the catalog for users who were already logged in when this feature
+            // arrived, and refetches it about once a day so newly added Jira fields appear.
+            // The seeder bails on an empty metadata response, keeping this idempotent and safe.
             await SeedCustomFieldsAsync();
         }
 
@@ -320,6 +320,9 @@ public class JiraManager : IDisposable
     private static readonly System.Text.RegularExpressions.Regex HexColor =
         new("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    private bool CustomFieldsAreStale() =>
+        _settings.CustomFieldsFetchedAtUtc is not { } fetchedAt || DateTime.UtcNow - fetchedAt > TimeSpan.FromHours(24);
+
     /// <summary>Fetches this host's custom fields and stores them as optional columns.
     /// Kept separate from the colour palette so a metadata failure here leaves the
     /// previously discovered fields intact.</summary>
@@ -338,6 +341,7 @@ public class JiraManager : IDisposable
                 _settings.CustomFields = fields
                     .Select(f => new CustomField { Id = f.Id, Name = f.Name, Type = f.Type })
                     .ToList();
+                _settings.CustomFieldsFetchedAtUtc = DateTime.UtcNow;
             }
 
             SaveSettingsLocked();
@@ -582,22 +586,36 @@ public class JiraManager : IDisposable
         // Start from yesterday so entries just after local midnight are included.
         var since = DateTime.Now.Date.AddDays(-1);
 
-        foreach (var issue in issues)
+        // Issues are independent; a small gate keeps the Jira load bounded.
+        using var gate = new SemaphoreSlim(4);
+        var tasks = issues.Select(async issue =>
         {
             var worklog = issue.Fields.Worklog;
-            if (worklog is null || string.IsNullOrEmpty(issue.Key)) continue;
+            if (worklog is null || string.IsNullOrEmpty(issue.Key)) return;
 
             // The embedded page already covers every entry - nothing to fetch.
-            if (worklog.Worklogs is not null && worklog.Worklogs.Length >= worklog.Total) continue;
+            if (worklog.Worklogs is not null && worklog.Worklogs.Length >= worklog.Total) return;
 
             // A failed or short page means the list is partial: keep the embedded page rather than undercount.
-            var (recent, complete) = await caller.GetWorklogsStartedAfterAsync(issue.Key, since);
-            if (!complete || recent.Count == 0) continue;
+            (List<JiraWorklog> Worklogs, bool Complete) fetched;
+            await gate.WaitAsync();
+            try
+            {
+                fetched = await caller.GetWorklogsStartedAfterAsync(issue.Key, since);
+            }
+            finally
+            {
+                gate.Release();
+            }
+
+            var (recent, complete) = fetched;
+            if (!complete || recent.Count == 0) return;
 
             worklog.Worklogs = recent.ToArray();
             worklog.Total = recent.Count;
             worklog.MaxResults = recent.Count;
-        }
+        });
+        await Task.WhenAll(tasks);
     }
 
     private void Merge(JiraIssue[] issues)

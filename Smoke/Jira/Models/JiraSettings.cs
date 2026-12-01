@@ -26,6 +26,9 @@ public class JiraSettings
     /// Seeded once per host alongside the colour palette.</summary>
     public List<CustomField> CustomFields { get; set; } = new();
 
+    /// <summary>When CustomFields was last fetched (UTC). Null in older files; the catalog is refetched once it is older than a day.</summary>
+    public DateTime? CustomFieldsFetchedAtUtc { get; set; }
+
     /// <summary>Column key to display-variant index, chosen by clicking a header.</summary>
     public Dictionary<string, int> ColumnViews { get; set; } = new();
 
