@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Smoke.Data;
+
 namespace Smoke.Services;
 
 /// <summary>Icon shape: says which kind of thing the indicator is. Chosen by the sending app.</summary>
@@ -49,17 +52,58 @@ public static class TopBarStore
     private const int MaxMessages = 20;
     private const int MaxTextLength = 200;
     private const string MessageOwner = "message";
+    private const string MutedKey = "ashort.topbar.muted";
 
     private static readonly object Gate = new();
     private static readonly List<TopBarIndicator> Items = new();
+    private static HashSet<string>? _muted;
 
     public static event Action? Changed;
 
-    /// <summary>Live indicators (expired ones are left out), in the order they were first set.</summary>
+    /// <summary>Live indicators (expired ones and those of muted owners are left out), in the order they were first set.</summary>
     public static IReadOnlyList<TopBarIndicator> Snapshot()
     {
         var now = DateTime.Now;
-        lock (Gate) return Items.Where(i => Live(i, now)).ToList();
+        lock (Gate)
+        {
+            var muted = Muted();
+            return Items.Where(i => Live(i, now) && !muted.Contains(i.Owner)).ToList();
+        }
+    }
+
+    /// <summary>Owners whose indicators the user has hidden from the top bar (for example "prayer").</summary>
+    public static IReadOnlyList<string> MutedOwners()
+    {
+        lock (Gate) return Muted().OrderBy(o => o, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Shows or hides one owner's indicators on the top bar. The indicators themselves are kept.</summary>
+    public static void SetMuted(string owner, bool muted)
+    {
+        lock (Gate)
+        {
+            var set = Muted();
+            if (muted ? !set.Add(owner) : !set.Remove(owner)) return;
+            KvStore.Put(MutedKey, JsonSerializer.SerializeToElement(set.OrderBy(o => o, StringComparer.Ordinal).ToList()));
+        }
+        Changed?.Invoke();
+    }
+
+    // Called under Gate. Loads the saved list once.
+    private static HashSet<string> Muted()
+    {
+        if (_muted is not null) return _muted;
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (value, _) = KvStore.Get(MutedKey);
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var e in value.EnumerateArray())
+            {
+                if (e.ValueKind == JsonValueKind.String) set.Add(e.GetString()!);
+            }
+        }
+        _muted = set;
+        return set;
     }
 
     public static TopBarIndicator? Find(string key)

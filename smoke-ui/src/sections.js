@@ -58,5 +58,11 @@ export const settingsLinks = [
   { to: '/lan', label: 'LAN access', icon: Share2 },
 ]
 
+// Sections that send indicators to the top bar. Each gets an on/off setting in the Settings dialog.
+export const topbarSections = [
+  { owner: 'prayer', label: 'Prayer' },
+  { owner: 'usage', label: 'Usage' },
+]
+
 // Every destination, for the command palette.
 export const navLinks = [homeLink, ...navGroups.flatMap((g) => g.links), ...settingsLinks]

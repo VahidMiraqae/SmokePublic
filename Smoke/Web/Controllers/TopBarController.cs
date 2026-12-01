@@ -15,6 +15,11 @@ public class TopBarOwnerRequest
     public string? Name { get; set; }
 }
 
+public class TopBarNotifyRequest
+{
+    public bool Enabled { get; set; }
+}
+
 public class TopBarProgressBandRequest
 {
     public int UpTo { get; set; }
@@ -209,6 +214,22 @@ public class TopBarController : ControllerBase
 
     [HttpGet("/api/topbar/indicators")]
     public IActionResult List() => Ok(TopBarStore.Snapshot());
+
+    // Owners (sections) whose indicators are hidden from the top bar.
+    [HttpGet("/api/topbar/notify")]
+    public IActionResult GetNotify() => Ok(new { muted = TopBarStore.MutedOwners() });
+
+    // Turns one owner's top bar indicators on or off. Enabled = true shows them.
+    [HttpPut("/api/topbar/notify/{owner}")]
+    public IActionResult SetNotify(string owner, [FromBody] TopBarNotifyRequest request)
+    {
+        if (!TopBarOwners.IsValidName(owner))
+        {
+            return BadRequest(new { ok = false, error = "Unknown owner name." });
+        }
+        TopBarStore.SetMuted(owner, !request.Enabled);
+        return Ok(new { ok = true, muted = TopBarStore.MutedOwners() });
+    }
 
     // Checks the key format, the token, and that the key belongs to the token's owner.
     private (string? Owner, IActionResult? Error) Authorize(string key, string? token)

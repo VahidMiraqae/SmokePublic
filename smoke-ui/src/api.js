@@ -100,6 +100,9 @@ export const smokeApi = {
   getToastMessage: (messageId) => request(backends.smoke, `/api/toast/messages/${messageId}`),
   postTopbar: (text, level = 'info') =>
     request(backends.smoke, '/api/topbar', { method: 'POST', body: JSON.stringify({ text, level }) }),
+  getTopbarNotify: () => request(backends.smoke, '/api/topbar/notify'),
+  setTopbarNotify: (owner, enabled) =>
+    request(backends.smoke, `/api/topbar/notify/${owner}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
 // --- Hoster client (runs on the Smoke backend) ---
