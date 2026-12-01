@@ -6,6 +6,7 @@ import { kvGet, kvRefresh } from '../lib/serverStore.js'
 import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../lib/usagePlanner.js'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
+import { usePollWhenVisible } from '../lib/usePolling.js'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 const title = { fontWeight: 600, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }
@@ -82,15 +83,15 @@ export function TimeWidget() {
   const [error, setError] = useState('')
   const [fetchedAt, setFetchedAt] = useState(0)
   const [now, setNow] = useState(Date.now())
+  const load = () => timeTrackerApi.status()
+    .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
+    .catch((e) => setError(e.message))
   useEffect(() => {
-    const load = () => timeTrackerApi.status()
-      .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
-      .catch((e) => setError(e.message))
     load()
-    const a = setInterval(load, 15000)
     const b = setInterval(() => setNow(Date.now()), 1000)
-    return () => { clearInterval(a); clearInterval(b) }
+    return () => clearInterval(b)
   }, [])
+  usePollWhenVisible(load, 15000)
   const since = (now - fetchedAt) / 1000
   const STATUS = ['Not started', 'Working', 'On break', 'Day ended']
   return (

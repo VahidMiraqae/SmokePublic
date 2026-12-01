@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Search, Download, Upload } from 'lucide-react'
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -93,11 +93,17 @@ export default function Notes() {
     notesApi.list().then((r) => setNotes(r.notes)).catch((e) => toast(e.message, 'error'))
   }, [toast])
 
+  // Lowercased once per notes change, not once per keystroke; the query is deferred so typing stays responsive.
+  const lowered = useMemo(
+    () => (notes ?? []).map((n) => ({ note: n, text: `${n.title}\n${n.body}`.toLowerCase() })),
+    [notes],
+  )
+  const deferredQuery = useDeferredValue(query)
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!notes) return []
-    return q ? notes.filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(q)) : notes
-  }, [notes, query])
+    return q ? lowered.filter((e) => e.text.includes(q)).map((e) => e.note) : notes
+  }, [notes, lowered, deferredQuery])
 
   const done = (r) => { setNotes(r.notes); setEditing(null) }
   const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: done })

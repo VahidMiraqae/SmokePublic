@@ -45,7 +45,8 @@ export default function Hoster() {
   const refresh = useCallback(async () => {
     try {
       const data = await hosterApi.getState()
-      setState(data.state)
+      // Keep the previous object when nothing changed, so an SSE state message does not re-render the page.
+      setState((prev) => (prev && JSON.stringify(prev) === JSON.stringify(data.state) ? prev : data.state))
       setSelectedPort((prev) => {
         if (prev && data.state.ports.some((p) => p.port === prev)) return prev
         return data.state.ports[0]?.port ?? null

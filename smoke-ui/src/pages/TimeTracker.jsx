@@ -18,11 +18,30 @@ const hms = (sec) => {
 const big = { fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 
+// The running counters tick every second. Only this child re-renders on each tick, not the page.
+function RunningCounters({ snap, fetchedAt }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const b = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(b)
+  }, [])
+
+  // The snapshot is a moment in time; tick the running counter locally between refreshes.
+  const since = (now - fetchedAt) / 1000
+  const work = snap.totalWorkSeconds + (snap.status === 1 ? since : 0)
+  const brk = snap.totalBreakSeconds + (snap.status === 2 ? since : 0)
+  return (
+    <>
+      <div style={card}><div className="text-secondary">Worked today</div><div style={big}>{hms(work)}</div></div>
+      <div style={card}><div className="text-secondary">Breaks ({snap.breakCount})</div><div style={big}>{hms(brk)}</div></div>
+    </>
+  )
+}
+
 export default function TimeTracker() {
   const [snap, setSnap] = useState(null)
   const [fetchedAt, setFetchedAt] = useState(0)
   const [error, setError] = useState('')
-  const [now, setNow] = useState(Date.now())
 
   const load = () => timeTrackerApi.status()
     .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
@@ -31,16 +50,11 @@ export default function TimeTracker() {
   useEffect(() => {
     load()
     const a = setInterval(load, 15000)
-    const b = setInterval(() => setNow(Date.now()), 1000)
-    return () => { clearInterval(a); clearInterval(b) }
+    return () => clearInterval(a)
   }, [])
 
   if (!snap && !error) return <Loading label="time tracker" />
 
-  // The snapshot is a moment in time; tick the running counter locally between refreshes.
-  const since = (now - fetchedAt) / 1000
-  const work = snap ? snap.totalWorkSeconds + (snap.status === 1 ? since : 0) : 0
-  const brk = snap ? snap.totalBreakSeconds + (snap.status === 2 ? since : 0) : 0
   const [label, color] = snap ? STATUS[snap.status] || ['Unknown', '#6b7280'] : []
 
   return (
@@ -54,8 +68,7 @@ export default function TimeTracker() {
       {snap && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
           <div style={card}><div className="text-secondary">Status</div><div style={{ ...big, color }}>{label}</div></div>
-          <div style={card}><div className="text-secondary">Worked today</div><div style={big}>{hms(work)}</div></div>
-          <div style={card}><div className="text-secondary">Breaks ({snap.breakCount})</div><div style={big}>{hms(brk)}</div></div>
+          <RunningCounters snap={snap} fetchedAt={fetchedAt} />
           <div style={card}>
             <div className="text-secondary">Day started</div>
             <div style={big}>{snap.dayStartUtc ? new Date(utc(snap.dayStartUtc)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>

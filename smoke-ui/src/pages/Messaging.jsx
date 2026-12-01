@@ -15,6 +15,16 @@ import { messagingApi } from '../api.js'
 
 const STATUS_LABEL = { sending: 'Sending…', sent: 'Sent', failed: 'Not delivered', received: '' }
 
+// True when a poll returned the same messages in the same order, so the previous array can be kept.
+function sameMessages(a, b) {
+  if (a.length !== b.length) return false
+  return a.every((m, i) => {
+    const n = b[i]
+    const keys = Object.keys(m)
+    return keys.length === Object.keys(n).length && keys.every((k) => m[k] === n[k])
+  })
+}
+
 export default function Messaging() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
@@ -35,7 +45,7 @@ export default function Messaging() {
 
   const loadThread = (peerId) => {
     if (!peerId) return Promise.resolve()
-    return messagingApi.thread(peerId).then((r) => setMessages(r.messages)).catch(() => {})
+    return messagingApi.thread(peerId).then((r) => setMessages((prev) => (sameMessages(prev, r.messages) ? prev : r.messages))).catch(() => {})
   }
 
   useEffect(() => { loadState(); loadThreads() }, [])
