@@ -17,7 +17,12 @@ public class TriggerManager : IHostedService, IDisposable
     private readonly Dictionary<string, FileSystemWatcher> _fsWatchers = new();
     private readonly Dictionary<string, Timer> _fsDebounceTimers = new();
     private readonly Dictionary<string, List<FileSystemChange>> _fsChanges = new();
+    private readonly Dictionary<string, DateTime> _fsWindowStartUtc = new();
     private readonly object _lock = new();
+
+    private const int MaxTimerDelayMs = int.MaxValue;
+    private static readonly TimeSpan MaxFileSystemDebounceWait = TimeSpan.FromSeconds(30);
+    private const int MaxPendingFileSystemChanges = 1000;
 
     public TriggerManager(IServiceScopeFactory scopeFactory, ILogger<TriggerManager> logger)
     {
@@ -203,19 +208,52 @@ public class TriggerManager : IHostedService, IDisposable
             var next = expression.GetNextOccurrence(now, TimeZoneInfo.Utc);
             if (next == null) return;
 
-            var delay = next.Value - now;
-            if (delay.TotalMilliseconds < 0) delay = TimeSpan.Zero;
-            if (delay.TotalMilliseconds > int.MaxValue) delay = TimeSpan.FromMilliseconds(int.MaxValue);
-
-            var timer = new Timer(async _ => await OnCronFired(jobId), null, delay, Timeout.InfiniteTimeSpan);
-
-            lock (_lock) { _cronTimers[jobId] = timer; }
+            ArmDueTimer(jobId, next.Value, () => OnCronFired(jobId));
             _logger.LogInformation("Scheduled cron for job {JobId}: next at {NextTime}", jobId, next.Value);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Invalid cron for job {JobId}: {Cron}", jobId, cronExpression);
         }
+    }
+
+    // Arms a timer for dueUtc. Delays beyond the Timer limit are re-armed in chunks, and the
+    // callback only fires once UtcNow has reached dueUtc.
+    private void ArmDueTimer(string jobId, DateTime dueUtc, Func<Task> onDue)
+    {
+        Timer? timer = null;
+        timer = new Timer(_ => OnDueTimerElapsed(jobId, timer, dueUtc, onDue), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        lock (_lock)
+        {
+            _cronTimers[jobId] = timer;
+            timer.Change(GetChunkedDelay(dueUtc), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnDueTimerElapsed(string jobId, Timer? timer, DateTime dueUtc, Func<Task> onDue)
+    {
+        lock (_lock)
+        {
+            // Stop if this timer was unscheduled or replaced in the meantime.
+            if (!_cronTimers.TryGetValue(jobId, out var current) || current != timer) return;
+
+            if (DateTime.UtcNow < dueUtc)
+            {
+                timer!.Change(GetChunkedDelay(dueUtc), Timeout.InfiniteTimeSpan);
+                return;
+            }
+        }
+
+        _ = onDue();
+    }
+
+    private static TimeSpan GetChunkedDelay(DateTime dueUtc)
+    {
+        var remaining = dueUtc - DateTime.UtcNow;
+        if (remaining.TotalMilliseconds <= 0) return TimeSpan.Zero;
+        if (remaining.TotalMilliseconds > MaxTimerDelayMs) return TimeSpan.FromMilliseconds(MaxTimerDelayMs);
+        return remaining;
     }
 
     private async Task OnCronFired(string jobId)
@@ -313,6 +351,14 @@ public class TriggerManager : IHostedService, IDisposable
             }
 
             changes.Add(change);
+            if (changes.Count > MaxPendingFileSystemChanges)
+                changes.RemoveRange(0, changes.Count - MaxPendingFileSystemChanges);
+
+            var now = DateTime.UtcNow;
+            // A new window starts when no debounce timer is pending for this job.
+            if (!_fsDebounceTimers.ContainsKey(jobId))
+                _fsWindowStartUtc[jobId] = now;
+            var forcedAt = _fsWindowStartUtc[jobId] + MaxFileSystemDebounceWait;
 
             if (_fsDebounceTimers.TryGetValue(jobId, out var existing))
             {
@@ -320,14 +366,18 @@ public class TriggerManager : IHostedService, IDisposable
                 _fsDebounceTimers.Remove(jobId);
             }
 
+            var wait = TimeSpan.FromSeconds(cooldownSeconds);
+            var untilForced = forcedAt - now;
+            if (untilForced < wait) wait = untilForced < TimeSpan.Zero ? TimeSpan.Zero : untilForced;
+
             var debounceTimer = new Timer(
                 _ => FireFileSystemJob(jobId),
                 null,
-                TimeSpan.FromSeconds(cooldownSeconds),
+                wait,
                 Timeout.InfiniteTimeSpan);
 
             _fsDebounceTimers[jobId] = debounceTimer;
-            _logger.LogDebug("File system event debounced for job {JobId}; will fire after {Cooldown}s of quiet", jobId, cooldownSeconds);
+            _logger.LogDebug("File system event debounced for job {JobId}; will fire after {Wait}s (cooldown {Cooldown}s, max wait {MaxWait}s)", jobId, wait.TotalSeconds, cooldownSeconds, MaxFileSystemDebounceWait.TotalSeconds);
         }
     }
 
@@ -385,15 +435,7 @@ public class TriggerManager : IHostedService, IDisposable
             return;
         }
 
-        if (delay.TotalMilliseconds > int.MaxValue)
-            delay = TimeSpan.FromMilliseconds(int.MaxValue);
-
-        var timer = new Timer(async _ =>
-        {
-            await FireJobAsync(jobId, "OneTime");
-        }, null, delay, Timeout.InfiniteTimeSpan);
-
-        lock (_lock) { _cronTimers[jobId] = timer; }
+        ArmDueTimer(jobId, runAt.ToUniversalTime(), () => FireJobAsync(jobId, "OneTime"));
         _logger.LogInformation("Scheduled one-time trigger for job {JobId} at {Time}", jobId, runAt);
     }
 

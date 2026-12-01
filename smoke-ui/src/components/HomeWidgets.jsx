@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy } from 'lucide-react'
 import { timeTrackerApi } from '../api.js'
-import { kvGet } from '../lib/serverStore.js'
+import { kvGet, kvRefresh } from '../lib/serverStore.js'
 import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../lib/usagePlanner.js'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
@@ -28,7 +28,10 @@ function Widget({ name, to, children }) {
 export function UsageWidget() {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30 * 1000)
+    // Same refresh as the Usage page: pick up reports and saves made elsewhere, on mount and every 30 seconds.
+    const refresh = () => kvRefresh(USAGE_KEY).then(() => setNow(Date.now()))
+    refresh()
+    const t = setInterval(refresh, 30 * 1000)
     return () => clearInterval(t)
   }, [])
   const saved = kvGet(USAGE_KEY, {})

@@ -161,6 +161,9 @@ namespace Smoke.Hoster.Services
         {
             if (_owned.TryRemove(port, out var owned))
             {
+                // Let the redirected output/error events drain (the process has exited) so the
+                // last lines, e.g. a crash trace, reach the log before the writer is closed.
+                owned.Process.WaitForExit();
                 lock (owned.LogLock)
                 {
                     owned.Closed = true;

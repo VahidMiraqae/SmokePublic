@@ -47,15 +47,16 @@ namespace Smoke.Hoster.Services
                 using var process = Process.Start(psi);
                 if (process == null) return null;
 
-                string stdout = process.StandardOutput.ReadToEnd();
-                process.StandardError.ReadToEnd();
-                if (!process.WaitForExit(5000))
+                // Read both streams concurrently so the timeout below can fire while git holds stdout open.
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
+                var stderrTask = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(5000) || !Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 5000))
                 {
                     try { process.Kill(entireProcessTree: true); } catch { }
                     return null;
                 }
 
-                return process.ExitCode == 0 ? stdout : null;
+                return process.ExitCode == 0 ? stdoutTask.Result : null;
             }
             catch
             {

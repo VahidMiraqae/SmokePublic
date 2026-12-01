@@ -19,8 +19,9 @@ public class WinRarAgent(string rarExePath)
     /// <param name="archivePath">Full output archive path (e.g. C:\out\archive.rar).</param>
     /// <param name="sourceFolder">Folder whose contents will be archived (archive contents will be the files/folders inside this folder).</param>
     /// <param name="password">Optional password, null/empty for none.</param>
-    /// <returns>Exit code from rar.exe. Check stderr for errors.</returns>
-    public async Task<int> CreateArchiveAsync(string archivePath, string sourceFolder, string? password = null)
+    /// <param name="timeoutMs">Maximum time rar.exe may run before it is killed.</param>
+    /// <returns>Exit code from rar.exe, or -1 if it timed out and was killed. Check stderr for errors.</returns>
+    public async Task<int> CreateArchiveAsync(string archivePath, string sourceFolder, string? password = null, int timeoutMs = 600_000)
     {
         if (string.IsNullOrWhiteSpace(archivePath)) throw new ArgumentNullException(nameof(archivePath));
         if (string.IsNullOrWhiteSpace(sourceFolder)) throw new ArgumentNullException(nameof(sourceFolder));
@@ -54,9 +55,17 @@ public class WinRarAgent(string rarExePath)
         using var proc = new Process { StartInfo = psi };
 
         proc.Start();
-        string stdout = await proc.StandardOutput.ReadToEndAsync();
-        string stderr = await proc.StandardError.ReadToEndAsync();
-        proc.WaitForExit();
+        // Read stdout and stderr concurrently so neither pipe can fill up and block the process.
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(timeoutMs))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* already exited */ }
+            Console.Error.WriteLine($"WinRAR timed out after {timeoutMs}ms and was stopped.");
+            return -1;
+        }
+        string stdout = await stdoutTask;
+        string stderr = await stderrTask;
 
         // For debugging/logging you can inspect stdout/stderr
         Console.WriteLine("WinRAR stdout:");

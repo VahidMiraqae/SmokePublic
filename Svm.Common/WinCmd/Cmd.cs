@@ -55,6 +55,9 @@ public class Cmd
             return timedOut;
 
         }
+        // The timed wait only confirms the process exited; the untimed wait makes sure the
+        // redirected output/error events have been drained before they are read.
+        process.WaitForExit();
         var outPut1 = string.Empty;
         try
         {

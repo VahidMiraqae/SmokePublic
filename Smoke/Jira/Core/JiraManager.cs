@@ -115,7 +115,8 @@ public class JiraManager : IDisposable
     // corrected. Entries of today live in _timeEntries as before.
     private const int PastDaysKept = 14;
     private readonly List<TimeEntry> _pastEntries = new();
-    private bool _isRefreshing;
+    // Held while a refresh runs. A post-write refresh waits on it (bounded by the HTTP timeout) instead of being dropped.
+    private readonly System.Threading.SemaphoreSlim _refreshGate = new(1, 1);
     // The last refresh failure shown to the user, cleared by the next good one.
     // Kind is "jql" (Jira rejected the query), "auth" (session lost) or "network".
     private string? _refreshError;
@@ -483,19 +484,10 @@ public class JiraManager : IDisposable
         if (caller is null) return null;
 
         // A refresh that follows a write (worklog, column change) must not be skipped, or the
-        // screen keeps pre-write data: wait for the running one, then run again.
-        for (var i = 0; waitForRunning && i < 300; i++)
-        {
-            lock (_lock) { if (!_isRefreshing) break; }
-            await Task.Delay(100);
-        }
-
+        // screen keeps pre-write data: wait for the running one to finish, then run.
+        if (waitForRunning) await _refreshGate.WaitAsync();
         // Overlapping refreshes would reconcile twice from two snapshots and churn the grid.
-        lock (_lock)
-        {
-            if (_isRefreshing) return jqlOverride is null ? null : BusyMessage;
-            _isRefreshing = true;
-        }
+        else if (!_refreshGate.Wait(0)) return jqlOverride is null ? null : BusyMessage;
 
         string jql;
         string[] fields;
@@ -509,12 +501,21 @@ public class JiraManager : IDisposable
 
         try
         {
-            var s = await caller.Call(a => a.Search, new SearchRequest
+            // Page through every match: Jira returns at most MaxResults per call, and Total says how many exist.
+            var issues = new List<JiraIssue>();
+            SearchResponse s;
+            do
             {
-                Jql = jql,
-                Fields = fields,
-                MaxResults = MaxResults
-            });
+                s = await caller.Call(a => a.Search, new SearchRequest
+                {
+                    Jql = jql,
+                    Fields = fields,
+                    MaxResults = MaxResults,
+                    StartAt = issues.Count
+                });
+                if (!s.IsOk || s.Issues is null) break;
+                issues.AddRange(s.Issues);
+            } while (s.Issues.Length > 0 && issues.Count < s.Total);
 
             if (!s.IsOk || s.Issues is null)
             {
@@ -525,6 +526,7 @@ public class JiraManager : IDisposable
                 return SetRefreshError("network", $"Jira search failed: {s.ErrorText()}");
             }
 
+            s.Issues = issues.ToArray();
             await EnrichWorklogsAsync(s.Issues);
             Merge(s.Issues);
             lock (_lock) _lastRefreshOkUtc = DateTime.UtcNow;
@@ -536,7 +538,7 @@ public class JiraManager : IDisposable
         }
         finally
         {
-            lock (_lock) _isRefreshing = false;
+            _refreshGate.Release();
         }
     }
 
@@ -588,8 +590,9 @@ public class JiraManager : IDisposable
             // The embedded page already covers every entry - nothing to fetch.
             if (worklog.Worklogs is not null && worklog.Worklogs.Length >= worklog.Total) continue;
 
-            var recent = await caller.GetWorklogsStartedAfterAsync(issue.Key, since);
-            if (recent.Count == 0) continue;
+            // A failed or short page means the list is partial: keep the embedded page rather than undercount.
+            var (recent, complete) = await caller.GetWorklogsStartedAfterAsync(issue.Key, since);
+            if (!complete || recent.Count == 0) continue;
 
             worklog.Worklogs = recent.ToArray();
             worklog.Total = recent.Count;

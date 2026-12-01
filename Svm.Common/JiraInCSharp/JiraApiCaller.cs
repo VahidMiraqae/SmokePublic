@@ -42,7 +42,8 @@ public class JiraApiCaller
 
     private static JiraApiRepository _repo = new();
     // One client for the process: a new HttpClient per call exhausts sockets and drops connection reuse.
-    private static readonly HttpClient _http = new();
+    // The timeout bounds every request, so a stalled Jira cannot hold a refresh (and any refresh waiting on it) forever.
+    private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private string _auth;
     public string BaseUrl { get; }
 
@@ -182,8 +183,10 @@ public class JiraApiCaller
     /// issue therefore live on a later page and are invisible there. The
     /// dedicated endpoint supports a "startedAfter" filter, so this returns
     /// exactly the recent entries however many pages the issue has.
+    /// <paramref name="complete"/> is false when a page failed or came back short of Total, so the
+    /// returned list may be partial and the caller must not treat it as the full set.
     /// </summary>
-    public async Task<List<JiraWorklog>> GetWorklogsStartedAfterAsync(string issueKey, DateTime since)
+    public async Task<(List<JiraWorklog> Worklogs, bool Complete)> GetWorklogsStartedAfterAsync(string issueKey, DateTime since)
     {
         const int pageSize = 500;
         const int maxPages = 40;
@@ -196,6 +199,7 @@ public class JiraApiCaller
         };
 
         var startAt = 0;
+        var complete = false;
         for (var page = 0; page < maxPages; page++)
         {
             var res = await SendAsync(HttpMethod.Get,
@@ -209,12 +213,12 @@ public class JiraApiCaller
 
             foreach (var w in items) all.Add(w);
             startAt += items.Length;
-            if (pageData!.Total <= startAt) break;
+            if (pageData!.Total <= startAt) { complete = true; break; }
         }
 
         // Filter locally: the server-side startedAfter parameter is not
         // honoured by every Jira version (ours ignored it and returned all).
-        return all.Where(w => w.Started >= since).ToList();
+        return (all.Where(w => w.Started >= since).ToList(), complete);
     }
 
 

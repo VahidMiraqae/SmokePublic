@@ -104,6 +104,6 @@ public sealed class NotesStore
     private void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-        File.WriteAllText(StorePath, JsonSerializer.Serialize(_items));
+        JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items));
     }
 }
