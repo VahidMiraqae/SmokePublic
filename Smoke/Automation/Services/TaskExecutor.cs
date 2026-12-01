@@ -51,7 +51,9 @@ public class TaskExecutor
                 ? $"& '{task.Config.ScriptFilePath}'"
                 : task.Config.Script ?? "";
             var args = task.Config.Arguments ?? "";
-            startInfo.Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script} {args}\"";
+            // Encoded so script text may contain double quotes without breaking the command line.
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes($"{script} {args}"));
+            startInfo.Arguments = $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}";
         }
         else
         {
