@@ -12,6 +12,7 @@ namespace AutomationService.Controllers;
 public class SessionsController : ControllerBase
 {
     private readonly SessionRepository _sessionRepo;
+    private const int ExportBatchSize = 500;
 
     /// <summary>
     /// Initializes the sessions controller.
@@ -78,7 +79,7 @@ public class SessionsController : ControllerBase
     /// <param name="result">Optional: filter by result.</param>
     /// <param name="format">Export format: "csv" or "txt" (default csv).</param>
     [HttpGet("export")]
-    public IActionResult Export([FromQuery] string? jobId, [FromQuery] string? from, [FromQuery] string? to,
+    public async Task<IActionResult> Export([FromQuery] string? jobId, [FromQuery] string? from, [FromQuery] string? to,
         [FromQuery] string? result, [FromQuery] string format = "csv")
     {
         if (!TryParseUtc(from, out var fromDate) || !TryParseUtc(to, out var toDate))
@@ -111,18 +112,26 @@ public class SessionsController : ControllerBase
         }
         else
         {
-            var sb = new System.Text.StringBuilder();
-            sb.AppendLine("SessionId,JobId,JobName,TriggerType,Result,StartTime,EndTime,TaskName,TaskResult,TaskExitCode,TaskStdOut,TaskStdErr");
-            foreach (var s in sessions)
+            // Rows are streamed in batches of sessions so the whole export is never held in memory.
+            Response.ContentType = "text/csv";
+            Response.Headers["Content-Disposition"] = "attachment; filename=sessions.csv";
+            await using var writer = new System.IO.StreamWriter(Response.Body, new System.Text.UTF8Encoding(false), leaveOpen: true);
+            await writer.WriteLineAsync("SessionId,JobId,JobName,TriggerType,Result,StartTime,EndTime,TaskName,TaskResult,TaskExitCode,TaskStdOut,TaskStdErr");
+            for (var i = 0; i < sessions.Count; i += ExportBatchSize)
             {
-                var detail = _sessionRepo.GetSessionDetail(s.SessionId);
-                if (detail == null) continue;
-                foreach (var t in detail.Tasks)
+                var batch = sessions.Skip(i).Take(ExportBatchSize).Select(s => s.SessionId).ToList();
+                var details = _sessionRepo.GetSessionDetails(batch);
+                foreach (var id in batch)
                 {
-                    sb.AppendLine($"\"{detail.SessionId}\",\"{detail.JobId}\",\"{detail.JobName}\",\"{detail.TriggerType}\",\"{detail.Result}\",\"{detail.StartTime}\",\"{detail.EndTime}\",\"{t.TaskName}\",\"{t.Result}\",{t.ExitCode?.ToString() ?? ""},\"{t.StdOut?.Replace("\"", "\"\"")}\",\"{t.StdErr?.Replace("\"", "\"\"")}\"");
+                    if (!details.TryGetValue(id, out var detail)) continue;
+                    foreach (var t in detail.Tasks)
+                    {
+                        await writer.WriteLineAsync($"\"{detail.SessionId}\",\"{detail.JobId}\",\"{detail.JobName}\",\"{detail.TriggerType}\",\"{detail.Result}\",\"{detail.StartTime}\",\"{detail.EndTime}\",\"{t.TaskName}\",\"{t.Result}\",{t.ExitCode?.ToString() ?? ""},\"{t.StdOut?.Replace("\"", "\"\"")}\",\"{t.StdErr?.Replace("\"", "\"\"")}\"");
+                    }
                 }
             }
-            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", "sessions.csv");
+            await writer.FlushAsync();
+            return new EmptyResult();
         }
     }
 

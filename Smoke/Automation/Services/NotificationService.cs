@@ -10,6 +10,9 @@ public class NotificationService
     private readonly Dictionary<string, DateTime> _lastSent = new();
     private readonly object _lock = new();
 
+    // The event log source is checked once per process, not on every completion.
+    private static volatile bool _eventSourceReady;
+
     public NotificationService(ILogger<NotificationService> logger)
     {
         _logger = logger;
@@ -97,9 +100,13 @@ public class NotificationService
         try
         {
             var source = "AutomationService";
-            if (!System.Diagnostics.EventLog.SourceExists(source))
+            if (!_eventSourceReady)
             {
-                System.Diagnostics.EventLog.CreateEventSource(source, "Application");
+                if (!System.Diagnostics.EventLog.SourceExists(source))
+                {
+                    System.Diagnostics.EventLog.CreateEventSource(source, "Application");
+                }
+                _eventSourceReady = true;
             }
             var entryType = result == "Success"
                 ? System.Diagnostics.EventLogEntryType.Information

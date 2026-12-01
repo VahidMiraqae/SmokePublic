@@ -13,7 +13,8 @@ public class TriggerManager : IHostedService, IDisposable
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TriggerManager> _logger;
-    private readonly Dictionary<string, Timer> _cronTimers = new();
+    // Keyed by trigger id. The job id is kept so UnscheduleJob can dispose all timers of a job.
+    private readonly Dictionary<string, (string JobId, Timer Timer)> _cronTimers = new();
     private readonly Dictionary<string, FileSystemWatcher> _fsWatchers = new();
     private readonly Dictionary<string, Timer> _fsDebounceTimers = new();
     private readonly Dictionary<string, List<FileSystemChange>> _fsChanges = new();
@@ -44,8 +45,8 @@ public class TriggerManager : IHostedService, IDisposable
         _logger.LogInformation("TriggerManager stopping");
         lock (_lock)
         {
-            foreach (var timer in _cronTimers.Values)
-                timer.Dispose();
+            foreach (var entry in _cronTimers.Values)
+                entry.Timer.Dispose();
             _cronTimers.Clear();
 
             foreach (var fsw in _fsWatchers.Values)
@@ -63,8 +64,8 @@ public class TriggerManager : IHostedService, IDisposable
     {
         lock (_lock)
         {
-            foreach (var timer in _cronTimers.Values)
-                timer.Dispose();
+            foreach (var entry in _cronTimers.Values)
+                entry.Timer.Dispose();
             _cronTimers.Clear();
 
             foreach (var fsw in _fsWatchers.Values)
@@ -162,7 +163,7 @@ public class TriggerManager : IHostedService, IDisposable
         switch (trigger.Type)
         {
             case "Periodic":
-                ScheduleCronTrigger(jobId, trigger.ConfigJson.CronExpression);
+                ScheduleCronTrigger(jobId, trigger.Id, trigger.ConfigJson.CronExpression);
                 break;
             case "EventFileSystem":
                 ScheduleFileSystemWatcher(jobId, trigger);
@@ -177,10 +178,10 @@ public class TriggerManager : IHostedService, IDisposable
     {
         lock (_lock)
         {
-            if (_cronTimers.TryGetValue(jobId, out var timer))
+            foreach (var triggerId in _cronTimers.Where(kvp => kvp.Value.JobId == jobId).Select(kvp => kvp.Key).ToList())
             {
-                timer.Dispose();
-                _cronTimers.Remove(jobId);
+                _cronTimers[triggerId].Timer.Dispose();
+                _cronTimers.Remove(triggerId);
             }
             if (_fsWatchers.TryGetValue(jobId, out var fsw))
             {
@@ -197,7 +198,7 @@ public class TriggerManager : IHostedService, IDisposable
 
     // ---- Periodic (Cron) ----
 
-    private void ScheduleCronTrigger(string jobId, string? cronExpression)
+    private void ScheduleCronTrigger(string jobId, string triggerId, string? cronExpression)
     {
         if (string.IsNullOrWhiteSpace(cronExpression)) return;
 
@@ -208,7 +209,7 @@ public class TriggerManager : IHostedService, IDisposable
             var next = expression.GetNextOccurrence(now, TimeZoneInfo.Utc);
             if (next == null) return;
 
-            ArmDueTimer(jobId, next.Value, () => OnCronFired(jobId));
+            ArmDueTimer(jobId, triggerId, next.Value, () => OnCronFired(jobId, triggerId));
             _logger.LogInformation("Scheduled cron for job {JobId}: next at {NextTime}", jobId, next.Value);
         }
         catch (Exception ex)
@@ -219,24 +220,27 @@ public class TriggerManager : IHostedService, IDisposable
 
     // Arms a timer for dueUtc. Delays beyond the Timer limit are re-armed in chunks, and the
     // callback only fires once UtcNow has reached dueUtc.
-    private void ArmDueTimer(string jobId, DateTime dueUtc, Func<Task> onDue)
+    private void ArmDueTimer(string jobId, string triggerId, DateTime dueUtc, Func<Task> onDue)
     {
         Timer? timer = null;
-        timer = new Timer(_ => OnDueTimerElapsed(jobId, timer, dueUtc, onDue), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer = new Timer(_ => OnDueTimerElapsed(triggerId, timer, dueUtc, onDue), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
         lock (_lock)
         {
-            _cronTimers[jobId] = timer;
+            // Re-arming a trigger replaces and disposes its previous timer.
+            if (_cronTimers.TryGetValue(triggerId, out var previous))
+                previous.Timer.Dispose();
+            _cronTimers[triggerId] = (jobId, timer);
             timer.Change(GetChunkedDelay(dueUtc), Timeout.InfiniteTimeSpan);
         }
     }
 
-    private void OnDueTimerElapsed(string jobId, Timer? timer, DateTime dueUtc, Func<Task> onDue)
+    private void OnDueTimerElapsed(string triggerId, Timer? timer, DateTime dueUtc, Func<Task> onDue)
     {
         lock (_lock)
         {
             // Stop if this timer was unscheduled or replaced in the meantime.
-            if (!_cronTimers.TryGetValue(jobId, out var current) || current != timer) return;
+            if (!_cronTimers.TryGetValue(triggerId, out var current) || current.Timer != timer) return;
 
             if (DateTime.UtcNow < dueUtc)
             {
@@ -256,7 +260,7 @@ public class TriggerManager : IHostedService, IDisposable
         return remaining;
     }
 
-    private async Task OnCronFired(string jobId)
+    private async Task OnCronFired(string jobId, string triggerId)
     {
         await FireJobAsync(jobId, "Periodic");
 
@@ -264,9 +268,9 @@ public class TriggerManager : IHostedService, IDisposable
         {
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AutomationDbContext>();
-            var trigger = db.Triggers.FirstOrDefault(t => t.JobId == jobId && t.Type == "Periodic");
+            var trigger = db.Triggers.FirstOrDefault(t => t.Id == triggerId && t.JobId == jobId && t.Type == "Periodic");
             if (trigger != null)
-                ScheduleCronTrigger(jobId, trigger.ConfigJson.CronExpression);
+                ScheduleCronTrigger(jobId, trigger.Id, trigger.ConfigJson.CronExpression);
         }
         catch (Exception ex)
         {
@@ -435,7 +439,7 @@ public class TriggerManager : IHostedService, IDisposable
             return;
         }
 
-        ArmDueTimer(jobId, runAt.ToUniversalTime(), () => FireJobAsync(jobId, "OneTime"));
+        ArmDueTimer(jobId, trigger.Id, runAt.ToUniversalTime(), () => FireJobAsync(jobId, "OneTime"));
         _logger.LogInformation("Scheduled one-time trigger for job {JobId} at {Time}", jobId, runAt);
     }
 
@@ -510,8 +514,8 @@ public class TriggerManager : IHostedService, IDisposable
     {
         lock (_lock)
         {
-            foreach (var timer in _cronTimers.Values)
-                timer.Dispose();
+            foreach (var entry in _cronTimers.Values)
+                entry.Timer.Dispose();
             _cronTimers.Clear();
 
             foreach (var fsw in _fsWatchers.Values)

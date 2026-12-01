@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics;
+using System.IO;
+using System.Text;
 using System.Text.Json;
 using AutomationService.Models;
 
@@ -8,6 +10,10 @@ public class TaskExecutor
 {
     // Task processes that are running now, so app exit can end them.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Process> Running = new();
+
+    // Captured output per stream is capped; the rest is still drained so the process cannot block on a full pipe.
+    private const int MaxCapturedChars = 1024 * 1024;
+    private const string TruncationMarker = "\n[output truncated: exceeded 1 MB]";
 
     public static void KillAll()
     {
@@ -75,8 +81,8 @@ public class TaskExecutor
             process.Start();
             Running.TryAdd(process.Id, process);
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
+            var stdoutTask = ReadCappedAsync(process.StandardOutput);
+            var stderrTask = ReadCappedAsync(process.StandardError);
 
             var completed = await Task.Run(() => process.WaitForExit(task.TimeoutSeconds > 0 ? task.TimeoutSeconds * 1000 : -1));
 
@@ -118,6 +124,32 @@ public class TaskExecutor
         }
 
         return result;
+    }
+
+    private static async Task<string> ReadCappedAsync(StreamReader reader)
+    {
+        var captured = new StringBuilder();
+        var buffer = new char[8192];
+        bool truncated = false;
+        int read;
+        while ((read = await reader.ReadAsync(buffer, 0, buffer.Length)) > 0)
+        {
+            if (truncated) continue;
+
+            int room = MaxCapturedChars - captured.Length;
+            if (read <= room)
+            {
+                captured.Append(buffer, 0, read);
+            }
+            else
+            {
+                captured.Append(buffer, 0, room);
+                truncated = true;
+            }
+        }
+
+        if (truncated) captured.Append(TruncationMarker);
+        return captured.ToString();
     }
 
     private static void ParseTaskOutputs(TaskDefinition task, TaskResult result)

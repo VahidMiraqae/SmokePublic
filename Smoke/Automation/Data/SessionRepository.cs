@@ -137,21 +137,58 @@ public class SessionRepository
         };
     }
 
+    /// <summary>
+    /// Loads session details for the given ids in one batch per table. Ids with no session are left out.
+    /// </summary>
+    public Dictionary<string, SessionDetail> GetSessionDetails(IReadOnlyCollection<string> sessionIds)
+    {
+        var sessions = _db.Sessions.Where(s => sessionIds.Contains(s.Id)).ToList();
+        var jobIds = sessions.Select(s => s.JobId).Distinct().ToList();
+        var jobNames = _db.Jobs.Where(j => jobIds.Contains(j.Id)).ToDictionary(j => j.Id, j => j.Name);
+
+        var taskLogs = _db.TaskLogs
+            .Where(tl => sessionIds.Contains(tl.SessionId))
+            .OrderBy(tl => tl.OrderInSession)
+            .Select(tl => new { tl.SessionId, Task = new TaskLogRecord
+            {
+                TaskId = tl.TaskId,
+                TaskName = tl.TaskName,
+                StartTime = tl.StartTime,
+                EndTime = tl.EndTime,
+                Result = tl.Result,
+                ExitCode = tl.ExitCode,
+                StdOut = tl.StdOut,
+                StdErr = tl.StdErr,
+                OrderInSession = tl.OrderInSession
+            } })
+            .ToList()
+            .GroupBy(x => x.SessionId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Task).ToList());
+
+        return sessions.ToDictionary(session => session.Id, session => new SessionDetail
+        {
+            SessionId = session.Id,
+            JobId = session.JobId,
+            JobName = jobNames.TryGetValue(session.JobId, out var name) ? name : "",
+            StartTime = session.StartTime,
+            EndTime = session.EndTime,
+            Result = session.Result,
+            TriggerType = session.TriggerType,
+            Tasks = taskLogs.TryGetValue(session.Id, out var tasks) ? tasks : new List<TaskLogRecord>()
+        });
+    }
+
     public void DeleteSessionsOlderThan(DateTime date)
     {
         var dateStr = date.ToString("O");
-        var sessionIds = _db.Sessions
-            .Where(s => s.StartTime.CompareTo(dateStr) < 0)
-            .Select(s => s.Id)
-            .ToList();
+        var expired = _db.Sessions.Where(s => s.StartTime.CompareTo(dateStr) < 0);
+        var expiredIds = expired.Select(s => s.Id);
 
-        var logs = _db.TaskLogs.Where(tl => sessionIds.Contains(tl.SessionId));
-        _db.TaskLogs.RemoveRange(logs);
-
-        var sessions = _db.Sessions.Where(s => sessionIds.Contains(s.Id));
-        _db.Sessions.RemoveRange(sessions);
-
-        _db.SaveChanges();
+        // Set-based deletes; task logs go first while the sessions they reference still exist.
+        using var tx = _db.Database.BeginTransaction();
+        _db.TaskLogs.Where(tl => expiredIds.Contains(tl.SessionId)).ExecuteDelete();
+        expired.ExecuteDelete();
+        tx.Commit();
     }
 
     private static string? Truncate(string? value, int max = 1024)
