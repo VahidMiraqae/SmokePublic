@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Smoke.Web.Controllers;
 
 public sealed record CreateRaceRequest(string? Difficulty);
+public sealed record NotifyPeerRequest(string? PeerId);
 public sealed record RaceProgressRequest(int Revealed, int Safe, int Hits, bool Finished, long ElapsedMs, long Score);
 
 /// <summary>
@@ -22,7 +23,11 @@ public class GameController : ControllerBase
 
     [HttpPost("/api/game/races")]
     public Task<IActionResult> Create([FromBody] CreateRaceRequest request) =>
-        Run(() => _game.CreateAsync(request.Difficulty ?? string.Empty));
+        Run(() => { _game.Create(request.Difficulty ?? string.Empty); return Task.CompletedTask; });
+
+    [HttpPost("/api/game/races/notify")]
+    public Task<IActionResult> Notify([FromBody] NotifyPeerRequest request) =>
+        Run(() => _game.NotifyAsync(request.PeerId ?? string.Empty));
 
     [HttpPost("/api/game/races/start")]
     public Task<IActionResult> Start() => Run(() => _game.StartNowAsync());

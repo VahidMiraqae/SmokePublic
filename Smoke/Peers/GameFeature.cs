@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Smoke.Data;
+using Smoke.Services;
 
 namespace Smoke.Peers;
 
@@ -43,6 +45,8 @@ public sealed class GameFeature : IPeerFeature
         public required string Difficulty { get; init; }
         public required DateTime JoinUntilUtc { get; init; }
         public List<Player> Joined { get; } = new();
+        // The peers this race was announced to. Only they hear about it opening, closing or starting.
+        public HashSet<string> Invited { get; } = new();
         public CancellationTokenSource Timer { get; } = new();
     }
 
@@ -98,6 +102,7 @@ public sealed class GameFeature : IPeerFeature
                     difficulty = _hosting.Difficulty,
                     joinUntilUtc = _hosting.JoinUntilUtc,
                     players = _hosting.Joined.Select(p => new { p.Id, p.Name }).ToList(),
+                    invited = _hosting.Invited.ToList(),
                 },
                 joinedLobbyId = _joined?.Id,
                 open,
@@ -115,8 +120,8 @@ public sealed class GameFeature : IPeerFeature
         }
     }
 
-    /// <summary>Opens a race to the peers online now. Starts by itself when the join window ends.</summary>
-    public async Task CreateAsync(string difficulty)
+    /// <summary>Opens a race. Nobody hears about it until the host notifies a peer with <see cref="NotifyAsync"/>. Starts by itself when the join window ends.</summary>
+    public void Create(string difficulty)
     {
         if (!Difficulties.Contains(difficulty)) throw new ArgumentException("Pick easy, medium or hard.");
         Hosting hosting;
@@ -134,12 +139,33 @@ public sealed class GameFeature : IPeerFeature
         }
 
         _ = RunJoinWindowAsync(hosting);
-        await BroadcastAsync(OpenKind, new
+    }
+
+    /// <summary>Announces the open race to one online peer. The host does this per peer, from its peer list.</summary>
+    public async Task NotifyAsync(string peerId)
+    {
+        Hosting hosting;
+        lock (_lock)
+        {
+            if (_hosting is null || _hosting.JoinUntilUtc <= DateTime.UtcNow) throw new InvalidOperationException("You have no race open.");
+            if (peerId == _identity.Id) throw new ArgumentException("You cannot notify yourself.");
+            if (_hosting.Invited.Contains(peerId)) throw new InvalidOperationException("That peer was already notified.");
+            hosting = _hosting;
+        }
+
+        var peer = _registry.Find(peerId) ?? throw new KeyNotFoundException("That peer is not online.");
+        var error = await PeerClient.SendAsync(peer, Envelope(OpenKind, new
         {
             lobbyId = hosting.Id,
-            difficulty,
+            difficulty = hosting.Difficulty,
             joinUntilUtc = hosting.JoinUntilUtc,
-        });
+        }));
+        if (error is not null) throw new InvalidOperationException(error);
+
+        lock (_lock)
+        {
+            if (_hosting == hosting) hosting.Invited.Add(peerId);
+        }
     }
 
     /// <summary>The host starts now instead of waiting for the join window to end.</summary>
@@ -159,14 +185,16 @@ public sealed class GameFeature : IPeerFeature
     public async Task CancelAsync()
     {
         string id;
+        List<string> invited;
         lock (_lock)
         {
             if (_hosting is null) throw new InvalidOperationException("You have no race open.");
             id = _hosting.Id;
+            invited = _hosting.Invited.ToList();
             _hosting.Timer.Cancel();
             _hosting = null;
         }
-        await BroadcastAsync(CloseKind, new { lobbyId = id });
+        await SendToAsync(invited, CloseKind, new { lobbyId = id });
     }
 
     /// <summary>Asks the host to let this Smoke into an open race.</summary>
@@ -208,7 +236,7 @@ public sealed class GameFeature : IPeerFeature
             if (empty) _hosting = null;
         }
 
-        if (empty) await BroadcastAsync(CloseKind, new { lobbyId = hosting.Id });
+        if (empty) await SendToAsync(hosting.Invited.ToList(), CloseKind, new { lobbyId = hosting.Id });
         else await LaunchAsync(hosting.Id);
     }
 
@@ -250,7 +278,7 @@ public sealed class GameFeature : IPeerFeature
                 Difficulty = hosting.Difficulty, Seed = seed, Players = players,
             };
         }
-        await BroadcastAsync(CloseKind, new { lobbyId });
+        await SendToAsync(hosting.Invited.ToList(), CloseKind, new { lobbyId });
     }
 
     private void OnOpen(PeerEnvelope e)
@@ -260,6 +288,20 @@ public sealed class GameFeature : IPeerFeature
         if (!Difficulties.Contains(difficulty)) throw new ArgumentException("Unknown difficulty.");
         var id = Str(p, "lobbyId");
         _open[id] = new OpenRace(id, e.From, e.FromName, difficulty, p.GetProperty("joinUntilUtc").GetDateTime());
+
+        // Tell this peer a race is open, like a message: a Windows toast that opens the Minesweeper page when clicked.
+        try
+        {
+            var title = $"{e.FromName} opened a {difficulty} race";
+            var body = "Join within the join window to play Minesweeper together.";
+            var messageId = ToastStore.Save(title, body, "/game");
+            NotificationLog.Add(title, body);
+            ToastService.Show(title, body, messageId);
+        }
+        catch
+        {
+            // A failed toast must not fail the race announcement.
+        }
     }
 
     private void OnClose(PeerEnvelope e)
@@ -352,10 +394,13 @@ public sealed class GameFeature : IPeerFeature
         if (report.Finished) _race.Ended = true;
     }
 
-    private async Task BroadcastAsync(string kind, object payload)
+    private async Task SendToAsync(IEnumerable<string> peerIds, string kind, object payload)
     {
-        foreach (var peer in _registry.Live())
-            await PeerClient.SendAsync(peer, Envelope(kind, payload));
+        foreach (var id in peerIds)
+        {
+            var peer = _registry.Find(id);
+            if (peer is not null) await PeerClient.SendAsync(peer, Envelope(kind, payload));
+        }
     }
 
     private PeerEnvelope Envelope(string kind, object payload) =>

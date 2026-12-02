@@ -28,7 +28,7 @@ public sealed class GameFeatureTests
     private static async Task<GameFeature> StartedRaceAsync(string difficulty)
     {
         var host = NewGame("Alice");
-        await host.CreateAsync(difficulty);
+        host.Create(difficulty);
         var lobbyId = HostedLobbyId(host);
         await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
         await host.StartNowAsync();
@@ -39,18 +39,18 @@ public sealed class GameFeatureTests
     public async Task Create_opens_a_race_and_rejects_a_second_one()
     {
         var host = NewGame("Alice");
-        await host.CreateAsync("easy");
+        host.Create("easy");
 
         var hosting = State(host).GetProperty("hosting");
         Assert.Equal("easy", hosting.GetProperty("difficulty").GetString());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CreateAsync("hard"));
+        Assert.Throws<InvalidOperationException>(() => host.Create("hard"));
     }
 
     [Fact]
     public async Task Create_rejects_an_unknown_difficulty()
     {
         var host = NewGame("Alice");
-        await Assert.ThrowsAsync<ArgumentException>(() => host.CreateAsync("insane"));
+        Assert.Throws<ArgumentException>(() => host.Create("insane"));
         Assert.Equal(JsonValueKind.Null, State(host).GetProperty("hosting").ValueKind);
     }
 
@@ -58,7 +58,7 @@ public sealed class GameFeatureTests
     public async Task Cancel_withdraws_the_open_race_and_cannot_be_repeated()
     {
         var host = NewGame("Alice");
-        await host.CreateAsync("easy");
+        host.Create("easy");
         var lobbyId = HostedLobbyId(host);
         await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
 
@@ -67,7 +67,7 @@ public sealed class GameFeatureTests
         Assert.Equal(JsonValueKind.Null, State(host).GetProperty("hosting").ValueKind);
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartNowAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.CancelAsync());
-        await host.CreateAsync("hard");
+        host.Create("hard");
         Assert.Equal("hard", State(host).GetProperty("hosting").GetProperty("difficulty").GetString());
     }
 
@@ -75,7 +75,7 @@ public sealed class GameFeatureTests
     public async Task Start_needs_at_least_one_joined_player()
     {
         var host = NewGame("Alice");
-        await host.CreateAsync("easy");
+        host.Create("easy");
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartNowAsync());
     }
 
@@ -89,7 +89,7 @@ public sealed class GameFeatureTests
     public async Task Joined_peer_shows_in_the_lobby_and_start_begins_the_race()
     {
         var host = NewGame("Alice");
-        await host.CreateAsync("medium");
+        host.Create("medium");
         var lobbyId = HostedLobbyId(host);
         await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
         Assert.Equal(1, State(host).GetProperty("hosting").GetProperty("players").GetArrayLength());
@@ -177,14 +177,23 @@ public sealed class GameFeatureTests
     }
 
     [Fact]
+    public async Task Notify_needs_an_open_race_and_an_online_peer()
+    {
+        var host = NewGame("Alice");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.NotifyAsync("peer-bob"));
+        host.Create("easy");
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => host.NotifyAsync("peer-bob"));
+    }
+
+    [Fact]
     public async Task Leaving_a_race_clears_it_so_a_new_one_can_open()
     {
         var host = await StartedRaceAsync("easy");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CreateAsync("hard"));
+        Assert.Throws<InvalidOperationException>(() => host.Create("hard"));
 
         host.DismissRace();
         Assert.Equal(JsonValueKind.Null, State(host).GetProperty("race").ValueKind);
-        await host.CreateAsync("hard");
+        host.Create("hard");
         Assert.Equal("hard", State(host).GetProperty("hosting").GetProperty("difficulty").GetString());
     }
 }

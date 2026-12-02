@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import PageHeader from '../components/PageHeader.jsx'
-import { gameApi } from '../api.js'
+import { gameApi, messagingApi } from '../api.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { DIFFICULTIES, createBoard, revealCell, toggleFlag, minesLeft, progress, score } from '../lib/minesweeper.js'
 
@@ -237,12 +237,17 @@ function RaceLobby() {
   const [state, setState] = useState(null)
   const [level, setLevel] = useState('easy')
   const [error, setError] = useState('')
+  const [peers, setPeers] = useState([])
   const now = useNowTick(1000)
   const load = async () => {
     try { setState(await gameApi.state()) } catch (e) { setError(e.message) }
   }
-  useEffect(() => { load() }, [])
+  const loadPeers = async () => {
+    try { setPeers((await messagingApi.state()).peers ?? []) } catch { /* the peer list is optional */ }
+  }
+  useEffect(() => { load(); loadPeers() }, [])
   usePollWhenVisible(load, 1000)
+  usePollWhenVisible(loadPeers, 2000)
 
   const act = async (fn) => {
     setError('')
@@ -260,7 +265,23 @@ function RaceLobby() {
     body = (
       <>
         <div>Your {hosting.difficulty} race. Joins close in {secs(hosting.joinUntilUtc)} s.</div>
-        <div style={{ marginTop: 6 }}>Players: {hosting.players.length ? hosting.players.map((p) => p.name).join(', ') : 'none yet'}</div>
+        <div style={{ marginTop: 10, display: 'grid', gap: 6 }}>
+          <div className="subtitle">Online peers:</div>
+          {peers.length === 0 && <div className="subtitle">No one is online.</div>}
+          {peers.map((p) => {
+            const joined = hosting.players.some((x) => x.id === p.id)
+            const notified = hosting.invited.includes(p.id)
+            return (
+              <div key={p.id} className="flex gap-8 items-center" style={{ justifyContent: 'space-between' }}>
+                <span>{p.name}</span>
+                <span className="flex gap-8 items-center">
+                  <span className="subtitle">{joined ? 'Joined' : notified ? 'Notified' : ''}</span>
+                  <button className="btn btn-secondary btn-sm" disabled={notified || joined} onClick={() => act(() => gameApi.notifyPeer(p.id))}>Notify</button>
+                </span>
+              </div>
+            )
+          })}
+        </div>
         <div className="flex gap-8 items-center" style={{ marginTop: 10 }}>
           <button className="btn btn-primary" disabled={!hosting.players.length} onClick={() => act(gameApi.startRace)}>
             Start now
