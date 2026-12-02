@@ -11,6 +11,9 @@ public static class ToastService
 {
     public const string ProtocolScheme = "ashort";
 
+    /// <summary>The app identity Windows shows on toasts. Registered with a display name and icon in ProtocolRegistration.</summary>
+    public const string AppUserModelId = "Smoke";
+
     /// <summary>
     /// Queues the toast on a background thread. powershell.exe takes about a second and can block for up to 3 s,
     /// so the caller (for example the to-do reminder loop) does not wait for it.
@@ -34,7 +37,7 @@ public static class ToastService
                 "[void]$x.DocumentElement.SetAttribute('activationType','protocol'); " +
                 "[void]$x.DocumentElement.SetAttribute('launch','" + Escape(launch) + "'); " +
                 "$tn = [Windows.UI.Notifications.ToastNotification,Windows.UI,ContentType=WindowsRuntime]::new($x); " +
-                "[Windows.UI.Notifications.ToastNotificationManager,Windows.UI,ContentType=WindowsRuntime]::CreateToastNotifier('AShort').Show($tn)";
+                "[Windows.UI.Notifications.ToastNotificationManager,Windows.UI,ContentType=WindowsRuntime]::CreateToastNotifier('" + AppUserModelId + "').Show($tn)";
 
             using var process = new Process
             {
