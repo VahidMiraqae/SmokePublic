@@ -175,6 +175,7 @@ export const notesApi = {
 
 export const timeTrackerApi = {
   status: () => request(backends.smoke, '/api/timetracker/status'),
+  act: (step) => request(backends.smoke, `/api/timetracker/run/${step}`, { method: 'POST' }),
 }
 
 export const dataApi = {
