@@ -69,6 +69,17 @@ test('mine hit is counted, adds a penalty and the game goes on', () => {
   assert.equal(score(b, 1000), 1000 + MINE_PENALTY_MS)
 })
 
+test('solo board: a mine hit ends the game and reveals every mine', () => {
+  const b = createBoard(easy, 3, -1, { endOnMine: true })
+  const mine = b.isMine.indexOf(1)
+  assert.equal(revealCell(b, mine), 'hit')
+  assert.equal(b.status, 'lost')
+  for (let i = 0; i < b.isMine.length; i++) if (b.isMine[i]) assert.equal(b.revealed[i], 1)
+  const safe = b.isMine.indexOf(0)
+  assert.equal(revealCell(b, safe), 'noop', 'no moves after the game is lost')
+  assert.equal(toggleFlag(b, safe), false)
+})
+
 test('flagged cell cannot be revealed and flags are counted', () => {
   const b = createBoard(easy, 9)
   const idx = b.isMine.indexOf(0)

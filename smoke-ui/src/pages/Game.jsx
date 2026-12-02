@@ -96,10 +96,18 @@ function RaceBoard({ race }) {
   boardRef.current = board
 
   useEffect(() => {
-    if (board.status !== 'playing') return
+    if (board.status !== 'playing' || race.ended) return
     const id = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(id)
-  }, [board.status])
+  }, [board.status, race.ended])
+
+  // Another player finished first: freeze this player's clock where the race stopped.
+  useEffect(() => {
+    if (race.ended && !finishRef.current) {
+      finishRef.current = Date.now()
+      setFinishedAt(finishRef.current)
+    }
+  }, [race.ended])
 
   useEffect(() => {
     if (canvasRef.current) drawBoard(canvasRef.current, board, cfg)
@@ -129,7 +137,7 @@ function RaceBoard({ race }) {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const onMouseDown = (e) => {
-    if (board.status !== 'playing') return
+    if (board.status !== 'playing' || race.ended) return
     const rect = canvasRef.current.getBoundingClientRect()
     const c = Math.floor((e.clientX - rect.left) / CELL)
     const r = Math.floor((e.clientY - rect.top) / CELL)
@@ -184,11 +192,18 @@ function RaceView({ race, selfId, onLeave }) {
     return (pb?.revealed ?? 0) - (pa?.revealed ?? 0)
   })
 
+  const winner = ranked.find((p) => p.progress?.finished)
+
   return (
     <div>
       <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 8 }}>
         {race.difficulty} race, hosted by {race.hostName}, {race.players.length} {race.players.length === 1 ? 'player' : 'players'}.
       </div>
+      {race.ended && (
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>
+          Race over.{winner ? ` ${winner.name}${winner.id === selfId ? ' (you)' : ''} finished first.` : ''}
+        </div>
+      )}
       <RaceBoard key={race.lobbyId} race={race} />
       <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
         {ranked.map((p, i) => {
@@ -199,7 +214,7 @@ function RaceView({ race, selfId, onLeave }) {
               <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums' }}>
                 <span>{i + 1}. {p.name}{p.id === selfId ? ' (you)' : ''}</span>
                 <span>
-                  {pr?.finished ? `Done, score ${fmtTime(pr.score)}` : `${pct}%`}{pr?.hits ? ` · ${pr.hits} ${pr.hits === 1 ? 'hit' : 'hits'}` : ''}
+                  {pr?.finished ? `Done, score ${fmtTime(pr.score)}` : `${race.ended ? 'Not finished, ' : ''}${pct}%`}{pr?.hits ? ` · ${pr.hits} ${pr.hits === 1 ? 'hit' : 'hits'}` : ''}
                 </span>
               </div>
               <div style={{ height: 6, borderRadius: 3, background: 'rgba(127, 127, 127, 0.2)', overflow: 'hidden', marginTop: 4 }}>
@@ -332,13 +347,13 @@ export default function Game() {
     let b = board
     if (!b) {
       // The board is created on the first reveal so that click is never a mine.
-      b = createBoard(cfg, Math.floor(Math.random() * 2 ** 32), idx)
+      b = createBoard(cfg, Math.floor(Math.random() * 2 ** 32), idx, { endOnMine: true })
       const t = Date.now()
       setStartedAt(t)
       setNow(t)
     }
     if (revealCell(b, idx) === 'noop') return
-    if (b.status === 'won') setEndedAt(Date.now())
+    if (b.status !== 'playing') setEndedAt(Date.now())
     setBoard({ ...b })
   }
 
@@ -379,6 +394,11 @@ export default function Game() {
         {board && board.status === 'won' && (
           <div style={{ marginTop: 12 }}>
             Cleared in {fmtTime(elapsed)} with {hits} mine {hits === 1 ? 'hit' : 'hits'}. Score {fmtTime(score(board, elapsed))} (lower is better).
+          </div>
+        )}
+        {board && board.status === 'lost' && (
+          <div style={{ marginTop: 12 }}>
+            Game over: you hit a mine after {fmtTime(elapsed)}. Press New game to try again.
           </div>
         )}
         <RaceLobby />

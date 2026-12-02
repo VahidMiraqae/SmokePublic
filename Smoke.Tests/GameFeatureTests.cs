@@ -133,6 +133,25 @@ public sealed class GameFeatureTests
     }
 
     [Fact]
+    public async Task A_finished_report_ends_the_race_for_everyone()
+    {
+        var host = await StartedRaceAsync("easy");
+        Assert.False(State(host).GetProperty("race").GetProperty("ended").GetBoolean());
+
+        await host.ReportProgressAsync(new GameFeature.PlayerProgress(71, 71, 1, true, 9000, 19000));
+
+        Assert.True(State(host).GetProperty("race").GetProperty("ended").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_mine_hit_without_finishing_does_not_end_the_race()
+    {
+        var host = await StartedRaceAsync("easy");
+        await host.ReportProgressAsync(new GameFeature.PlayerProgress(5, 71, 2, false, 3000, 23000));
+        Assert.False(State(host).GetProperty("race").GetProperty("ended").GetBoolean());
+    }
+
+    [Fact]
     public async Task Reporting_progress_outside_a_race_is_rejected()
     {
         var host = NewGame("Alice");

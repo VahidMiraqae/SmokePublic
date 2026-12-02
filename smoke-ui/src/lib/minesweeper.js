@@ -1,8 +1,8 @@
 // Pure Minesweeper rules: no React, no DOM, so the same code runs in the solo
 // game, in race mode and in tests. Cells are indexed as r * cols + c.
 //
-// There is no lose state: a mine hit is revealed, counted in `hits` and adds a
-// time penalty to the score, and the player keeps going.
+// A mine hit is revealed and counted in `hits`. Solo boards end on the first hit
+// (status 'lost'). Race boards add a time penalty to the score and keep going.
 
 export const DIFFICULTIES = {
   easy: { rows: 9, cols: 9, mines: 10 },
@@ -42,8 +42,8 @@ export function neighbors(rows, cols, index) {
 
 // Places mines from the seed. With safeIndex >= 0 the clicked cell and its
 // neighbours never get a mine (solo first-click safety). Race boards pass -1,
-// so every player gets the same layout.
-export function createBoard({ rows, cols, mines }, seed, safeIndex = -1) {
+// so every player gets the same layout. endOnMine ends the game on the first hit (solo).
+export function createBoard({ rows, cols, mines }, seed, safeIndex = -1, { endOnMine = false } = {}) {
   const total = rows * cols
   const excluded = new Set(safeIndex >= 0 ? [safeIndex, ...neighbors(rows, cols, safeIndex)] : [])
   const candidates = []
@@ -79,18 +79,24 @@ export function createBoard({ rows, cols, mines }, seed, safeIndex = -1) {
     safeTotal: total - mineTotal,
     safeRevealed: 0,
     hits: 0,
-    status: 'playing', // 'playing' | 'won'
+    endOnMine,
+    status: 'playing', // 'playing' | 'won' | 'lost'
   }
 }
 
 // Reveals a cell and flood-fills through zero-count cells.
 // Returns 'hit' (a mine), 'safe' (something new was revealed) or 'noop'.
+// On a solo board (endOnMine) a hit ends the game and shows every mine.
 export function revealCell(board, index) {
   if (board.status !== 'playing' || board.revealed[index] || board.flagged[index]) return 'noop'
 
   if (board.isMine[index]) {
     board.revealed[index] = 1
     board.hits++
+    if (board.endOnMine) {
+      for (let i = 0; i < board.isMine.length; i++) if (board.isMine[i]) board.revealed[i] = 1
+      board.status = 'lost'
+    }
     return 'hit'
   }
 

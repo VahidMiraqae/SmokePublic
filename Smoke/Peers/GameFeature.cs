@@ -32,6 +32,8 @@ public sealed class GameFeature : IPeerFeature
         public required int Seed { get; init; }
         public required IReadOnlyList<Player> Players { get; init; }
         public Dictionary<string, PlayerProgress> Progress { get; } = new();
+        // Set when any player completes the board. The race is over for everyone.
+        public bool Ended { get; set; }
     }
 
     // A race this Smoke hosts while its join window is open.
@@ -106,6 +108,7 @@ public sealed class GameFeature : IPeerFeature
                     hostName = _race.HostName,
                     difficulty = _race.Difficulty,
                     seed = _race.Seed,
+                    ended = _race.Ended,
                     players = _race.Players.Select(p => new { p.Id, p.Name, progress = _race.Progress.TryGetValue(p.Id, out var pr) ? pr : null }).ToList(),
                 },
             };
@@ -291,6 +294,7 @@ public sealed class GameFeature : IPeerFeature
             if (_race is null) throw new InvalidOperationException("You are not in a race.");
             race = _race;
             race.Progress[_identity.Id] = report;
+            if (report.Finished) race.Ended = true;
             others = race.Players.Where(p => p.Id != _identity.Id).ToList();
         }
 
@@ -323,13 +327,15 @@ public sealed class GameFeature : IPeerFeature
         var id = Str(p, "lobbyId");
         if (_race is null || _race.LobbyId != id || !_race.Players.Any(x => x.Id == e.From))
             throw new ArgumentException("You are not in that race.");
-        _race.Progress[e.From] = new PlayerProgress(
+        var report = new PlayerProgress(
             p.GetProperty("revealed").GetInt32(),
             p.GetProperty("safe").GetInt32(),
             p.GetProperty("hits").GetInt32(),
             p.GetProperty("finished").GetBoolean(),
             p.GetProperty("elapsedMs").GetInt64(),
             p.GetProperty("score").GetInt64());
+        _race.Progress[e.From] = report;
+        if (report.Finished) _race.Ended = true;
     }
 
     private async Task BroadcastAsync(string kind, object payload)
