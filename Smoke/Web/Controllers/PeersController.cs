@@ -1,10 +1,13 @@
 using Smoke.Peers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.StaticFiles;
 
 namespace Smoke.Web.Controllers;
 
 public sealed record PeerNameRequest(string? Name);
 public sealed record SendMessageRequest(string? To, string? Text);
+public sealed record SendFileRequest(string? To, string? Text, string? Name, string? Data);
+public sealed record EditMessageRequest(string? Text);
 
 /// <summary>
 /// Peers on the LAN and the messages between them, as used by the Messages page. These routes are not in the LAN
@@ -71,6 +74,56 @@ public class PeersController : ControllerBase
         }
         catch (KeyNotFoundException ex) { return NotFound(Error(ex.Message)); }
         catch (ArgumentException ex) { return BadRequest(Error(ex.Message)); }
+    }
+
+    [HttpPost("/api/messages/file")]
+    public async Task<IActionResult> SendFile([FromBody] SendFileRequest request)
+    {
+        if (string.IsNullOrEmpty(request.To)) return BadRequest(Error("Choose a peer to send to."));
+        byte[] data;
+        try { data = Convert.FromBase64String(request.Data ?? string.Empty); }
+        catch (FormatException) { return BadRequest(Error("The attachment could not be read.")); }
+        try
+        {
+            var message = await _chat.SendFileAsync(request.To, request.Text, request.Name ?? string.Empty, data);
+            return Ok(new { message });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(Error(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(Error(ex.Message)); }
+    }
+
+    [HttpPut("/api/messages/item/{messageId}")]
+    public async Task<IActionResult> Edit(string messageId, [FromBody] EditMessageRequest request)
+    {
+        try
+        {
+            var (message, peerError) = await _chat.EditAsync(messageId, request.Text);
+            return Ok(new { message, peerError });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(Error(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(Error(ex.Message)); }
+    }
+
+    [HttpDelete("/api/messages/item/{messageId}")]
+    public async Task<IActionResult> Delete(string messageId)
+    {
+        try
+        {
+            var peerError = await _chat.DeleteAsync(messageId);
+            return Ok(new { peerError });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(Error(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(Error(ex.Message)); }
+    }
+
+    [HttpGet("/api/messages/files/{messageId}")]
+    public IActionResult File(string messageId)
+    {
+        var message = _messages.Find(messageId);
+        var path = _messages.AttachmentPath(messageId);
+        if (message?.AttachmentName is null || path is null) return NotFound();
+        new FileExtensionContentTypeProvider().TryGetContentType(message.AttachmentName, out var contentType);
+        return PhysicalFile(path, contentType ?? "application/octet-stream", message.AttachmentName);
     }
 
     private static object Error(string message) => new { error = new { message } };

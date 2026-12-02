@@ -12,7 +12,19 @@ const TABS = [
   { key: 'left', label: 'Left panel' },
   { key: 'topbar', label: 'Top bar' },
   { key: 'admin', label: 'Admin pages' },
+  { key: 'integrations', label: 'Integrations' },
 ]
+
+// Shows how to connect Claude Code to Smoke's MCP endpoint. Smoke is local, so no token is needed.
+function ClaudeCodeSetup() {
+  return (
+    <section className="settings-section">
+      <h2>Claude Code</h2>
+      <div className="hint">Run this in a terminal to let Claude Code report its usage to Smoke. Smoke must be running.</div>
+      <code style={{ userSelect: 'all' }}>claude mcp add --transport http smoke http://localhost:5253/mcp</code>
+    </section>
+  )
+}
 
 export default function Settings() {
   const { update, setUpdate, hiddenNav, toggleNavShown } = useOutletContext()
@@ -189,6 +201,8 @@ export default function Settings() {
           ))}
         </section>
       )}
+
+      {tab === 'integrations' && <ClaudeCodeSetup />}
 
       {tab === 'admin' && (
         <section className="settings-section">

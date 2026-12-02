@@ -532,7 +532,7 @@ public class TurnsManager
         if (toast is null) return;
         try
         {
-            var messageId = ToastStore.Save(toast.Title, toast.Body);
+            var messageId = ToastStore.Save(toast.Title, toast.Body, "/turns");
             ToastService.Show(toast.Title, toast.Body, messageId);
         }
         catch

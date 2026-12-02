@@ -285,6 +285,13 @@ export const messagingApi = {
   thread: (peerId) => request(backends.smoke, `/api/messages/${encodeURIComponent(peerId)}`),
   markRead: (peerId) => request(backends.smoke, `/api/messages/${encodeURIComponent(peerId)}/read`, { method: 'POST' }),
   send: (to, text) => request(backends.smoke, '/api/messages', { method: 'POST', body: JSON.stringify({ to, text }) }),
+  sendFile: (to, text, name, data) =>
+    request(backends.smoke, '/api/messages/file', { method: 'POST', body: JSON.stringify({ to, text, name, data }) }),
+  edit: (messageId, text) =>
+    request(backends.smoke, `/api/messages/item/${encodeURIComponent(messageId)}`, { method: 'PUT', body: JSON.stringify({ text }) }),
+  remove: (messageId) =>
+    request(backends.smoke, `/api/messages/item/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+  fileUrl: (messageId) => `${backends.smoke.base}/api/messages/files/${encodeURIComponent(messageId)}`,
 }
 
 export const shareApi = {

@@ -29,14 +29,22 @@ public class UsageController : ControllerBase
     [HttpPost("/api/usage/report")]
     public IActionResult Report([FromBody] UsageReport report)
     {
-        if (report.FiveHourUsedPercent is < 0 or > 100) return BadRequest(new { error = new { message = "fiveHourUsedPercent must be 0-100." } });
-        if (report.WeeklyUsedPercent is < 0 or > 100) return BadRequest(new { error = new { message = "weeklyUsedPercent must be 0-100." } });
-        if (report.WeeklyResetDay is < 0 or > 6) return BadRequest(new { error = new { message = "weeklyResetDay must be 0-6 (0 = Sunday)." } });
-        if (report.FiveHourResetTime is not null && !IsClock(report.FiveHourResetTime)) return BadRequest(new { error = new { message = "fiveHourResetTime must be HH:mm." } });
-        if (report.WeeklyResetTime is not null && !IsClock(report.WeeklyResetTime)) return BadRequest(new { error = new { message = "weeklyResetTime must be HH:mm." } });
+        var error = Apply(report, out var result);
+        return error is null ? Ok(result) : BadRequest(new { error = new { message = error } });
+    }
+
+    /// <summary>Checks and saves a report. Returns the error message, or null with the saved usage in <paramref name="result"/>.</summary>
+    public static string? Apply(UsageReport report, out JsonObject? result)
+    {
+        result = null;
+        if (report.FiveHourUsedPercent is < 0 or > 100) return "fiveHourUsedPercent must be 0-100.";
+        if (report.WeeklyUsedPercent is < 0 or > 100) return "weeklyUsedPercent must be 0-100.";
+        if (report.WeeklyResetDay is < 0 or > 6) return "weeklyResetDay must be 0-6 (0 = Sunday).";
+        if (report.FiveHourResetTime is not null && !IsClock(report.FiveHourResetTime)) return "fiveHourResetTime must be HH:mm.";
+        if (report.WeeklyResetTime is not null && !IsClock(report.WeeklyResetTime)) return "weeklyResetTime must be HH:mm.";
 
         // Read-modify-write under the store lock, so a save from the Usage page cannot be lost between the read and the write.
-        JsonObject? result = null;
+        JsonObject? saved = null;
         KvStore.Update(Key, current =>
         {
             var root = ParseObject(current);
@@ -49,10 +57,11 @@ public class UsageController : ControllerBase
             if (report.WeeklyResetDay is { } day) week["day"] = day.ToString(CultureInfo.InvariantCulture);
             if (report.WeeklyResetTime is not null) week["time"] = report.WeeklyResetTime;
 
-            result = root;
+            saved = root;
             return root.ToJsonString();
         });
-        return Ok(result);
+        result = saved;
+        return null;
     }
 
     private static JsonObject ParseObject(string? text)

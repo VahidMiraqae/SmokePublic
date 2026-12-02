@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Send, RefreshCw, Check, Clock, AlertCircle } from 'lucide-react'
+import { Send, RefreshCw, Check, Clock, AlertCircle, GripVertical, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
@@ -38,16 +38,52 @@ function dayKey(v) {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 }
 
+// Local hour, used to decide where an hour separator goes.
+function hourKey(v) {
+  return `${dayKey(v)}-${new Date(v).getHours()}`
+}
+
 // Separator label such as "Tue Dec 1 2026".
 function dayLabel(v) {
   const d = new Date(v)
   return `${WEEKDAYS[d.getDay()]} ${MONTHS[d.getMonth()]} ${d.getDate()} ${d.getFullYear()}`
 }
 
+// Hour separator label such as "11:00".
+function hourLabel(v) {
+  const d = new Date(v)
+  return `${String(d.getHours()).padStart(2, '0')}:00`
+}
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+// Sends the file's bytes as base64, the form the peer protocol carries.
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+function isImageName(name) {
+  return /\.(png|jpe?g|gif|webp|bmp)$/i.test(name ?? '')
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function timeLabel(v) {
   const d = new Date(v)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+const PAGE_WIDTH_KEY = 'messaging.pageWidth'
+const clampPageWidth = (w) => Math.min(1600, Math.max(480, w))
 
 export default function Messaging() {
   const toast = useToast()
@@ -60,6 +96,12 @@ export default function Messaging() {
   const [draft, setDraft] = useState('')
   const [loadError, setLoadError] = useState(null)
   const [renaming, setRenaming] = useState(null)
+  const [file, setFile] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const [editing, setEditing] = useState(null) // { id, text } of the bubble being edited
+  const fileInputRef = useRef(null)
+  const [pageWidth, setPageWidth] = useState(() => clampPageWidth(Number(localStorage.getItem(PAGE_WIDTH_KEY)) || 1100))
+  const resizeRef = useRef(null)
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -104,18 +146,68 @@ export default function Messaging() {
 
   const send = () => {
     const text = draft.trim()
-    if (!text || !selected) return
-    run(() => messagingApi.send(selected, text), {
+    if ((!text && !file) || !selected) return
+    const attachment = file
+    run(async () => (attachment
+      ? messagingApi.sendFile(selected, text, attachment.name, await readBase64(attachment))
+      : messagingApi.send(selected, text)), {
       onSuccess: (r) => {
         setDraft('')
+        setFile(null)
         if (r?.message?.status === 'failed') toast('Message not delivered', 'error')
         else toast(`Message sent to ${selectedName || 'peer'}`, 'success')
       },
     }).then(() => Promise.all([loadThread(selected), loadThreads()])).catch(() => {})
   }
 
+  const attachFile = (picked) => {
+    if (!picked) return
+    if (picked.size > MAX_ATTACHMENT_BYTES) { toast('The file is larger than 10 MB', 'error'); return }
+    setFile(picked)
+  }
+
+  const pickFile = (e) => {
+    const picked = e.target.files?.[0]
+    e.target.value = ''
+    attachFile(picked)
+  }
+
+  // Dropping a file on the prompt box attaches it, like the attach button does.
+  const dropProps = {
+    onDragOver: (e) => { if (!selectedPeer) return; e.preventDefault(); setDragging(true) },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) },
+    onDrop: (e) => {
+      setDragging(false)
+      if (!selectedPeer) return
+      e.preventDefault()
+      attachFile(e.dataTransfer.files?.[0])
+    },
+  }
+
   const onKey = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  }
+
+  const saveEdit = () => {
+    const target = editing
+    if (!target) return
+    setEditing(null)
+    run(() => messagingApi.edit(target.id, target.text.trim()), {
+      onSuccess: (r) => {
+        if (r?.peerError) toast(`Saved here only: ${r.peerError}`, 'error')
+        else toast('Message edited', 'success')
+      },
+    }).then(() => loadThread(selected)).catch(() => {})
+  }
+
+  const deleteMessage = (m) => {
+    if (!window.confirm('Delete this message? This cannot be undone.')) return
+    run(() => messagingApi.remove(m.id), {
+      onSuccess: (r) => {
+        if (r?.peerError) toast(`Deleted here only: ${r.peerError}`, 'error')
+        else toast('Message deleted', 'success')
+      },
+    }).then(() => Promise.all([loadThread(selected), loadThreads()])).catch(() => {})
   }
 
   const saveName = () => {
@@ -134,7 +226,7 @@ export default function Messaging() {
   ]
 
   return (
-    <div className="messaging-page">
+    <div className="messaging-page" style={{ position: 'relative', width: `min(${pageWidth}px, 100%)`, maxWidth: '100%' }}>
       <PageHeader
         title="Messages"
         subtitle={state ? `You are "${state.self.name}" on the network` : 'Messages to other Smoke instances on this network'}
@@ -144,6 +236,17 @@ export default function Messaging() {
           </button>
         }
       />
+
+      <div
+        title="Drag to resize"
+        onPointerDown={(e) => { resizeRef.current = { x: e.clientX, w: pageWidth }; e.currentTarget.setPointerCapture(e.pointerId) }}
+        onPointerMove={(e) => { const r = resizeRef.current; if (r) setPageWidth(clampPageWidth(r.w + 2 * (e.clientX - r.x))) }}
+        onPointerUp={() => { if (!resizeRef.current) return; resizeRef.current = null; localStorage.setItem(PAGE_WIDTH_KEY, String(pageWidth)) }}
+        onPointerCancel={() => { resizeRef.current = null }}
+        style={{ position: 'absolute', right: -10, top: '50%', transform: 'translateY(-50%)', cursor: 'col-resize', color: 'var(--muted, #888)', touchAction: 'none', display: 'flex', alignItems: 'center', padding: 2 }}
+      >
+        <GripVertical size={16} />
+      </div>
 
       <ErrorText>{loadError}</ErrorText>
 
@@ -207,6 +310,7 @@ export default function Messaging() {
                 <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 4 }}>
                   {messages.map((m, i) => {
                     const showDay = i === 0 || dayKey(messages[i - 1].utc) !== dayKey(m.utc)
+                    const showHour = !showDay && hourKey(messages[i - 1].utc) !== hourKey(m.utc)
                     const status = m.outgoing ? STATUS_ICON[m.status] : null
                     return (
                       <Fragment key={m.id}>
@@ -217,7 +321,14 @@ export default function Messaging() {
                             <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
                           </div>
                         )}
-                        <div style={{ alignSelf: m.outgoing ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+                        {showHour && (
+                          <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0', fontSize: 11, opacity: 0.7 }}>
+                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+                            <span>{hourLabel(m.utc)}</span>
+                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+                          </div>
+                        )}
+                        <div style={{ alignSelf: m.outgoing ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', flexDirection: 'column', alignItems: m.outgoing ? 'flex-end' : 'flex-start', gap: 2 }}>
                           <div
                             style={{
                               padding: '6px 10px',
@@ -230,14 +341,63 @@ export default function Messaging() {
                             }}
                             title={m.error || undefined}
                           >
-                            {m.text}
+                            {m.attachmentName && (isImageName(m.attachmentName) ? (
+                              <a href={messagingApi.fileUrl(m.id)} target="_blank" rel="noreferrer" style={{ display: 'block' }}>
+                                <img src={messagingApi.fileUrl(m.id)} alt={m.attachmentName} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 6 }} />
+                              </a>
+                            ) : (
+                              <a href={messagingApi.fileUrl(m.id)} download={m.attachmentName} style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'inherit' }}>
+                                <Paperclip size={14} />
+                                <span>{m.attachmentName}</span>
+                                <span className="subtitle" style={{ fontSize: 11 }}>{formatSize(m.attachmentSize)}</span>
+                              </a>
+                            ))}
+                            {editing?.id === m.id ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 240 }}>
+                                <textarea
+                                  autoFocus
+                                  value={editing.text}
+                                  onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() }
+                                    if (e.key === 'Escape') setEditing(null)
+                                  }}
+                                  rows={2}
+                                  maxLength={4000}
+                                  style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', font: 'inherit', lineHeight: '20px', padding: '4px 6px', background: 'transparent', color: 'inherit', border: '1px solid var(--border)', borderRadius: 6 }}
+                                />
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
+                                  <button className="btn ghost btn-icon btn-sm" onClick={() => setEditing(null)} title="Cancel (Esc)" aria-label="Cancel edit"><X size={12} /></button>
+                                  <button className="btn primary btn-icon btn-sm" onClick={saveEdit} disabled={busy || !editing.text.trim() && !m.attachmentName} title="Save (Enter)" aria-label="Save edit"><Check size={12} /></button>
+                                </div>
+                              </div>
+                            ) : (
+                              m.text && <div style={{ marginTop: m.attachmentName ? 6 : 0 }}>{m.text}</div>
+                            )}
                           </div>
-                          <div className="subtitle" style={{ fontSize: 11, opacity: 0.6, display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, paddingBottom: 2 }}>
+                          <div className="subtitle" style={{ fontSize: 10, opacity: 0.45, display: 'flex', alignItems: 'center', gap: 3, paddingRight: 2 }}>
                             <span>{timeLabel(m.utc)}</span>
+                            {m.edited && (
+                              <span title="Edited" style={{ display: 'inline-flex' }}>
+                                <History size={11} />
+                              </span>
+                            )}
                             {status && (
                               <span title={status.label} style={{ display: 'inline-flex', color: status.color }}>
                                 <status.Icon size={12} />
                               </span>
+                            )}
+                            {m.outgoing && m.status !== 'sending' && editing?.id !== m.id && (
+                              <button onClick={() => setEditing({ id: m.id, text: m.text })} title="Edit message" aria-label="Edit message"
+                                      style={{ display: 'inline-flex', background: 'none', border: 'none', padding: 2, color: 'inherit', cursor: 'pointer' }}>
+                                <Pencil size={11} />
+                              </button>
+                            )}
+                            {m.status !== 'sending' && (
+                              <button onClick={() => deleteMessage(m)} disabled={busy} title="Delete message" aria-label="Delete message"
+                                      style={{ display: 'inline-flex', background: 'none', border: 'none', padding: 2, color: 'inherit', cursor: 'pointer' }}>
+                                <Trash2 size={11} />
+                              </button>
                             )}
                           </div>
                         </div>
@@ -247,7 +407,23 @@ export default function Messaging() {
                   <div ref={bottomRef} />
                 </div>
 
-                <div style={{ position: 'relative', marginTop: 8, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}>
+                <div {...dropProps} style={{ position: 'relative', marginTop: 8, border: `1px solid ${dragging ? 'var(--accent)' : 'var(--border)'}`, borderRadius: 8, background: 'var(--surface)' }}>
+                  {file && (
+                    <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px 0', fontSize: 12 }}>
+                      <Paperclip size={13} />
+                      <span>{file.name}</span>
+                      <span>{formatSize(file.size)}</span>
+                      <button className="btn ghost btn-icon btn-sm" onClick={() => setFile(null)} title="Remove attachment" aria-label="Remove attachment">
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                  <input ref={fileInputRef} type="file" onChange={pickFile} style={{ display: 'none' }} />
+                  <button className="btn ghost btn-icon btn-sm" onClick={() => fileInputRef.current?.click()} disabled={!selectedPeer || busy}
+                          title="Attach a file (up to 10 MB)" aria-label="Attach a file"
+                          style={{ position: 'absolute', left: 8, bottom: 8 }}>
+                    <Paperclip />
+                  </button>
                   <textarea
                     ref={inputRef}
                     value={draft}
@@ -256,10 +432,10 @@ export default function Messaging() {
                     rows={2}
                     maxLength={4000}
                     placeholder="Type a message. Enter sends, Shift+Enter starts a new line."
-                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 12px', font: 'inherit', lineHeight: '20px', color: 'inherit' }}
+                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 44px', font: 'inherit', lineHeight: '20px', color: 'inherit' }}
                     disabled={!selectedPeer}
                   />
-                  <button className="btn primary btn-icon btn-sm" onClick={send} disabled={busy || !draft.trim() || !selectedPeer}
+                  <button className="btn primary btn-icon btn-sm" onClick={send} disabled={busy || (!draft.trim() && !file) || !selectedPeer}
                           title="Send (Enter)" aria-label="Send"
                           style={{ position: 'absolute', right: 8, bottom: 8 }}>
                     <Send />

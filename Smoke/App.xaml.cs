@@ -27,6 +27,7 @@ public partial class App : System.Windows.Application
 
         var protocolArg = e.Args.FirstOrDefault(a =>
             a.StartsWith($"{ToastService.ProtocolScheme}://", StringComparison.OrdinalIgnoreCase));
+        var protocolRoute = protocolArg is null ? null : RouteForToast(protocolArg);
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isNewInstance);
 
@@ -34,19 +35,8 @@ public partial class App : System.Windows.Application
 
         if (!isNewInstance)
         {
-            // Another instance owns the API. Still allow opening a message window.
-            if (protocolArg != null)
-            {
-                var messageId = ExtractMessageId(protocolArg);
-                if (!string.IsNullOrWhiteSpace(messageId))
-                {
-                    var window = new MessageWindow(messageId);
-                    window.Closed += (_, _) => Shutdown();
-                    window.Show();
-                    return;
-                }
-            }
-
+            // Another instance owns the API. A toast click only opens the page it belongs to in the browser.
+            if (protocolRoute is not null) OpenRoute(protocolRoute);
             Shutdown();
             return;
         }
@@ -83,6 +73,9 @@ public partial class App : System.Windows.Application
 
         TopBar = new TopBarWindow(() => OpenRoute("/"), OpenRoute);
         TopBar.Show();
+
+        // Started by a toast click: open the page the toast belongs to.
+        if (protocolRoute is not null) OpenRoute(protocolRoute);
     }
 
     public TopBarWindow? TopBar { get; private set; }
@@ -123,6 +116,13 @@ public partial class App : System.Windows.Application
         {
             // Logging is best effort.
         }
+    }
+
+    // The UI page a toast belongs to, or null when the link has no valid message id.
+    private static string? RouteForToast(string protocolUri)
+    {
+        var messageId = ExtractMessageId(protocolUri);
+        return messageId is null ? null : ToastStore.Load(messageId)?.Route ?? "/";
     }
 
     private static string? ExtractMessageId(string protocolUri)

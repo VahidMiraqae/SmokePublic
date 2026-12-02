@@ -32,7 +32,7 @@ public static class TodoReminders
             {
                 try
                 {
-                    var messageId = ToastStore.Save("Todo due", item.Text);
+                    var messageId = ToastStore.Save("Todo due", item.Text, "/todos");
                     NotificationLog.Add("Todo due", item.Text);
                     ToastService.Show("Todo due", item.Text, messageId);
                     shown.Add(item);

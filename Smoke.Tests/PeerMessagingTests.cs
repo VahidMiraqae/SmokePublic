@@ -73,6 +73,22 @@ public sealed class PeerMessagingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Editing_and_deleting_an_own_message_reach_the_receiver()
+    {
+        var sent = await _chatA.SendTextAsync(_idB.Id, "first");
+
+        var (edited, peerError) = await _chatA.EditAsync(sent.Id, "second");
+        Assert.Null(peerError);
+        Assert.True(edited.Edited);
+        Assert.Equal("second", _storeB.Find(sent.Id)?.Text);
+        Assert.True(_storeB.Find(sent.Id)?.Edited);
+
+        Assert.Null(await _chatA.DeleteAsync(sent.Id));
+        Assert.Null(_storeA.Find(sent.Id));
+        Assert.Null(_storeB.Find(sent.Id));
+    }
+
+    [Fact]
     public async Task Sending_to_a_peer_that_is_not_online_is_refused()
     {
         await Assert.ThrowsAsync<KeyNotFoundException>(() => _chatA.SendTextAsync("nobody", "hi"));

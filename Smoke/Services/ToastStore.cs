@@ -33,7 +33,8 @@ public static class ToastStore
         catch { }
     }
 
-    public static string Save(string title, string body)
+    /// <param name="route">The Smoke UI page the toast opens when clicked.</param>
+    public static string Save(string title, string body, string route = "/")
     {
         var messageId = Guid.NewGuid().ToString("N");
         System.IO.Directory.CreateDirectory(Directory);
@@ -41,7 +42,8 @@ public static class ToastStore
         {
             MessageId = messageId,
             Title = title,
-            Body = body
+            Body = body,
+            Route = route
         };
         File.WriteAllText(Path.Combine(Directory, $"{messageId}.json"), JsonSerializer.Serialize(record));
         return messageId;

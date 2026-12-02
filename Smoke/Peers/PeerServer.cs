@@ -14,7 +14,8 @@ namespace Smoke.Peers;
 public sealed class PeerServer : IAsyncDisposable
 {
     public const int Port = 5255;
-    public const int MaxEnvelopeBytes = 16 * 1024;
+    // Large enough for one attachment (base64 in the JSON envelope). Text is capped far lower in ChatFeature.
+    public const int MaxEnvelopeBytes = 16 * 1024 * 1024;
     private const int MaxIdLength = 64;
     private const int MaxKindLength = 64;
 

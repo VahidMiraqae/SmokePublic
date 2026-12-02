@@ -25,6 +25,11 @@ public sealed record StoredMessage
     public string Status { get; init; } = MessageStatus.Received;
     public string? Error { get; init; }
     public bool Read { get; init; }
+    /// <summary>File name of the attachment, or null for a text-only message. The bytes live in the store's files folder.</summary>
+    public string? AttachmentName { get; init; }
+    public long? AttachmentSize { get; init; }
+    /// <summary>True once the text of an outgoing message was changed after it was sent.</summary>
+    public bool Edited { get; init; }
 }
 
 /// <summary>The latest message with one peer, and how many incoming ones are unread.</summary>
@@ -35,11 +40,12 @@ internal sealed class MessageDocument
     public List<StoredMessage> Messages { get; set; } = new();
 }
 
-/// <summary>One line of messages.log: either a message (added or replaced) or the peer whose incoming messages were marked read.</summary>
+/// <summary>One line of messages.log: a message (added or replaced), the peer whose incoming messages were marked read, or a deleted message id.</summary>
 internal sealed class MessageLogRecord
 {
     public StoredMessage? Message { get; set; }
     public string? Read { get; set; }
+    public string? Deleted { get; set; }
 }
 
 /// <summary>
@@ -55,6 +61,7 @@ public sealed class MessageStore
 
     private readonly string _path;
     private readonly string _legacyPath;
+    private readonly string _filesDir;
     private readonly object _lock = new();
     private readonly List<StoredMessage> _messages = new();
     private long _logBytes;
@@ -65,6 +72,7 @@ public sealed class MessageStore
         var dir = root ?? Path.Combine(AppDir.Root, "Peers");
         _path = Path.Combine(dir, "messages.log");
         _legacyPath = Path.Combine(dir, "messages.json");
+        _filesDir = Path.Combine(dir, "files");
         Load();
     }
 
@@ -89,6 +97,7 @@ public sealed class MessageStore
                 var record = JsonSerializer.Deserialize<MessageLogRecord>(line);
                 if (record?.Message is { } m) Upsert(m);
                 else if (record?.Read is { } peerId) MarkReadInMemory(peerId);
+                else if (record?.Deleted is { } deletedId) _messages.RemoveAll(m => m.Id == deletedId);
             }
             catch (JsonException)
             {
@@ -122,6 +131,38 @@ public sealed class MessageStore
             _messages[index] = message;
             AppendRecord(new MessageLogRecord { Message = message });
         }
+    }
+
+    /// <summary>Deletes a message and its attachment file. Unknown ids are ignored.</summary>
+    public void Remove(string messageId)
+    {
+        lock (_lock)
+        {
+            if (_messages.RemoveAll(m => m.Id == messageId) == 0) return;
+            var path = AttachmentPath(messageId);
+            if (path is not null) File.Delete(path);
+            AppendRecord(new MessageLogRecord { Deleted = messageId });
+        }
+    }
+
+    /// <summary>Writes an attachment's bytes, named by its message id.</summary>
+    public void SaveAttachment(string messageId, byte[] data)
+    {
+        System.IO.Directory.CreateDirectory(_filesDir);
+        File.WriteAllBytes(Path.Combine(_filesDir, messageId), data);
+    }
+
+    public StoredMessage? Find(string messageId)
+    {
+        lock (_lock) return _messages.FirstOrDefault(m => m.Id == messageId);
+    }
+
+    /// <summary>The attachment file of a message, or null when there is none.</summary>
+    public string? AttachmentPath(string messageId)
+    {
+        if (!Guid.TryParseExact(messageId, "N", out _)) return null;
+        var path = Path.Combine(_filesDir, messageId);
+        return File.Exists(path) ? path : null;
     }
 
     public IReadOnlyList<StoredMessage> Thread(string peerId)

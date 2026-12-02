@@ -26,6 +26,7 @@ public sealed class WebHost : IAsyncDisposable
     public const string BaseUrl = "http://127.0.0.1:5253";
 
     private WebApplication? _app;
+    private CancellationTokenSource? _retryCts;
 
     public async Task StartAsync()
     {
@@ -126,6 +127,10 @@ public sealed class WebHost : IAsyncDisposable
         if (await peerServer.StartAsync() is null)
             _app.Services.GetRequiredService<Smoke.Peers.PeerDiscovery>().Start(Smoke.Peers.PeerServer.Port);
 
+        // Resend failed messages once their receiver is online again.
+        _retryCts = new CancellationTokenSource();
+        _ = _app.Services.GetRequiredService<Smoke.Peers.ChatFeature>().RunRetryLoopAsync(_retryCts.Token);
+
         // Reopen the share listener if it was left on. A failure is shown by the Share page.
         if (shareStore.ServerOn)
         {
@@ -165,6 +170,7 @@ public sealed class WebHost : IAsyncDisposable
     {
         if (_app is not null)
         {
+            _retryCts?.Cancel();
             try { await _app.Services.GetRequiredService<Smoke.Share.ShareServer>().DisposeAsync(); } catch { }
             try { await _app.Services.GetRequiredService<Smoke.Peers.PeerDiscovery>().DisposeAsync(); } catch { }
             try { await _app.Services.GetRequiredService<Smoke.Peers.PeerServer>().DisposeAsync(); } catch { }

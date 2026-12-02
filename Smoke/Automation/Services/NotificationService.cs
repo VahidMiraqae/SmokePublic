@@ -84,7 +84,7 @@ public class NotificationService
         try
         {
             var title = string.IsNullOrWhiteSpace(jobName) ? "Smoke" : jobName;
-            var messageId = Smoke.Services.ToastStore.Save(title, body);
+            var messageId = Smoke.Services.ToastStore.Save(title, body, "/automation");
             Smoke.Data.NotificationLog.Add(title, body);
             Smoke.Services.ToastService.Show(title, body, messageId);
             _logger.LogInformation("Toast shown for job {JobName}: {Body}", jobName, body);
