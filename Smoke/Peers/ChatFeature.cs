@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using Smoke.Data;
@@ -12,6 +13,10 @@ public sealed class ChatFeature : IPeerFeature
     public const string FileKind = "chat.file";
     public const string EditKind = "chat.edit";
     public const string DeleteKind = "chat.delete";
+    public const string SeenKind = "chat.seen";
+    public const string TypingKind = "chat.typing";
+    /// <summary>How long a typing signal keeps the indicator on, after the last one received.</summary>
+    public static readonly TimeSpan TypingWindow = TimeSpan.FromSeconds(6);
     public const int MaxTextLength = 4000;
     public const int MaxAttachmentBytes = 10 * 1024 * 1024;
     public const int MaxAttachmentNameLength = 200;
@@ -21,6 +26,7 @@ public sealed class ChatFeature : IPeerFeature
     private readonly PeerIdentity _identity;
     private readonly PeerRegistry _registry;
     private readonly SemaphoreSlim _retryGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, DateTime> _typingUntil = new();
 
     public ChatFeature(MessageStore store, PeerIdentity identity, PeerRegistry registry)
     {
@@ -35,6 +41,8 @@ public sealed class ChatFeature : IPeerFeature
     {
         if (envelope.Kind == EditKind) return HandleEdit(envelope);
         if (envelope.Kind == DeleteKind) return HandleDelete(envelope);
+        if (envelope.Kind == SeenKind) return HandleSeen(envelope);
+        if (envelope.Kind == TypingKind) return HandleTyping(envelope);
         if (envelope.Kind != TextKind && envelope.Kind != FileKind)
             throw new ArgumentException("This peer does not handle that chat message.");
 
@@ -59,6 +67,7 @@ public sealed class ChatFeature : IPeerFeature
         {
             message = message with { Text = ReadText(envelope.Payload) };
         }
+        _typingUntil.TryRemove(envelope.From, out _);
         _store.Add(message);
 
         // Tell the receiver, like other reminders: a Windows toast that opens the message window when clicked.
@@ -164,6 +173,43 @@ public sealed class ChatFeature : IPeerFeature
         return message.Outgoing && message.Status == MessageStatus.Sent
             ? await SendChangeAsync(message, DeleteKind, new { })
             : null;
+    }
+
+    /// <summary>Marks a peer's messages read here and, when anything changed and the peer is online, tells the peer they were seen.</summary>
+    public async Task MarkReadAsync(string peerId)
+    {
+        if (!_store.MarkRead(peerId)) return;
+        var peer = _registry.Find(peerId);
+        if (peer is null) return;
+        await PeerClient.SendAsync(peer, new PeerEnvelope(Guid.NewGuid().ToString("N"), SeenKind, _identity.Id, _identity.Name, DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { })));
+    }
+
+    /// <summary>Tells an online peer that you are typing. Best effort: nothing is stored or retried. Returns false when it could not be delivered.</summary>
+    public async Task<bool> SendTypingAsync(string peerId)
+    {
+        var peer = _registry.Find(peerId) ?? throw new KeyNotFoundException("That peer is not online.");
+        return await PeerClient.SendAsync(peer, new PeerEnvelope(Guid.NewGuid().ToString("N"), TypingKind, _identity.Id, _identity.Name, DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { }))) is null;
+    }
+
+    /// <summary>The peers that are typing to this one right now.</summary>
+    public IReadOnlyList<string> TypingPeerIds()
+    {
+        var now = DateTime.UtcNow;
+        return _typingUntil.Where(p => p.Value > now).Select(p => p.Key).ToList();
+    }
+
+    private Task HandleSeen(PeerEnvelope envelope)
+    {
+        _store.MarkSeen(envelope.From);
+        return Task.CompletedTask;
+    }
+
+    private Task HandleTyping(PeerEnvelope envelope)
+    {
+        _typingUntil[envelope.From] = DateTime.UtcNow + TypingWindow;
+        return Task.CompletedTask;
     }
 
     private async Task<string?> SendChangeAsync(StoredMessage message, string kind, object payload)

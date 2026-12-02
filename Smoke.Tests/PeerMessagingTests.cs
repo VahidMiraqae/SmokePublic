@@ -16,6 +16,7 @@ public sealed class PeerMessagingTests : IAsyncLifetime
     private MessageStore _storeA = null!;
     private MessageStore _storeB = null!;
     private ChatFeature _chatA = null!;
+    private ChatFeature _chatB = null!;
     private PeerRegistry _registryA = null!;
     private PeerServer _serverA = null!;
     private PeerServer _serverB = null!;
@@ -32,16 +33,18 @@ public sealed class PeerMessagingTests : IAsyncLifetime
 
         _registryA = new PeerRegistry();
         _chatA = new ChatFeature(_storeA, _idA, _registryA);
-        var chatB = new ChatFeature(_storeB, _idB, new PeerRegistry());
+        var registryB = new PeerRegistry();
+        _chatB = new ChatFeature(_storeB, _idB, registryB);
 
         var portA = FreePort();
         _portB = FreePort();
         _serverA = new PeerServer(_idA, new[] { _chatA }, portA, "127.0.0.1");
-        _serverB = new PeerServer(_idB, new[] { chatB }, _portB, "127.0.0.1");
+        _serverB = new PeerServer(_idB, new[] { _chatB }, _portB, "127.0.0.1");
         Assert.Null(await _serverA.StartAsync());
         Assert.Null(await _serverB.StartAsync());
 
         _registryA.Seen(_idB.Id, "Bob", "127.0.0.1", _portB);
+        registryB.Seen(_idA.Id, "Alice", "127.0.0.1", portA);
     }
 
     public async Task DisposeAsync()
@@ -70,6 +73,19 @@ public sealed class PeerMessagingTests : IAsyncLifetime
 
         _storeB.MarkRead(_idA.Id);
         Assert.Equal(0, _storeB.Threads().Single().Unread);
+    }
+
+    [Fact]
+    public async Task Reading_a_message_tells_the_sender_it_was_seen_and_typing_reaches_the_receiver()
+    {
+        var sent = await _chatA.SendTextAsync(_idB.Id, "hi");
+        Assert.False(_storeA.Find(sent.Id)?.Seen);
+
+        await _chatB.MarkReadAsync(_idA.Id);
+        Assert.True(_storeA.Find(sent.Id)?.Seen);
+
+        Assert.True(await _chatA.SendTypingAsync(_idB.Id));
+        Assert.Contains(_idA.Id, _chatB.TypingPeerIds());
     }
 
     [Fact]

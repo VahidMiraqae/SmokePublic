@@ -119,6 +119,13 @@ function Icon({ item }) {
           <Glyph item={item} color={color} size={17} x={0} y={2.5} />
           <ProgressDots progress={progress} />
         </svg>
+      ) : item.badge ? (
+        // Icon with a count badge: a small circle at the top right, the number inside it.
+        <svg width="22" height="22" viewBox="0 0 22 22" overflow="visible" aria-hidden="true">
+          <Glyph item={item} color={color} size={17} x={0} y={5} />
+          <circle cx="17" cy="5" r="7" fill="#FC6D26" />
+          <text x="17" y="5.4" textAnchor="middle" dominantBaseline="central" fontSize="10.5" fontWeight="700" fill="#000">{item.badge}</text>
+        </svg>
       ) : (
         <Glyph item={item} color={color} size={item.icon ? 17 : 13} />
       )}

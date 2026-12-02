@@ -16,7 +16,7 @@ public static class LanAccess
     public static readonly string[] Sections =
     {
         "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
-        "hoster", "git", "jira", "turns", "http", "json", "tools", "vault",
+        "hoster", "git", "jira", "gitlab", "turns", "http", "json", "tools", "vault",
         "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast",
     };
 
@@ -31,6 +31,7 @@ public static class LanAccess
         ("/api/hoster", "hoster"),
         ("/api/git", "git"),
         ("/api/jira", "jira"),
+        ("/api/gitlab", "gitlab"),
         ("/api/turns", "turns"),
         ("/api/http", "http"),
         ("/api/json", "json"),

@@ -159,6 +159,7 @@ public partial class TopBarWindow : Window
             tint = i.Tint,
             iconStroke = i.IconStroke,
             value = i.Value,
+            badge = i.Badge,
             updatedAt = i.UpdatedAt
         });
         WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", items }));

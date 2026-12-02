@@ -179,6 +179,10 @@ export const timeTrackerApi = {
   act: (step) => request(backends.smoke, `/api/timetracker/run/${step}`, { method: 'POST' }),
 }
 
+export const gitlabApi = {
+  mergeRequests: () => request(backends.smoke, '/api/gitlab/merge-requests'),
+}
+
 export const dataApi = {
   getAll: () => request(backends.smoke, '/api/data'),
   // Value plus the version tag to pass back to putIfMatch.
@@ -285,6 +289,7 @@ export const messagingApi = {
   threads: () => request(backends.smoke, '/api/messages/threads'),
   thread: (peerId) => request(backends.smoke, `/api/messages/${encodeURIComponent(peerId)}`),
   markRead: (peerId) => request(backends.smoke, `/api/messages/${encodeURIComponent(peerId)}/read`, { method: 'POST' }),
+  typing: (peerId) => request(backends.smoke, `/api/messages/${encodeURIComponent(peerId)}/typing`, { method: 'POST' }),
   send: (to, text) => request(backends.smoke, '/api/messages', { method: 'POST', body: JSON.stringify({ to, text }) }),
   sendFile: (to, text, name, data) =>
     request(backends.smoke, '/api/messages/file', { method: 'POST', body: JSON.stringify({ to, text, name, data }) }),

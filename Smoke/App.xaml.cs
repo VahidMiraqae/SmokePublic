@@ -62,6 +62,7 @@ public partial class App : System.Windows.Application
         Smoke.Data.TodoReminders.Start();
         Smoke.Data.PrayerIndicators.Start();
         Smoke.Data.UsageIndicators.Start();
+        Smoke.Data.GitLabIndicators.Start();
 
         // Tray app: the tray icon and the top bar are the only entry points.
         CreateTray();

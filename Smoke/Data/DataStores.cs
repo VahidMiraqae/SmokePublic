@@ -314,16 +314,16 @@ public static class VaultStore
         }
     }
 
-    public static (string? Username, string? Secret)? RevealByName(string name)
+    public static (string? Username, string? Secret, string? Url)? RevealByName(string name)
     {
-        string? id, user;
+        string? id, user, url;
         lock (Lock)
         {
             var item = Items().FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
             if (item == null) return null;
-            id = item.Id; user = item.Username;
+            id = item.Id; user = item.Username; url = item.Url;
         }
-        return (user, Reveal(id));
+        return (user, Reveal(id), url);
     }
 
     /// <summary>Replaces {{vault:Name}} with the secret and {{vault-user:Name}} with the username.</summary>

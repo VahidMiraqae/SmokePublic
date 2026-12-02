@@ -33,6 +33,7 @@ const Snippets = lazy(() => import('./pages/Snippets.jsx'))
 const ClipboardPage = lazy(() => import('./pages/Clipboard.jsx'))
 const Tools = lazy(() => import('./pages/Tools.jsx'))
 const Vault = lazy(() => import('./pages/Vault.jsx'))
+const GitLab = lazy(() => import('./pages/GitLab.jsx'))
 const Notifications = lazy(() => import('./pages/Notifications.jsx'))
 const Backup = lazy(() => import('./pages/Backup.jsx'))
 const Notes = lazy(() => import('./pages/Notes.jsx'))
@@ -106,6 +107,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="clipboard" element={<ClipboardPage />} />
             <Route path="tools" element={<Tools />} />
             <Route path="vault" element={<Vault />} />
+            <Route path="gitlab" element={<GitLab />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="backup" element={<Backup />} />
             <Route path="notes" element={<Notes />} />

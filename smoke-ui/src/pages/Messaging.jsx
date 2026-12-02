@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Send, RefreshCw, Check, Clock, AlertCircle, GripVertical, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
+import { Send, RefreshCw, Check, CheckCheck, Clock, AlertCircle, GripVertical, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
@@ -16,6 +16,7 @@ import { messagingApi } from '../api.js'
 const STATUS_ICON = {
   sending: { Icon: Clock, label: 'Sending' },
   sent: { Icon: Check, label: 'Sent' },
+  seen: { Icon: CheckCheck, label: 'Seen', color: 'var(--accent)' },
   failed: { Icon: AlertCircle, label: 'Not delivered', color: 'var(--danger, #dc2626)' },
 }
 
@@ -117,6 +118,14 @@ export default function Messaging() {
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
   }, [draft, selected])
 
+  // Tells the peer you are typing, at most once every 3 seconds. The peer shows "typing…" for a few seconds after the last signal.
+  const lastTypingSent = useRef(0)
+  const signalTyping = () => {
+    if (!selectedPeer || Date.now() - lastTypingSent.current < 3000) return
+    lastTypingSent.current = Date.now()
+    messagingApi.typing(selected).catch(() => {})
+  }
+
   const loadState = () =>
     messagingApi.state().then((s) => { setState(s); setLoadError(s.error || null) })
       .catch((e) => setLoadError(e.message))
@@ -129,7 +138,11 @@ export default function Messaging() {
   }
 
   useEffect(() => { loadState(); loadThreads() }, [])
-  usePollWhenVisible(() => { loadState(); loadThreads(); if (selected) loadThread(selected) }, 3000)
+  usePollWhenVisible(() => {
+    loadState(); loadThreads()
+    // Reading the thread again marks messages that arrived while it was open as read, and the sender sees them as seen.
+    if (selected) loadThread(selected).then(() => messagingApi.markRead(selected)).catch(() => {})
+  }, 3000)
 
   useEffect(() => {
     if (!selected) { setMessages([]); setThreadLoading(false); return }
@@ -304,6 +317,7 @@ export default function Messaging() {
                 <div style={{ fontWeight: 500, marginBottom: 8 }}>
                   {selectedName}
                   {!selectedPeer && <span className="subtitle"> · offline, messages cannot be sent</span>}
+                  {selectedPeer && (state?.typing ?? []).includes(selected) && <span className="subtitle"> · typing…</span>}
                 </div>
 
                 {threadLoading && <Loading label="messages" />}
@@ -311,7 +325,7 @@ export default function Messaging() {
                   {messages.map((m, i) => {
                     const showDay = i === 0 || dayKey(messages[i - 1].utc) !== dayKey(m.utc)
                     const showHour = !showDay && hourKey(messages[i - 1].utc) !== hourKey(m.utc)
-                    const status = m.outgoing ? STATUS_ICON[m.status] : null
+                    const status = m.outgoing ? (m.seen && m.status === 'sent' ? STATUS_ICON.seen : STATUS_ICON[m.status]) : null
                     return (
                       <Fragment key={m.id}>
                         {showDay && (
@@ -427,8 +441,15 @@ export default function Messaging() {
                   <textarea
                     ref={inputRef}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => { setDraft(e.target.value); signalTyping() }}
                     onKeyDown={onKey}
+                    onPaste={(e) => {
+                      // A pasted file or image (e.g. a screenshot) becomes the attachment; plain text pastes as usual.
+                      const pasted = e.clipboardData?.files?.[0]
+                      if (!pasted) return
+                      e.preventDefault()
+                      attachFile(pasted)
+                    }}
                     rows={2}
                     maxLength={4000}
                     placeholder="Type a message. Enter sends, Shift+Enter starts a new line."

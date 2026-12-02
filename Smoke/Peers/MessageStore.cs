@@ -25,6 +25,8 @@ public sealed record StoredMessage
     public string Status { get; init; } = MessageStatus.Received;
     public string? Error { get; init; }
     public bool Read { get; init; }
+    /// <summary>True once the receiver has read an outgoing message. Set from the receiver's read receipt.</summary>
+    public bool Seen { get; init; }
     /// <summary>File name of the attachment, or null for a text-only message. The bytes live in the store's files folder.</summary>
     public string? AttachmentName { get; init; }
     public long? AttachmentSize { get; init; }
@@ -45,6 +47,7 @@ internal sealed class MessageLogRecord
 {
     public StoredMessage? Message { get; set; }
     public string? Read { get; set; }
+    public string? Seen { get; set; }
     public string? Deleted { get; set; }
 }
 
@@ -97,6 +100,7 @@ public sealed class MessageStore
                 var record = JsonSerializer.Deserialize<MessageLogRecord>(line);
                 if (record?.Message is { } m) Upsert(m);
                 else if (record?.Read is { } peerId) MarkReadInMemory(peerId);
+                else if (record?.Seen is { } seenPeerId) MarkSeenInMemory(seenPeerId);
                 else if (record?.Deleted is { } deletedId) _messages.RemoveAll(m => m.Id == deletedId);
             }
             catch (JsonException)
@@ -187,11 +191,25 @@ public sealed class MessageStore
         }
     }
 
-    public void MarkRead(string peerId)
+    /// <summary>Marks the incoming messages of a peer as read. Returns true when any changed.</summary>
+    public bool MarkRead(string peerId)
     {
         lock (_lock)
         {
-            if (MarkReadInMemory(peerId)) AppendRecord(new MessageLogRecord { Read = peerId });
+            if (!MarkReadInMemory(peerId)) return false;
+            AppendRecord(new MessageLogRecord { Read = peerId });
+            return true;
+        }
+    }
+
+    /// <summary>Marks the delivered outgoing messages to a peer as seen by that peer. Returns true when any changed.</summary>
+    public bool MarkSeen(string peerId)
+    {
+        lock (_lock)
+        {
+            if (!MarkSeenInMemory(peerId)) return false;
+            AppendRecord(new MessageLogRecord { Seen = peerId });
+            return true;
         }
     }
 
@@ -217,6 +235,19 @@ public sealed class MessageStore
             var m = _messages[i];
             if (m.PeerId != peerId || m.Read) continue;
             _messages[i] = m with { Read = true };
+            changed = true;
+        }
+        return changed;
+    }
+
+    private bool MarkSeenInMemory(string peerId)
+    {
+        var changed = false;
+        for (var i = 0; i < _messages.Count; i++)
+        {
+            var m = _messages[i];
+            if (m.PeerId != peerId || !m.Outgoing || m.Seen || m.Status != MessageStatus.Sent) continue;
+            _messages[i] = m with { Seen = true };
             changed = true;
         }
         return changed;

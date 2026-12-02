@@ -41,6 +41,7 @@ public class PeersController : ControllerBase
         port = PeerServer.Port,
         error = _server.LastError ?? _discovery.LastError,
         peers = _registry.Live(),
+        typing = _chat.TypingPeerIds(),
     });
 
     [HttpPut("/api/peers/self")]
@@ -57,10 +58,21 @@ public class PeersController : ControllerBase
     public IActionResult Thread(string peerId) => Ok(new { messages = _messages.Thread(peerId) });
 
     [HttpPost("/api/messages/{peerId}/read")]
-    public IActionResult MarkRead(string peerId)
+    public async Task<IActionResult> MarkRead(string peerId)
     {
-        _messages.MarkRead(peerId);
+        await _chat.MarkReadAsync(peerId);
         return NoContent();
+    }
+
+    [HttpPost("/api/messages/{peerId}/typing")]
+    public async Task<IActionResult> Typing(string peerId)
+    {
+        try
+        {
+            await _chat.SendTypingAsync(peerId);
+            return NoContent();
+        }
+        catch (KeyNotFoundException ex) { return NotFound(Error(ex.Message)); }
     }
 
     [HttpPost("/api/messages")]

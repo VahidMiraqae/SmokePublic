@@ -304,7 +304,7 @@ function RaceLobby() {
   )
 }
 
-export default function Game() {
+function SinglePlayer() {
   const [level, setLevel] = useState('easy')
   const [board, setBoard] = useState(null)
   const [startedAt, setStartedAt] = useState(0)
@@ -368,24 +368,13 @@ export default function Game() {
   const hits = board ? board.hits : 0
 
   return (
-    <>
-      <PageHeader
-        title="Minesweeper"
-        subtitle="Minesweeper. Left-click to reveal, right-click to flag."
-        actionsClassName="segmented"
-        actions={Object.keys(DIFFICULTIES).map((k) => (
-          <button
-            key={k}
-            className={`segmented-item${level === k ? ' active' : ''}`}
-            onClick={() => reset(k)}
-            style={{ textTransform: 'capitalize' }}
-          >
-            {k}
-          </button>
-        ))}
-      />
-      <div style={{ maxWidth: 880, margin: '0 auto' }}>
+    <div style={{ maxWidth: 880, margin: '0 auto' }}>
         <div className="flex gap-12 items-center" style={{ marginBottom: 12, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
+          <div className="segmented">
+            {Object.keys(DIFFICULTIES).map((k) => (
+              <button key={k} className={`segmented-item${level === k ? ' active' : ''}`} onClick={() => reset(k)} style={{ textTransform: 'capitalize' }}>{k}</button>
+            ))}
+          </div>
           <span>Mines {board ? minesLeft(board) : cfg.mines}</span>
           <span>Time {fmtTime(elapsed)}</span>
           <span>Hits {hits}</span>
@@ -408,8 +397,27 @@ export default function Game() {
             Game over: you hit a mine after {fmtTime(elapsed)}. Press New game to try again.
           </div>
         )}
-        <RaceLobby />
-      </div>
+    </div>
+  )
+}
+
+const TABS = [['single', 'Single player'], ['multi', 'Multiplayer']]
+
+export default function Game() {
+  const [tab, setTab] = useState('single')
+  return (
+    <>
+      <PageHeader
+        title="Minesweeper"
+        subtitle="Minesweeper. Left-click to reveal, right-click to flag."
+        actionsClassName="segmented"
+        actions={TABS.map(([k, label]) => (
+          <button key={k} className={`segmented-item${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      />
+      {/* Both stay mounted so a running solo game or race board keeps its state when switching tabs. */}
+      <div hidden={tab !== 'single'}><SinglePlayer /></div>
+      <div hidden={tab !== 'multi'} style={{ maxWidth: 880, margin: '0 auto' }}><RaceLobby /></div>
     </>
   )
 }
