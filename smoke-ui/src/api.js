@@ -295,6 +295,18 @@ export const messagingApi = {
   fileUrl: (messageId) => `${backends.smoke.base}/api/messages/files/${encodeURIComponent(messageId)}`,
 }
 
+export const gameApi = {
+  state: () => request(backends.smoke, '/api/game/state'),
+  createRace: (difficulty) =>
+    request(backends.smoke, '/api/game/races', { method: 'POST', body: JSON.stringify({ difficulty }) }),
+  startRace: () => request(backends.smoke, '/api/game/races/start', { method: 'POST' }),
+  joinRace: (lobbyId) =>
+    request(backends.smoke, `/api/game/races/${encodeURIComponent(lobbyId)}/join`, { method: 'POST' }),
+  reportProgress: (report) =>
+    request(backends.smoke, '/api/game/races/progress', { method: 'POST', body: JSON.stringify(report) }),
+  dismissRace: () => request(backends.smoke, '/api/game/races/dismiss', { method: 'POST' }),
+}
+
 export const shareApi = {
   state: () => request(backends.smoke, '/api/share/state'),
   setServer: (on) =>

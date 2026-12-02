@@ -23,6 +23,7 @@ const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
 const Clocks = lazy(() => import('./pages/Clocks.jsx'))
+const Game = lazy(() => import('./pages/Game.jsx'))
 const Prayer = lazy(() => import('./pages/Prayer.jsx'))
 const Todos = lazy(() => import('./pages/Todos.jsx'))
 const HttpClient = lazy(() => import('./pages/HttpClient.jsx'))
@@ -95,6 +96,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             {/* Turns section */}
             <Route path="clocks" element={<Clocks />} />
+            <Route path="game" element={<Game />} />
             <Route path="prayer" element={<Prayer />} />
             <Route path="todos" element={<Todos />} />
             <Route path="http" element={<HttpClient />} />

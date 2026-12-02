@@ -1,0 +1,154 @@
+using System.Text.Json;
+using Smoke.Peers;
+using Xunit;
+
+namespace Smoke.Tests;
+
+/// <summary>Lobby and race rules of <see cref="GameFeature"/>. No peer is live here, so sends to other peers are skipped.</summary>
+public sealed class GameFeatureTests
+{
+    private static GameFeature NewGame(string name)
+    {
+        var identity = new PeerIdentity(Path.Combine(Path.GetTempPath(), "ashort-game-tests", Guid.NewGuid().ToString("N")));
+        identity.Rename(name);
+        return new GameFeature(identity, new PeerRegistry());
+    }
+
+    private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value, PeerProtocol.JsonOptions);
+
+    private static JsonElement State(GameFeature game) => Json(game.State());
+
+    private static PeerEnvelope From(string id, string name, string kind, object payload) =>
+        new(Guid.NewGuid().ToString("N"), kind, id, name, DateTime.UtcNow, Json(payload));
+
+    private static string HostedLobbyId(GameFeature game) =>
+        State(game).GetProperty("hosting").GetProperty("id").GetString()!;
+
+    // Host opens a race, one peer joins, and the host starts it.
+    private static async Task<GameFeature> StartedRaceAsync(string difficulty)
+    {
+        var host = NewGame("Alice");
+        await host.CreateAsync(difficulty);
+        var lobbyId = HostedLobbyId(host);
+        await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
+        await host.StartNowAsync();
+        return host;
+    }
+
+    [Fact]
+    public async Task Create_opens_a_race_and_rejects_a_second_one()
+    {
+        var host = NewGame("Alice");
+        await host.CreateAsync("easy");
+
+        var hosting = State(host).GetProperty("hosting");
+        Assert.Equal("easy", hosting.GetProperty("difficulty").GetString());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CreateAsync("hard"));
+    }
+
+    [Fact]
+    public async Task Create_rejects_an_unknown_difficulty()
+    {
+        var host = NewGame("Alice");
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CreateAsync("insane"));
+        Assert.Equal(JsonValueKind.Null, State(host).GetProperty("hosting").ValueKind);
+    }
+
+    [Fact]
+    public async Task Start_needs_at_least_one_joined_player()
+    {
+        var host = NewGame("Alice");
+        await host.CreateAsync("easy");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartNowAsync());
+    }
+
+    [Fact]
+    public async Task Start_without_an_open_race_is_rejected()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => NewGame("Alice").StartNowAsync());
+    }
+
+    [Fact]
+    public async Task Joined_peer_shows_in_the_lobby_and_start_begins_the_race()
+    {
+        var host = NewGame("Alice");
+        await host.CreateAsync("medium");
+        var lobbyId = HostedLobbyId(host);
+        await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
+        Assert.Equal(1, State(host).GetProperty("hosting").GetProperty("players").GetArrayLength());
+
+        await host.StartNowAsync();
+
+        var state = State(host);
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("hosting").ValueKind);
+        var race = state.GetProperty("race");
+        Assert.Equal(lobbyId, race.GetProperty("lobbyId").GetString());
+        Assert.Equal("medium", race.GetProperty("difficulty").GetString());
+        // Bob is not a live peer here, so he is left out of the race rather than counted as playing.
+        Assert.Equal(1, race.GetProperty("players").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Join_for_a_race_not_hosted_here_is_rejected()
+    {
+        var host = NewGame("Alice");
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId = "nope" })));
+    }
+
+    [Fact]
+    public async Task Peer_announcement_is_listed_until_its_join_window_ends()
+    {
+        var joiner = NewGame("Bob");
+        await joiner.HandleAsync(From("peer-alice", "Alice", GameFeature.OpenKind,
+            new { lobbyId = "L1", difficulty = "hard", joinUntilUtc = DateTime.UtcNow.AddSeconds(30) }));
+        await joiner.HandleAsync(From("peer-alice", "Alice", GameFeature.OpenKind,
+            new { lobbyId = "L2", difficulty = "hard", joinUntilUtc = DateTime.UtcNow.AddSeconds(-5) }));
+
+        var open = State(joiner).GetProperty("open");
+        Assert.Equal(1, open.GetArrayLength());
+        Assert.Equal("L1", open[0].GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Start_from_a_host_you_did_not_join_is_rejected()
+    {
+        var joiner = NewGame("Bob");
+        await Assert.ThrowsAsync<ArgumentException>(() => joiner.HandleAsync(From("peer-alice", "Alice", GameFeature.StartKind,
+            new { lobbyId = "L1", seed = 5, difficulty = "easy", players = Array.Empty<object>() })));
+    }
+
+    [Fact]
+    public async Task Progress_is_recorded_and_only_race_players_may_send_it()
+    {
+        var host = await StartedRaceAsync("easy");
+        var lobbyId = State(host).GetProperty("race").GetProperty("lobbyId").GetString()!;
+
+        await host.ReportProgressAsync(new GameFeature.PlayerProgress(10, 71, 1, false, 4000, 14000));
+        var me = State(host).GetProperty("race").GetProperty("players")[0];
+        Assert.Equal(10, me.GetProperty("progress").GetProperty("revealed").GetInt32());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => host.HandleAsync(From("stranger", "Eve", GameFeature.ProgressKind,
+            new { lobbyId, revealed = 1, safe = 71, hits = 0, finished = false, elapsedMs = 1000, score = 1000 })));
+    }
+
+    [Fact]
+    public async Task Reporting_progress_outside_a_race_is_rejected()
+    {
+        var host = NewGame("Alice");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            host.ReportProgressAsync(new GameFeature.PlayerProgress(0, 0, 0, false, 0, 0)));
+    }
+
+    [Fact]
+    public async Task Leaving_a_race_clears_it_so_a_new_one_can_open()
+    {
+        var host = await StartedRaceAsync("easy");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CreateAsync("hard"));
+
+        host.DismissRace();
+        Assert.Equal(JsonValueKind.Null, State(host).GetProperty("race").ValueKind);
+        await host.CreateAsync("hard");
+        Assert.Equal("hard", State(host).GetProperty("hosting").GetProperty("difficulty").GetString());
+    }
+}

@@ -58,6 +58,9 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton(messageStore);
         builder.Services.AddSingleton(chat);
         builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(chat);
+        var game = new Smoke.Peers.GameFeature(peerIdentity, peerRegistry);
+        builder.Services.AddSingleton(game);
+        builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(game);
         builder.Services.AddSingleton(sp => new Smoke.Peers.PeerServer(
             sp.GetRequiredService<Smoke.Peers.PeerIdentity>(),
             sp.GetServices<Smoke.Peers.IPeerFeature>()));
