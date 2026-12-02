@@ -192,7 +192,8 @@ public static class AppUpdater
             }
         }
         if (Test-Path -LiteralPath $target) {
-            Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
+            Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target) -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue }
         }
         Remove-Item -LiteralPath {{Q(staging)}} -Recurse -Force -ErrorAction SilentlyContinue
         """;
