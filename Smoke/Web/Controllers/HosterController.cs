@@ -101,6 +101,13 @@ public class HosterController : ControllerBase
         return Ok(_hoster.GetState());
     }
 
+    [HttpPost("/api/hoster/ports/{port:int}/publish")]
+    public async Task<IActionResult> Publish(int port)
+    {
+        await _hoster.PublishAsync(port);
+        return Ok(_hoster.GetState());
+    }
+
     [HttpDelete("/api/hoster/ports/{port:int}")]
     public async Task<IActionResult> Delete(int port)
     {

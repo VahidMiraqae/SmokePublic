@@ -1,5 +1,9 @@
+using System;
+using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Smoke.Hoster.Core;
 
 namespace Smoke.Web.Controllers;
 
@@ -12,6 +16,9 @@ public class McpController : ControllerBase
 {
     private const string ProtocolVersion = "2025-06-18";
     private const string ClockPattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$";
+    private readonly HosterManager _hoster;
+
+    public McpController(HosterManager hoster) => _hoster = hoster;
 
     private static readonly object ReportUsageTool = new
     {
@@ -32,11 +39,64 @@ public class McpController : ControllerBase
         },
     };
 
+    private static readonly object PortSchema = new { type = "integer", minimum = 1, maximum = 65535, description = "Port of the host." };
+    private static readonly object ProjectDirectorySchema = new { type = "string", description = "Project folder: the folder with exactly one .csproj." };
+    private static readonly object PublishSchema = new { type = "boolean", description = "Publish the project before starting it." };
+    private static readonly object ConfirmSchema = new { type = "boolean", description = "Must be true, because the host folder is deleted." };
+
+    // Tool arguments are read case-insensitively; results use camelCase, as the Smoke API does.
+    private static readonly JsonSerializerOptions HosterJson = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    // The Hoster section's operations, run through HosterManager as the Hoster page does.
+    private static readonly object[] HosterTools =
+    {
+        Tool("hoster_list",
+            "Lists the hosts on Smoke's Hoster page: port, whether it runs (at http://localhost:<port>), project folder, git branch and commit, and last publish time.",
+            new { }),
+        Tool("hoster_add",
+            "Adds a host for a port with its project folder. Publish and start it with hoster_start (publish: true).",
+            new { port = PortSchema, projectDirectory = ProjectDirectorySchema },
+            "port", "projectDirectory"),
+        Tool("hoster_set_project",
+            "Changes the project folder of an existing host. It takes effect on the next publish.",
+            new { port = PortSchema, projectDirectory = ProjectDirectorySchema },
+            "port", "projectDirectory"),
+        Tool("hoster_publish",
+            "Publishes a host's project into its host folder with dotnet publish, without starting it. A running host is stopped first. Can take minutes.",
+            new { port = PortSchema },
+            "port"),
+        Tool("hoster_start",
+            "Starts a host from its last publish. Set publish to true to publish first. Starting a running host restarts it. Publishing can take minutes.",
+            new { port = PortSchema, publish = PublishSchema },
+            "port"),
+        Tool("hoster_stop",
+            "Stops a running host.",
+            new { port = PortSchema },
+            "port"),
+        Tool("hoster_log",
+            "Returns the last 200 lines of a host's console output since it was last started.",
+            new { port = PortSchema },
+            "port"),
+        Tool("hoster_delete",
+            "Stops a host and permanently deletes its host folder. Nothing is deleted unless confirm is true.",
+            new { port = PortSchema, confirm = ConfirmSchema },
+            "port", "confirm"),
+    };
+
+    private static readonly object[] AllTools = [ReportUsageTool, .. HosterTools];
+
+    private static object Tool(string name, string description, object properties, params string[] required)
+    {
+        if (required.Length == 0)
+            return new { name, description, inputSchema = new { type = "object", properties, additionalProperties = false } };
+        return new { name, description, inputSchema = new { type = "object", properties, required, additionalProperties = false } };
+    }
+
     [HttpGet("/mcp")]
     public IActionResult Get() => StatusCode(405);
 
     [HttpPost("/mcp")]
-    public IActionResult Post([FromBody] JsonElement message)
+    public async Task<IActionResult> Post([FromBody] JsonElement message)
     {
         if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("method", out var methodEl) || methodEl.ValueKind != JsonValueKind.String)
             return Failure(null, -32600, "Invalid request.");
@@ -58,20 +118,20 @@ public class McpController : ControllerBase
             case "ping":
                 return Result(id, new { });
             case "tools/list":
-                return Result(id, new { tools = new[] { ReportUsageTool } });
+                return Result(id, new { tools = AllTools });
             case "tools/call":
-                return CallTool(id, @params);
+                return await CallTool(id, @params);
             default:
                 return Failure(id, -32601, "Method not found.");
         }
     }
 
-    private IActionResult CallTool(object id, JsonElement @params)
+    private async Task<IActionResult> CallTool(object id, JsonElement @params)
     {
         var name = @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("name", out var n) ? n.GetString() : null;
-        if (name != "report_usage") return Failure(id, -32602, $"Unknown tool: {name}.");
-
         var args = @params.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
+        if (name is not null && name.StartsWith("hoster_", StringComparison.Ordinal)) return await CallHosterTool(id, name, args);
+        if (name != "report_usage") return Failure(id, -32602, $"Unknown tool: {name}.");
         UsageReport report;
         try
         {
@@ -93,6 +153,69 @@ public class McpController : ControllerBase
         });
     }
 
+    private async Task<IActionResult> CallHosterTool(object id, string name, JsonElement args)
+    {
+        HosterToolArgs toolArgs;
+        try
+        {
+            toolArgs = args.ValueKind == JsonValueKind.Object
+                ? JsonSerializer.Deserialize<HosterToolArgs>(args.GetRawText(), HosterJson) ?? new HosterToolArgs()
+                : new HosterToolArgs();
+        }
+        catch (JsonException)
+        {
+            return ToolError(id, $"The arguments do not match the {name} schema.");
+        }
+
+        try
+        {
+            string? text = await RunHosterTool(name, toolArgs);
+            return text is null ? Failure(id, -32602, $"Unknown tool: {name}.") : ToolText(id, text);
+        }
+        catch (Exception ex)
+        {
+            // The tool ran and failed, for example for a port that does not exist: report it in the result.
+            return ToolError(id, ex.Message);
+        }
+    }
+
+    /// <summary>Runs one hoster_* tool. Returns null when the name is not a hoster tool.</summary>
+    private async Task<string?> RunHosterTool(string name, HosterToolArgs a)
+    {
+        switch (name)
+        {
+            case "hoster_list":
+                return JsonSerializer.Serialize(_hoster.GetState(), HosterJson);
+            case "hoster_add":
+                await _hoster.AddPortAsync(a.Port, a.ProjectDirectory);
+                return $"Host {a.Port} added. Publish and start it with hoster_start (publish: true).";
+            case "hoster_set_project":
+                _hoster.SetPortProjectDirectory(a.Port, a.ProjectDirectory);
+                return $"Project folder of host {a.Port} set to {a.ProjectDirectory}.";
+            case "hoster_publish":
+                await _hoster.PublishAsync(a.Port);
+                return $"Host {a.Port} published. It is not running; start it with hoster_start.";
+            case "hoster_start":
+                await _hoster.StartAsync(a.Port, a.Publish);
+                return $"Host {a.Port} is running at http://localhost:{a.Port}.";
+            case "hoster_stop":
+                await _hoster.StopAsync(a.Port);
+                return $"Host {a.Port} stopped.";
+            case "hoster_log":
+                return LastLines(_hoster.GetLog(a.Port), 200);
+            case "hoster_delete":
+                if (!a.Confirm)
+                    throw new InvalidOperationException($"Deleting host {a.Port} stops it and permanently deletes its folder. Call again with confirm set to true.");
+                await _hoster.DeletePortAsync(a.Port);
+                return $"Host {a.Port} deleted.";
+            default:
+                return null;
+        }
+    }
+
+    private static string LastLines(string text, int count) =>
+        text.Length == 0 ? "(no output yet)" : string.Join("\n", text.Split('\n').TakeLast(count));
+
     private static IActionResult Result(object? id, object result) =>
         new JsonResult(new { jsonrpc = "2.0", id, result });
 
@@ -102,4 +225,16 @@ public class McpController : ControllerBase
     // A tool that ran but failed is reported in the result, as the MCP spec asks, not as a protocol error.
     private static IActionResult ToolError(object id, string message) =>
         Result(id, new { content = new[] { new { type = "text", text = message } }, isError = true });
+
+    private static IActionResult ToolText(object id, string text) =>
+        Result(id, new { content = new[] { new { type = "text", text } }, isError = false });
+}
+
+/// <summary>Arguments of the hoster_* MCP tools. Each tool reads only the fields it needs.</summary>
+public sealed class HosterToolArgs
+{
+    public int Port { get; set; }
+    public string ProjectDirectory { get; set; } = string.Empty;
+    public bool Publish { get; set; }
+    public bool Confirm { get; set; }
 }

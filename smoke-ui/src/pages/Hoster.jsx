@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Rocket, ExternalLink, Play, Square, Plus, Trash2, Settings, Terminal, Folder } from 'lucide-react'
+import { Rocket, Package, RotateCw, ExternalLink, Play, Square, Plus, Trash2, Settings, Terminal, Folder } from 'lucide-react'
 import { hosterApi, hosterStreamPath } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useThrottledLog } from '../lib/useThrottledLog.js'
@@ -34,7 +34,10 @@ export default function Hoster() {
   const [state, setState] = useState(null)
   const [selectedPort, setSelectedPort] = useState(null)
   const [statusByPort, setStatusByPort] = useState({})
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false) // hosts-folder change: blocks the whole page
+  const [busyPorts, setBusyPorts] = useState({}) // port -> true while an operation on that host runs
+  const [creating, setCreating] = useState(false)
+  const [deletePort, setDeletePort] = useState(null) // port awaiting delete confirmation
   const [logLoading, setLogLoading] = useState(false)
   const [dialog, setDialog] = useState(null) // null | { mode: 'new' } | { mode: 'edit', host }
   const [hostsFolderOpen, setHostsFolderOpen] = useState(false)
@@ -103,9 +106,11 @@ export default function Hoster() {
     return () => Object.values(timers).forEach(clearTimeout)
   }, [])
 
+  // A host operation blocks only that host; a null port (hosts folder) blocks the whole page.
   async function run(port, action, fn) {
-    if (busy) return
-    setBusy(true)
+    if (busy || (port != null && busyPorts[port])) return
+    if (port == null) setBusy(true)
+    else setBusyPorts((prev) => ({ ...prev, [port]: true }))
     if (port != null) setPortStatus(port, `${action}…`)
     try {
       const data = await fn()
@@ -118,7 +123,8 @@ export default function Hoster() {
       toast(e.message, 'error')
       throw e
     } finally {
-      setBusy(false)
+      if (port == null) setBusy(false)
+      else setBusyPorts((prev) => ({ ...prev, [port]: false }))
     }
   }
 
@@ -126,11 +132,12 @@ export default function Hoster() {
   const selected = ports.find((p) => p.port === selectedPort) || null
 
   async function handleCreate({ port, projectDirectory }) {
+    setCreating(true)
     try {
       await run(port, `Create host ${port}`, () => hosterApi.addPort(port, projectDirectory))
       setSelectedPort(port)
       setDialog(null)
-    } catch { /* status already set */ }
+    } catch { /* status already set */ } finally { setCreating(false) }
   }
 
   async function handleEdit({ projectDirectory }) {
@@ -141,12 +148,15 @@ export default function Hoster() {
     } catch { /* status already set */ }
   }
 
+  const handlePublish = (port) => run(port, `Publish (port ${port})`, () => hosterApi.publish(port))
   const handlePublishStart = (port) => run(port, `Publish & Start (port ${port})`, () => hosterApi.start(port, { publish: true }))
   const handleStart = (port) => run(port, `Start (port ${port})`, () => hosterApi.start(port))
+  const handleRestart = (port) => run(port, `Restart (port ${port})`, () => hosterApi.start(port))
   const handleStop = (port) => run(port, `Stop (port ${port})`, () => hosterApi.stop(port))
 
-  async function handleDelete(port) {
-    if (!confirm(`Delete port ${port}? This stops the host and permanently deletes its folder.`)) return
+  async function confirmDelete() {
+    const port = deletePort
+    setDeletePort(null)
     try {
       await run(port, `Delete port ${port}`, () => hosterApi.deletePort(port))
     } catch { /* status already set */ }
@@ -172,14 +182,19 @@ export default function Hoster() {
 
   // Shared button set for a host row and the matching details header.
   function hostActions(host) {
+    const hostBusy = busy || !!busyPorts[host.port]
     return [
-      { key: 'publish', icon: Rocket, title: 'Publish & Start', onClick: () => handlePublishStart(host.port), disabled: busy },
+      { key: 'publish-start', icon: Rocket, title: 'Publish & Start', onClick: () => handlePublishStart(host.port), disabled: hostBusy },
+      { key: 'publish', icon: Package, title: 'Publish only', onClick: () => handlePublish(host.port), disabled: hostBusy },
       host.isRunning
-        ? { key: 'stop', icon: Square, title: 'Stop', onClick: () => handleStop(host.port), disabled: busy }
-        : { key: 'start', icon: Play, title: 'Start', onClick: () => handleStart(host.port), disabled: busy },
+        ? { key: 'restart', icon: RotateCw, title: 'Restart', onClick: () => handleRestart(host.port), disabled: hostBusy }
+        : null,
+      host.isRunning
+        ? { key: 'stop', icon: Square, title: 'Stop', onClick: () => handleStop(host.port), disabled: hostBusy }
+        : { key: 'start', icon: Play, title: 'Start', onClick: () => handleStart(host.port), disabled: hostBusy },
       { key: 'open', icon: ExternalLink, title: 'Open in browser', onClick: () => openInBrowser(host.port, host.isRunning), disabled: !host.isRunning },
-      { key: 'settings', icon: Settings, title: 'Settings', onClick: () => setDialog({ mode: 'edit', host }), disabled: busy },
-      { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => handleDelete(host.port), disabled: busy, variant: 'danger' },
+      { key: 'settings', icon: Settings, title: 'Settings', onClick: () => setDialog({ mode: 'edit', host }), disabled: hostBusy },
+      { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => setDeletePort(host.port), disabled: hostBusy, variant: 'danger' },
     ]
   }
 
@@ -222,8 +237,8 @@ export default function Hoster() {
                     <span>Port {p.port}</span>
                     <span className="text-secondary">{p.isRunning ? 'running' : 'stopped'}</span>
                     {statusByPort[p.port] && (
-                      <span className={`row-status${statusByPort[p.port].ok ? '' : ' error'}`}>
-                        {statusByPort[p.port].text}
+                      <span className={`row-status${statusByPort[p.port].ok ? '' : ' error'}`} title={statusByPort[p.port].text}>
+                        {statusByPort[p.port].text.split('\n')[0]}
                       </span>
                     )}
                   </div>
@@ -253,6 +268,8 @@ export default function Hoster() {
               <div className="detail-value">
                 {dash(selected.gitBranch && selected.gitCommit ? `${selected.gitBranch} @ ${selected.gitCommit}` : selected.gitBranch || selected.gitCommit)}
               </div>
+              <div className="detail-label">Address</div>
+              <div className="detail-value">{selected.isRunning ? `http://localhost:${selected.port}` : '—'}</div>
               <div className="detail-label">Comment</div>
               <div className="detail-value">{dash(selected.gitMessage)}</div>
             </div>
@@ -267,10 +284,25 @@ export default function Hoster() {
       </div>
 
       {dialog?.mode === 'new' && (
-        <HostDialog host={null} onSave={handleCreate} onClose={() => setDialog(null)} busy={busy} />
+        <HostDialog host={null} onSave={handleCreate} onClose={() => setDialog(null)} busy={creating} />
       )}
       {dialog?.mode === 'edit' && (
-        <HostDialog host={dialog.host} onSave={handleEdit} onClose={() => setDialog(null)} busy={busy} />
+        <HostDialog host={dialog.host} onSave={handleEdit} onClose={() => setDialog(null)} busy={!!busyPorts[dialog.host.port]} />
+      )}
+
+      {deletePort != null && (
+        <Dialog
+          title={`Delete port ${deletePort}`}
+          onClose={() => setDeletePort(null)}
+          footer={
+            <>
+              <button className="btn btn-secondary" onClick={() => setDeletePort(null)}>Cancel</button>
+              <button className="btn btn-danger" onClick={confirmDelete}>Delete</button>
+            </>
+          }
+        >
+          <p className="text-secondary">This stops the host and permanently deletes its folder.</p>
+        </Dialog>
       )}
 
       {hostsFolderOpen && (

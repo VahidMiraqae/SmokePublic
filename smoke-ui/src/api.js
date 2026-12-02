@@ -121,6 +121,7 @@ export const hosterApi = {
   start: (port, { publish = false } = {}) =>
     request(backends.smoke, `/api/hoster/ports/${port}/start?publish=${publish}`, { method: 'POST' }),
   stop: (port) => request(backends.smoke, `/api/hoster/ports/${port}/stop`, { method: 'POST' }),
+  publish: (port) => request(backends.smoke, `/api/hoster/ports/${port}/publish`, { method: 'POST' }),
   deletePort: (port) => request(backends.smoke, `/api/hoster/ports/${port}`, { method: 'DELETE' }),
   getLog: (port) => request(backends.smoke, `/api/hoster/ports/${port}/log`),
   browse: (path) =>

@@ -243,35 +243,9 @@ namespace Smoke.Hoster.Core
                 entry.Log.Clear();
             }
 
-            string projectDir = string.IsNullOrWhiteSpace(entry.ProjectDirectory)
-                ? (_settings.ProjectDirectory ?? string.Empty)
-                : entry.ProjectDirectory!;
-
             PortMetadata? metadata = null;
             if (publish)
-            {
-                await Task.Run(() =>
-                {
-                    // A running host holds file locks that would make the folder wipe fail.
-                    _processManager.Stop(port);
-                    _publisher.PrepareHost(port);
-                    _publisher.PublishProject(port, projectDir);
-                    _publisher.ChangeAppId(port);
-
-                    (string Branch, string Commit, string Message)? git = _gitInfoProvider.GetInfo(projectDir);
-                    var meta = new PortMetadata
-                    {
-                        Port = port,
-                        ProjectDirectory = projectDir,
-                        GitBranch = git?.Branch,
-                        GitCommit = git?.Commit,
-                        GitMessage = git?.Message,
-                        PublishedUtc = DateTime.UtcNow
-                    };
-                    _portMetadataStore.Upsert(meta);
-                    metadata = meta;
-                });
-            }
+                metadata = await PublishToHostFolderAsync(port, ResolveProjectDirectory(entry));
 
             string dll = ResolveEntryDll(port);
             _processManager.Start(port, dll);
@@ -281,6 +255,21 @@ namespace Smoke.Hoster.Core
                 entry.IsRunning = true;
                 if (metadata != null)
                     ApplyMetadata(entry, metadata);
+            }
+
+            RaiseStateChanged();
+        });
+
+        /// <summary>Publishes the project into the host folder without starting it. A running host is stopped first, as with Publish and Start.</summary>
+        public Task PublishAsync(int port) => RunAsync(port, $"Publish (port {port})", async () =>
+        {
+            PortEntry entry = GetPortOrThrow(port);
+            PortMetadata metadata = await PublishToHostFolderAsync(port, ResolveProjectDirectory(entry));
+
+            lock (_lock)
+            {
+                entry.IsRunning = false;
+                ApplyMetadata(entry, metadata);
             }
 
             RaiseStateChanged();
@@ -400,6 +389,33 @@ namespace Smoke.Hoster.Core
             entry.PublishedUtc = metadata?.PublishedUtc;
         }
 
+        private string ResolveProjectDirectory(PortEntry entry) =>
+            string.IsNullOrWhiteSpace(entry.ProjectDirectory)
+                ? (_settings.ProjectDirectory ?? string.Empty)
+                : entry.ProjectDirectory!;
+
+        private Task<PortMetadata> PublishToHostFolderAsync(int port, string projectDir) => Task.Run(() =>
+        {
+            // A running host holds file locks that would make the folder wipe fail.
+            _processManager.Stop(port);
+            _publisher.PrepareHost(port);
+            _publisher.PublishProject(port, projectDir);
+            _publisher.ChangeAppId(port);
+
+            (string Branch, string Commit, string Message)? git = _gitInfoProvider.GetInfo(projectDir);
+            var meta = new PortMetadata
+            {
+                Port = port,
+                ProjectDirectory = projectDir,
+                GitBranch = git?.Branch,
+                GitCommit = git?.Commit,
+                GitMessage = git?.Message,
+                PublishedUtc = DateTime.UtcNow
+            };
+            _portMetadataStore.Upsert(meta);
+            return meta;
+        });
+
         private string ResolveEntryDll(int port)
         {
             PortMetadata? metadata = _portMetadataStore.Get(port);
@@ -414,7 +430,7 @@ namespace Smoke.Hoster.Core
                 return detected!;
 
             throw new InvalidOperationException(
-                $"Could not determine the application DLL for port {port}. Publish it first (Publish & Start).");
+                $"Could not determine the application DLL for port {port}. Publish it first with Publish or Publish & Start.");
         }
 
         private PortEntry GetPortOrThrow(int port)
