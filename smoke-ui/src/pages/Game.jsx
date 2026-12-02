@@ -261,9 +261,12 @@ function RaceLobby() {
       <>
         <div>Your {hosting.difficulty} race. Joins close in {secs(hosting.joinUntilUtc)} s.</div>
         <div style={{ marginTop: 6 }}>Players: {hosting.players.length ? hosting.players.map((p) => p.name).join(', ') : 'none yet'}</div>
-        <button className="btn btn-primary" style={{ marginTop: 10 }} disabled={!hosting.players.length} onClick={() => act(gameApi.startRace)}>
-          Start now
-        </button>
+        <div className="flex gap-8 items-center" style={{ marginTop: 10 }}>
+          <button className="btn btn-primary" disabled={!hosting.players.length} onClick={() => act(gameApi.startRace)}>
+            Start now
+          </button>
+          <button className="btn btn-secondary" onClick={() => act(gameApi.cancelRace)}>Cancel race</button>
+        </div>
       </>
     )
   } else if (joinedLobbyId) {

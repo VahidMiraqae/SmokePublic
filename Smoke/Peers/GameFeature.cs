@@ -155,6 +155,20 @@ public sealed class GameFeature : IPeerFeature
         await LaunchAsync(id);
     }
 
+    /// <summary>The host withdraws its open race before it starts. Peers that joined see it close.</summary>
+    public async Task CancelAsync()
+    {
+        string id;
+        lock (_lock)
+        {
+            if (_hosting is null) throw new InvalidOperationException("You have no race open.");
+            id = _hosting.Id;
+            _hosting.Timer.Cancel();
+            _hosting = null;
+        }
+        await BroadcastAsync(CloseKind, new { lobbyId = id });
+    }
+
     /// <summary>Asks the host to let this Smoke into an open race.</summary>
     public async Task JoinAsync(string lobbyId)
     {

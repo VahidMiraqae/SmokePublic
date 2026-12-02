@@ -55,6 +55,23 @@ public sealed class GameFeatureTests
     }
 
     [Fact]
+    public async Task Cancel_withdraws_the_open_race_and_cannot_be_repeated()
+    {
+        var host = NewGame("Alice");
+        await host.CreateAsync("easy");
+        var lobbyId = HostedLobbyId(host);
+        await host.HandleAsync(From("peer-bob", "Bob", GameFeature.JoinKind, new { lobbyId }));
+
+        await host.CancelAsync();
+
+        Assert.Equal(JsonValueKind.Null, State(host).GetProperty("hosting").ValueKind);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartNowAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CancelAsync());
+        await host.CreateAsync("hard");
+        Assert.Equal("hard", State(host).GetProperty("hosting").GetProperty("difficulty").GetString());
+    }
+
+    [Fact]
     public async Task Start_needs_at_least_one_joined_player()
     {
         var host = NewGame("Alice");

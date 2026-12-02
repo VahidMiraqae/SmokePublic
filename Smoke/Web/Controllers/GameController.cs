@@ -27,6 +27,9 @@ public class GameController : ControllerBase
     [HttpPost("/api/game/races/start")]
     public Task<IActionResult> Start() => Run(() => _game.StartNowAsync());
 
+    [HttpPost("/api/game/races/cancel")]
+    public Task<IActionResult> Cancel() => Run(() => _game.CancelAsync());
+
     [HttpPost("/api/game/races/progress")]
     public Task<IActionResult> Progress([FromBody] RaceProgressRequest request) =>
         Run(() => _game.ReportProgressAsync(new GameFeature.PlayerProgress(request.Revealed, request.Safe, request.Hits, request.Finished, request.ElapsedMs, request.Score)));

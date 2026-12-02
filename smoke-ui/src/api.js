@@ -300,6 +300,7 @@ export const gameApi = {
   createRace: (difficulty) =>
     request(backends.smoke, '/api/game/races', { method: 'POST', body: JSON.stringify({ difficulty }) }),
   startRace: () => request(backends.smoke, '/api/game/races/start', { method: 'POST' }),
+  cancelRace: () => request(backends.smoke, '/api/game/races/cancel', { method: 'POST' }),
   joinRace: (lobbyId) =>
     request(backends.smoke, `/api/game/races/${encodeURIComponent(lobbyId)}/join`, { method: 'POST' }),
   reportProgress: (report) =>
