@@ -20,9 +20,15 @@ public static class ProtocolRegistration
             commandKey.SetValue("", $"\"{exePath}\" \"%1\"");
 
             // Toast identity: Windows shows this display name and icon on Smoke's notifications.
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "icon.ico");
+            using (var icon = typeof(ProtocolRegistration).Assembly.GetManifestResourceStream("icon.ico"))
+            using (var file = icon is null ? null : File.Create(iconPath))
+            {
+                icon?.CopyTo(file!);
+            }
+
             using var appKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\AppUserModelId\{ToastService.AppUserModelId}");
             appKey.SetValue("DisplayName", "Smoke");
-            var iconPath = Path.Combine(AppContext.BaseDirectory, "icon.ico");
             if (File.Exists(iconPath)) appKey.SetValue("IconUri", iconPath);
         }
         catch

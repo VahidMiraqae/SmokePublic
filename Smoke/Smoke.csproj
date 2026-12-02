@@ -31,9 +31,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
-  <!-- Copied next to Smoke.exe so toasts can use it as their icon (ProtocolRegistration). -->
+  <!-- Embedded so ProtocolRegistration can write it next to Smoke.exe for toast icons. -->
   <ItemGroup>
-    <None Include="Assets\icon.ico" Link="icon.ico" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\icon.ico" LogicalName="icon.ico" />
   </ItemGroup>
 
   <ItemGroup>
