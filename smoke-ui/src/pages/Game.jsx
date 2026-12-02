@@ -4,7 +4,8 @@ import { gameApi } from '../api.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { DIFFICULTIES, createBoard, revealCell, toggleFlag, minesLeft, progress, score } from '../lib/minesweeper.js'
 
-const CELL = 24
+// Cell size in px, so the board fills the page more on small boards.
+const cellSize = (cfg) => (cfg.cols <= 9 ? 40 : cfg.cols <= 16 ? 32 : 26)
 const NUMBER_COLORS = ['', '#2563eb', '#16a34a', '#dc2626', '#7c3aed', '#b45309', '#0d9488', '#111827', '#6b7280']
 
 function fmtTime(ms) {
@@ -14,6 +15,7 @@ function fmtTime(ms) {
 
 function drawBoard(canvas, board, cfg) {
   const { rows, cols } = cfg
+  const CELL = cellSize(cfg)
   const dpr = window.devicePixelRatio || 1
   canvas.width = cols * CELL * dpr
   canvas.height = rows * CELL * dpr
@@ -138,6 +140,7 @@ function RaceBoard({ race }) {
 
   const onMouseDown = (e) => {
     if (board.status !== 'playing' || race.ended) return
+    const CELL = cellSize(cfg)
     const rect = canvasRef.current.getBoundingClientRect()
     const c = Math.floor((e.clientX - rect.left) / CELL)
     const r = Math.floor((e.clientY - rect.top) / CELL)
@@ -168,7 +171,7 @@ function RaceBoard({ race }) {
         ref={canvasRef}
         onMouseDown={onMouseDown}
         onContextMenu={(e) => e.preventDefault()}
-        style={{ display: 'block', borderRadius: 6, cursor: 'pointer' }}
+        style={{ display: 'block', margin: '0 auto', borderRadius: 6, cursor: 'pointer' }}
       />
       {board.status === 'won' && (
         <div style={{ marginTop: 8 }}>
@@ -326,6 +329,7 @@ export default function Game() {
   }
 
   const cellAt = (e) => {
+    const CELL = cellSize(cfg)
     const rect = canvasRef.current.getBoundingClientRect()
     const c = Math.floor((e.clientX - rect.left) / CELL)
     const r = Math.floor((e.clientY - rect.top) / CELL)
@@ -377,7 +381,7 @@ export default function Game() {
           </button>
         ))}
       />
-      <div style={{ maxWidth: 760, margin: '0 auto' }}>
+      <div style={{ maxWidth: 880, margin: '0 auto' }}>
         <div className="flex gap-12 items-center" style={{ marginBottom: 12, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
           <span>Mines {board ? minesLeft(board) : cfg.mines}</span>
           <span>Time {fmtTime(elapsed)}</span>
@@ -389,7 +393,7 @@ export default function Game() {
           ref={canvasRef}
           onMouseDown={onMouseDown}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ display: 'block', borderRadius: 6, cursor: 'pointer' }}
+          style={{ display: 'block', margin: '0 auto', borderRadius: 6, cursor: 'pointer' }}
         />
         {board && board.status === 'won' && (
           <div style={{ marginTop: 12 }}>
