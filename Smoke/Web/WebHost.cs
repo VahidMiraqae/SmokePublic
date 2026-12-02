@@ -44,6 +44,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<JiraManager>();
         builder.Services.AddSingleton<GitManager>();
         builder.Services.AddSingleton<TurnsManager>();
+        builder.Services.AddHostedService<Smoke.Turns.Services.TurnsIndicators>();
         builder.Services.AddSingleton<Smoke.Json.JsonFileStore>();
         builder.Services.AddSingleton<Smoke.Shortcuts.ShortcutStore>();
         builder.Services.AddSingleton<Smoke.Notes.NotesStore>();
