@@ -31,17 +31,17 @@ const post = (message) => window.chrome?.webview?.postMessage(message)
 // green above 2/3 of the way through, yellow from 1/3 to 2/3, red below 1/3.
 const DOTS = 5
 const DOT_R = 1.5
-const DOT_PITCH = 4
-const DOT_CX = 26
+const DOT_PITCH = 3.4
+const DOT_CX = 23
 const DOT_OFF = '#374151'
 const DOT_COLORS = { green: '#22C55E', yellow: '#F59E0B', red: '#EF4444' }
 
 const dotColor = (within) => (within > 2 / 3 ? DOT_COLORS.green : within >= 1 / 3 ? DOT_COLORS.yellow : DOT_COLORS.red)
 
 function ProgressDots({ progress }) {
-  // The stack of dots is centred in the 19px icon row.
+  // The stack of dots is centred in the 17px icon row.
   const stack = (DOTS - 1) * DOT_PITCH + 2 * DOT_R
-  const top = (19 - stack) / 2
+  const top = (17 - stack) / 2
   const segment = 100 / DOTS
   return (
     <g>
@@ -61,14 +61,14 @@ function ProgressDots({ progress }) {
 
 const STYLE = `
   html, body { margin: 0; overflow: hidden; background: #111827; }
-  .tbs { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 4px 5px; box-sizing: border-box;
+  .tbs { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 4px; box-sizing: border-box;
     background: #111827; color: #fff; font: 12px 'Segoe UI', sans-serif; user-select: none; cursor: move; }
-  .tbs-row { display: inline-flex; align-items: center; height: 19px; flex: none; }
-  .tbs-icon { all: unset; cursor: pointer; width: 24px; height: 19px; margin: 0 4px; display: flex;
+  .tbs-row { display: inline-flex; align-items: center; height: 17px; flex: none; }
+  .tbs-icon { all: unset; cursor: pointer; width: 22px; height: 17px; margin: 0 4px; display: flex;
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
   .tbs-more { margin-left: 4px; font-size: 11px; }
-  .tbs-value { font-weight: 700; font-size: 13px; line-height: 19px; font-variant-numeric: tabular-nums; }
+  .tbs-value { font-weight: 700; font-size: 13px; line-height: 17px; font-variant-numeric: tabular-nums; }
   .tbs-grip { display: flex; margin-right: 4px; opacity: 0.6; }
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
@@ -110,17 +110,17 @@ function Icon({ item }) {
   const title = [item.label, item.detail, hasProgress ? `${progress}%` : null].filter(Boolean).join('\n')
 
   return (
-    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 30 : undefined }}
+    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 27 : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}>
       {item.value ? (
         <span className="tbs-value" style={{ color }}>{item.value}</span>
       ) : hasProgress ? (
-        <svg width="30" height="19" viewBox="0 0 30 19" overflow="visible" aria-hidden="true">
-          <Glyph item={item} color={color} size={19} x={0} y={0} />
+        <svg width="27" height="17" viewBox="0 0 27 17" overflow="visible" aria-hidden="true">
+          <Glyph item={item} color={color} size={17} x={0} y={0} />
           <ProgressDots progress={progress} />
         </svg>
       ) : (
-        <Glyph item={item} color={color} size={item.icon ? 19 : 14} />
+        <Glyph item={item} color={color} size={item.icon ? 17 : 13} />
       )}
     </button>
   )
