@@ -370,7 +370,7 @@ export default function Game() {
   return (
     <>
       <PageHeader
-        title="Game"
+        title="Minesweeper"
         subtitle="Minesweeper. Left-click to reveal, right-click to flag."
         actionsClassName="segmented"
         actions={Object.keys(DIFFICULTIES).map((k) => (

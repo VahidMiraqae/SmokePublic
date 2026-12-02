@@ -41,7 +41,12 @@ export const navGroups = [
     links: [
       { to: '/tools', label: 'Tools', icon: Wrench },
       { to: '/vault', label: 'Vault', icon: KeyRound },
-      { to: '/game', label: 'Game', icon: Gamepad2 },
+    ],
+  },
+  {
+    label: 'Games',
+    links: [
+      { to: '/game', label: 'Minesweeper', icon: Gamepad2 },
     ],
   },
 ]
