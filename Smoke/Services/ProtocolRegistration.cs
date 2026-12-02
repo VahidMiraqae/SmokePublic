@@ -20,7 +20,8 @@ public static class ProtocolRegistration
             commandKey.SetValue("", $"\"{exePath}\" \"%1\"");
 
             // Toast identity: Windows shows this display name and icon on Smoke's notifications.
-            var iconPath = Path.Combine(AppContext.BaseDirectory, "icon.ico");
+            // AppContext.BaseDirectory is the temp extraction folder of a single-file exe, so use the exe's own folder.
+            var iconPath = Path.Combine(Path.GetDirectoryName(exePath)!, "icon.ico");
             using (var icon = typeof(ProtocolRegistration).Assembly.GetManifestResourceStream("icon.ico"))
             using (var file = icon is null ? null : File.Create(iconPath))
             {
