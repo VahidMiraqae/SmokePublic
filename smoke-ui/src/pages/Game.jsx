@@ -391,24 +391,31 @@ function SinglePlayer() {
 
   return (
     <div style={{ margin: '0 auto' }}>
-        <div className="flex gap-12 items-center" style={{ marginBottom: 12, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', marginBottom: 12 }}>
+          <div style={{ justifySelf: 'start' }}>
+            <button className="btn" onClick={() => reset()}>New game</button>
+          </div>
           <div className="segmented">
             {Object.keys(DIFFICULTIES).map((k) => (
               <button key={k} className={`segmented-item${level === k ? ' active' : ''}`} onClick={() => reset(k)} style={{ textTransform: 'capitalize' }}>{k}</button>
             ))}
           </div>
-          <span>Mines {board ? minesLeft(board) : cfg.mines}</span>
-          <span>Time {fmtTime(elapsed)}</span>
-          <span>Hits {hits}</span>
-          <span>Progress {Math.round((board ? progress(board) : 0) * 100)}%</span>
-          <button className="btn" onClick={() => reset()}>New game</button>
+          <div />
+
         </div>
-        <canvas
-          ref={canvasRef}
-          onMouseDown={onMouseDown}
-          onContextMenu={(e) => e.preventDefault()}
-          style={{ display: 'block', margin: '0 auto', borderRadius: 6, cursor: 'pointer' }}
-        />
+        <div style={{ display: 'flex', gap: 16, justifyContent: 'center', alignItems: 'flex-start' }}>
+          <canvas
+            ref={canvasRef}
+            onMouseDown={onMouseDown}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ display: 'block', flexShrink: 0, borderRadius: 6, cursor: 'pointer' }}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            <span>Mines {board ? minesLeft(board) : cfg.mines}</span>
+            <span>Time {fmtTime(elapsed)}</span>
+            <span>Progress {Math.round((board ? progress(board) : 0) * 100)}%</span>
+          </div>
+        </div>
         {board && board.status === 'won' && (
           <div style={{ marginTop: 12 }}>
             Cleared in {fmtTime(elapsed)} with {hits} mine {hits === 1 ? 'hit' : 'hits'}. Score {fmtTime(score(board, elapsed))} (lower is better).
