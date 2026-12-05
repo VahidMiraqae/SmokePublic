@@ -209,6 +209,14 @@ input, select { height: var(--control-h); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { resize: vertical; min-height: 60px; padding: 8px 10px; }
 input[type='checkbox'] { width: auto; height: auto; }
+/* Compact forms: short fields share a row, checkboxes sit in one line */
+.job-editor { max-width: 680px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.field-wide { grid-column: 1 / -1; }
+.form-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; }
+.form-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.form-checks input[type='checkbox'] { margin: 0; }
+@media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
 
 /* --- Tables (rows use a subtle background, no borders) --- */
 table { width: 100%; border-collapse: separate; border-spacing: 0 4px; }
