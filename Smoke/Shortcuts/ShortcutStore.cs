@@ -14,6 +14,8 @@ public sealed class Shortcut
     public string Target { get; set; } = string.Empty;
     public string Args { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
+    /// <summary>Folder the shortcut is grouped under on the page. Empty means no folder.</summary>
+    public string Folder { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -57,6 +59,7 @@ public sealed class ShortcutStore
             item.Target = input.Target;
             item.Args = input.Args;
             item.Color = input.Color;
+            item.Folder = input.Folder;
         });
     }
 
@@ -103,6 +106,7 @@ public sealed class ShortcutStore
         s.Name = s.Name?.Trim() ?? string.Empty;
         s.Target = s.Target?.Trim().Trim('"') ?? string.Empty;
         s.Args ??= string.Empty;
+        s.Folder = s.Folder?.Trim() ?? string.Empty;
         if (s.Name.Length == 0) throw new InvalidOperationException("Name is required.");
         if (s.Target.Length == 0) throw new InvalidOperationException("Target is required.");
         if (s.Kind != "open" && s.Kind != "command") throw new InvalidOperationException("Unknown kind.");
@@ -125,7 +129,7 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder };
 
     private static List<Shortcut> Load()
     {

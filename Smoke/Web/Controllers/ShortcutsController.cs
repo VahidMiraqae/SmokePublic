@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Smoke.Web.Controllers;
 
-public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args, string? Color);
+public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args, string? Color, string? Folder);
 
 /// <summary>Launcher buttons: list, add, edit, delete and run.</summary>
 [ApiController]
@@ -38,7 +38,8 @@ public class ShortcutsController : ControllerBase
         Kind = r.Kind ?? "open",
         Target = r.Target ?? string.Empty,
         Args = r.Args ?? string.Empty,
-        Color = r.Color ?? string.Empty
+        Color = r.Color ?? string.Empty,
+        Folder = r.Folder ?? string.Empty
     };
 
     private IActionResult Guard(Func<object> action)
