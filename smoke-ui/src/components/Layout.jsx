@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Sun, Moon, Settings } from 'lucide-react'
+import { Sun, Moon, Settings, Star } from 'lucide-react'
 import { homeLink, navGroups } from '../sections.js'
 import { getTheme, applyTheme } from '../theme.js'
 import { smokeApi } from '../api.js'
@@ -11,15 +11,30 @@ import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
 
 const NAV_HIDDEN_KEY = 'ashort.nav.hidden'
+const NAV_FAVORITES_KEY = 'ashort.nav.favorites'
 
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [update, setUpdate] = useState(null)
   const [hiddenNav, setHiddenNav] = useState(() => kvGet(NAV_HIDDEN_KEY, []))
+  const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
+  // The left panel's edit mode, and the right-click menu that opens it.
+  const [editing, setEditing] = useState(false)
+  const [menu, setMenu] = useState(null)
   const allowed = useLanNav()
+  const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
+  const favoriteLinks = navGroups.flatMap((g) => g.links).filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
+  // Favorites leave their own group and go to the Favorites group at the top.
   const visibleGroups = navGroups
-    .map((g) => ({ ...g, links: g.links.filter((l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))) }))
+    .map((g) => ({ ...g, links: g.links.filter((l) => isVisible(l) && !favorites.includes(sectionKey(l.to))) }))
     .filter((g) => g.links.length > 0)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menu])
   // A page shown inside a Workspace pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
   // Settings reads and changes the same state as the left panel.
@@ -41,6 +56,12 @@ export default function Layout() {
     kvSet(NAV_HIDDEN_KEY, next)
   }
 
+  function toggleFavorite(key) {
+    const next = favorites.includes(key) ? favorites.filter((k) => k !== key) : [...favorites, key]
+    setFavorites(next)
+    kvSet(NAV_FAVORITES_KEY, next)
+  }
+
   if (embedded) {
     return (
       <div className="app-root">
@@ -60,7 +81,7 @@ export default function Layout() {
       <TopBar />
       <CommandPalette />
       <div className="app">
-      <aside className="sidebar">
+      <aside className="sidebar" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
         <div className="brand-row">
           <span className="brand"><img src="/favicon.svg" alt="" className="brand-mark" /></span>
           <div className="flex gap-6">
@@ -81,28 +102,69 @@ export default function Layout() {
             </button>
           </div>
         </div>
-        <nav>
-          {isShown(homeLink, allowed) && !hiddenNav.includes('home') && (
-            <NavLink to={homeLink.to} end={homeLink.end}>
-              <homeLink.icon />
-              {homeLink.label}
-            </NavLink>
-          )}
-          {visibleGroups.map((group) => (
-            <div key={group.label}>
-              <div className="nav-group-title">{group.label}</div>
-              {group.links.map((link) => {
-                const Icon = link.icon
-                return (
-                  <NavLink key={link.to} to={link.to} end={link.end}>
-                    {Icon && <Icon />}
-                    {link.label}
-                  </NavLink>
-                )
-              })}
+        {menu && (
+          <div style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 1000, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 4 }}>
+            <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(true); setMenu(null) }}>Edit menu</button>
+          </div>
+        )}
+        {editing ? (
+          <nav>
+            <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between', padding: '4px 8px' }}>
+              <span className="nav-group-title">Edit menu</span>
+              <button className="btn btn-sm" onClick={() => setEditing(false)}>Done</button>
             </div>
-          ))}
-        </nav>
+            {[homeLink, ...navGroups.flatMap((g) => g.links)].map((link) => {
+              const key = sectionKey(link.to)
+              const fav = favorites.includes(key)
+              return (
+                <div key={key} className="flex gap-8 items-center" style={{ padding: '4px 8px' }}>
+                  <input type="checkbox" checked={!hiddenNav.includes(key)} onChange={(e) => toggleNavShown(key, e.target.checked)} title="Visible" />
+                  <span style={{ flex: 1 }}>{link.label}</span>
+                  <button className="btn btn-ghost btn-icon btn-sm" title={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(key)}>
+                    <Star fill={fav ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+              )
+            })}
+          </nav>
+        ) : (
+          <nav>
+            {isVisible(homeLink) && (
+              <NavLink to={homeLink.to} end={homeLink.end}>
+                <homeLink.icon />
+                {homeLink.label}
+              </NavLink>
+            )}
+            {favoriteLinks.length > 0 && (
+              <div>
+                <div className="nav-group-title">Favorites</div>
+                {favoriteLinks.map((link) => {
+                  const Icon = link.icon
+                  return (
+                    <NavLink key={link.to} to={link.to} end={link.end}>
+                      {Icon && <Icon />}
+                      {link.label}
+                    </NavLink>
+                  )
+                })}
+              </div>
+            )}
+            {visibleGroups.map((group) => (
+              <div key={group.label}>
+                <div className="nav-group-title">{group.label}</div>
+                {group.links.map((link) => {
+                  const Icon = link.icon
+                  return (
+                    <NavLink key={link.to} to={link.to} end={link.end}>
+                      {Icon && <Icon />}
+                      {link.label}
+                    </NavLink>
+                  )
+                })}
+              </div>
+            ))}
+          </nav>
+        )}
       </aside>
       <main className="content">
         {/* Boundary sits inside the shell so the sidebar survives a page
