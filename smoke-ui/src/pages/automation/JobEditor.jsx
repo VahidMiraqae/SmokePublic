@@ -18,6 +18,13 @@ function describeCron(expr) {
   }
 }
 
+// One-off jobs that remove themselves after they run. The time is set on the trigger.
+const TEMPLATES = [
+  { id: 'shutdown', label: 'Shut down PC at a time', name: 'Shut down PC', command: 'shutdown /s /t 0' },
+  { id: 'restart', label: 'Restart PC at a time', name: 'Restart PC', command: 'shutdown /r /t 0' },
+  { id: 'lock', label: 'Lock PC at a time', name: 'Lock PC', command: 'rundll32.exe user32.dll,LockWorkStation' },
+]
+
 export default function JobEditor() {
   const { id } = useParams()
   const isNew = !id
@@ -46,6 +53,17 @@ export default function JobEditor() {
       })
     }
   }, [id])
+
+  function applyTemplate(template) {
+    if (!template) return
+    setJob(prev => ({
+      ...prev,
+      name: template.name,
+      deleteAfterRun: true,
+      tasks: [{ name: template.name, type: 'RunCommand', config: { command: template.command, outputs: [] }, critical: true, timeoutSeconds: 0, order: 1 }],
+      triggers: [{ type: 'OneTime', config: { runAt: '', missedRunPolicy: 'Skip' } }]
+    }))
+  }
 
   function updateField(field, value) {
     setJob(prev => ({ ...prev, [field]: value }))
@@ -187,6 +205,15 @@ export default function JobEditor() {
 
       <div className="section">
         <div className="section-title">General</div>
+        {isNew && (
+          <div className="field">
+            <label>Start from template</label>
+            <select value="" onChange={e => applyTemplate(TEMPLATES.find(t => t.id === e.target.value))}>
+              <option value="">{'Choose a template…'}</option>
+              {TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label>Job Name</label>
           <input value={job.name} onChange={e => updateField('name', e.target.value)} placeholder="e.g. Nightly Backup" />
@@ -195,6 +222,12 @@ export default function JobEditor() {
           <label>
             <input type="checkbox" checked={job.enabled} onChange={e => updateField('enabled', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
             Enabled
+          </label>
+        </div>
+        <div className="field">
+          <label>
+            <input type="checkbox" checked={!!job.deleteAfterRun} onChange={e => updateField('deleteAfterRun', e.target.checked)} style={{ width: 'auto', marginRight: 8 }} />
+            Delete this job after it runs
           </label>
         </div>
       </div>

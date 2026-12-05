@@ -89,6 +89,14 @@ public class JobsController : ControllerBase
         return Ok(updated);
     }
 
+    /// <summary>Deletes a self-deleting job once its run has finished and been recorded.</summary>
+    private void DeleteIfSelfDeleting(JobDefinition job)
+    {
+        if (!job.DeleteAfterRun) return;
+        _jobRepo.DeleteJob(job.Id);
+        _triggerManager?.OnJobDeleted(job.Id);
+    }
+
     /// <summary>
     /// Deletes a job and all its associated history, tasks, groups, and triggers.
     /// Running sessions are not interrupted — they will complete.
@@ -156,6 +164,7 @@ public class JobsController : ControllerBase
         _sessionRepo.CreateSession(sessionRecord);
         var sessionResult = await _jobRunner.ExecuteAsync(job, trigger, context);
         _sessionRepo.UpdateSession(sessionRecord.Id, sessionResult.Result, DateTime.UtcNow.ToString("O"), sessionResult.TaskLogs);
+        DeleteIfSelfDeleting(job);
         return Accepted(new { sessionId = sessionRecord.Id });
     }
 
@@ -244,6 +253,7 @@ public class JobsController : ControllerBase
         _sessionRepo.CreateSession(sessionRecord);
         var sessionResult = await _jobRunner.ExecuteAsync(job, trigger, context);
         _sessionRepo.UpdateSession(sessionRecord.Id, sessionResult.Result, DateTime.UtcNow.ToString("O"), sessionResult.TaskLogs);
+        DeleteIfSelfDeleting(job);
         return Accepted(new { sessionId = sessionRecord.Id });
     }
 }

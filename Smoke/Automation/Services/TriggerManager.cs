@@ -501,6 +501,11 @@ public class TriggerManager : IHostedService, IDisposable
 
             notificationService.Send(job, sessionResult);
             NotifyJobCompleted(jobId, sessionResult.Result, sessionResult);
+            if (job.DeleteAfterRun)
+            {
+                jobRepo.DeleteJob(jobId);
+                OnJobDeleted(jobId);
+            }
         }
         catch (Exception ex)
         {

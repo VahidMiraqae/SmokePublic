@@ -62,6 +62,7 @@ public class JobRepository
             Id = jobEntity.Id,
             Name = jobEntity.Name,
             Enabled = jobEntity.Enabled,
+            DeleteAfterRun = jobEntity.DeleteAfterRun,
             Notifications = new NotificationSettings
             {
                 OnSuccess = jobEntity.NotificationOnSuccess,
@@ -121,7 +122,8 @@ public class JobRepository
             NotificationThrottleSeconds = job.Notifications.ThrottleSeconds,
             NotificationSuccessText = job.Notifications.SuccessText,
             NotificationFailureText = job.Notifications.FailureText,
-            NotificationWriteToEventLog = job.Notifications.EventLog
+            NotificationWriteToEventLog = job.Notifications.EventLog,
+            DeleteAfterRun = job.DeleteAfterRun
         };
         _db.Jobs.Add(jobEntity);
 
@@ -185,6 +187,7 @@ public class JobRepository
 
         existingJob.Name = job.Name;
         existingJob.Enabled = job.Enabled;
+        existingJob.DeleteAfterRun = job.DeleteAfterRun;
         existingJob.NotificationOnSuccess = job.Notifications.OnSuccess;
         existingJob.NotificationOnFailure = job.Notifications.OnFailure;
         existingJob.NotificationThrottleSeconds = job.Notifications.ThrottleSeconds;

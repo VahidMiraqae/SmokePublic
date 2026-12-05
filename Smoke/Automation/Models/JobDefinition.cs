@@ -20,6 +20,8 @@ public class JobDefinition
     public List<TriggerDefinition> Triggers { get; set; } = new();
     /// <summary>Notification settings for this job.</summary>
     public NotificationSettings Notifications { get; set; } = new();
+    /// <summary>Delete the job itself after a run finishes (for one-off self-deleting jobs).</summary>
+    public bool DeleteAfterRun { get; set; } = false;
 }
 
 /// <summary>

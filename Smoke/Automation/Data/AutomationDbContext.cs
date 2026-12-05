@@ -130,6 +130,9 @@ public class AutomationDbContext : DbContext
         if (!columnNames.Contains("LastRunAt"))
             Database.ExecuteSqlRaw("ALTER TABLE \"Job\" ADD COLUMN \"LastRunAt\" TEXT NULL;");
 
+        if (!columnNames.Contains("DeleteAfterRun"))
+            Database.ExecuteSqlRaw("ALTER TABLE \"Job\" ADD COLUMN \"DeleteAfterRun\" INTEGER NOT NULL DEFAULT 0;");
+
         // Backfill once: jobs with sessions but no stored last run (same rule as the old grouped query: newest StartTime wins).
         Database.ExecuteSqlRaw($"UPDATE \"Job\" {JobLastRunSet} WHERE \"LastRunAt\" IS NULL AND EXISTS (SELECT 1 FROM \"Session\" s WHERE s.\"JobId\" = \"Job\".\"Id\");");
 
@@ -194,6 +197,7 @@ public class JobEntity
     public bool NotificationWriteToEventLog { get; set; } = false;
     public string? LastRunStatus { get; set; }
     public string? LastRunAt { get; set; }
+    public bool DeleteAfterRun { get; set; } = false;
 }
 
 public class TaskEntity
