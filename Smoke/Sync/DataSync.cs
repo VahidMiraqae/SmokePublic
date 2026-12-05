@@ -69,6 +69,10 @@ public sealed class DataSync
         ["smoke.prayer.cards"] = ("Prayer times", "Prayer time locations."),
         ["smoke.lan"] = ("LAN access", "Which sections are shared on the local network. Often differs between PCs."),
         ["gitlab.mrs"] = ("GitLab merge requests", "Last loaded merge request list."),
+        ["smoke.nav.favorites"] = ("Left panel favourites", "Sections you starred in the left panel."),
+        ["smoke.nav.hidden"] = ("Hidden left panel sections", "Sections you hid from the left panel."),
+        ["smoke.timetracker.local"] = ("Time tracker", "Today's work and break timer."),
+        ["smoke.prayer"] = ("Prayer location (single)", "The one prayer location saved before there were several. Still used when no prayer cards are saved."),
     };
 
     private readonly NotesStore _notes;

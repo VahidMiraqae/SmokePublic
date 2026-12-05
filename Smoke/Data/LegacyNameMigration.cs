@@ -26,14 +26,21 @@ public static class LegacyNameMigration
     /// <summary>Runs on every start. Does nothing once the marker file for this version exists.</summary>
     public static void Run()
     {
-        if (IsMigrated()) return;
+        if (!IsMigrated())
+        {
+            var ok = Step(MoveFolders);
+            ok &= Step(RenameDataFiles);
+            ok &= Step(RenameSyncSections);
+            ok &= Step(CleanRegistry);
+            if (ok) Step(WriteMarker);
+        }
 
-        var ok = Step(MoveFolders);
-        ok &= Step(RenameDataFiles);
-        ok &= Step(RenameSyncSections);
-        ok &= Step(CleanRegistry);
-        if (ok) Step(WriteMarker);
+        // Runs on every start, because installs that already have the marker still hold the removed token.
+        Step(RemoveStaleKeys);
     }
+
+    // The MCP token was removed; its stored value is no longer used.
+    private static void RemoveStaleKeys() => KvStore.Remove("smoke.mcp.tokens");
 
     private static string MarkerPath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NewName, "migration.json");
