@@ -90,7 +90,7 @@ export default function Shortcuts() {
             }
             actions={
               <>
-                <button className="btn btn-ghost btn-sm btn-icon" title={pinned.includes(s.id) ? 'Remove from top bar' : 'Show in top bar'} onClick={() => toggleTopbarId(s.id)}>
+                <button className="btn btn-ghost btn-sm btn-icon" title={pinned.includes(s.id) ? 'Remove from dock' : 'Show in dock'} onClick={() => toggleTopbarId(s.id)}>
                   {pinned.includes(s.id) ? <PinOff /> : <Pin />}
                 </button>
                 <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => edit(s)}><Pencil /></button>

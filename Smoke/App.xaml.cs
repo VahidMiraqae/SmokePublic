@@ -94,7 +94,7 @@ public partial class App : System.Windows.Application
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Open UI", null, (_, _) => OpenRoute("/"));
-        menu.Items.Add("Show top bar", null, (_, _) => ShowTopBar());
+        menu.Items.Add("Show dock", null, (_, _) => ShowTopBar());
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Shutdown());
         _trayIcon.ContextMenuStrip = menu;

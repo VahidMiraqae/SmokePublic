@@ -17,6 +17,7 @@ namespace Smoke;
 /// Narrow, borderless, always-on-top strip. The icons are drawn by the web page at /topbar (WebView2),
 /// so they use the same components as the web UI. Drag the bar sideways from any blank area.
 /// Click an icon to open its page (this also marks it seen). Right-click anywhere on the bar for its options.
+/// Drag the bar near a screen edge to dock it there (vertical on the left and right edges); drop it elsewhere to float.
 /// </summary>
 public partial class TopBarWindow : Window
 {
@@ -46,7 +47,16 @@ public partial class TopBarWindow : Window
     private static extern bool DeleteObject(IntPtr obj);
 
     private const int RgnOr = 2;
-    private const double CornerRadius = 6; // device-independent pixels, bottom corners only
+    private const double CornerRadius = 6; // device-independent pixels
+    private const double StripThickness = 29; // the bar's size across its edge
+    private const double SnapDistance = 40; // device-independent pixels from a screen edge
+
+    private enum DockEdge { Top, Bottom, Left, Right, Floating }
+
+    private DockEdge _edge = DockEdge.Top;
+    private bool _vertical; // true when docked left or right, or floating as a vertical bar
+    private double _along; // docked: the position along the edge (Left for top and bottom, Top for left and right)
+    private readonly double _stripMinWidth;
 
     private readonly Action _openMain;
     private readonly Action<string> _openRoute;
@@ -55,7 +65,7 @@ public partial class TopBarWindow : Window
     private bool _pageReady;
     private bool _pushQueued;
 
-    private sealed record SavedPosition(double Left, double Top);
+    private sealed record SavedPosition(double Left, double Top, string? Edge = null, bool Vertical = false);
 
     private static string PositionPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -68,8 +78,9 @@ public partial class TopBarWindow : Window
         _openMain = openMain;
         _openRoute = openRoute;
 
-        // The bar is never narrower than an eighth of the primary screen.
-        MinWidth = Width = Math.Round(SystemParameters.PrimaryScreenWidth / 8);
+        // A horizontal bar is never narrower than an eighth of the primary screen.
+        _stripMinWidth = Math.Round(SystemParameters.PrimaryScreenWidth / 8);
+        MinWidth = Width = _stripMinWidth;
 
         Loaded += async (_, _) =>
         {
@@ -94,7 +105,6 @@ public partial class TopBarWindow : Window
             TopBarStore.Changed -= OnStoreChanged;
             _sweepTimer.Stop();
         };
-        LocationChanged += (_, _) => KeepOnTopEdge();
         SourceInitialized += (_, _) => RoundCorners();
         SizeChanged += (_, _) => RoundCorners();
 
@@ -162,7 +172,7 @@ public partial class TopBarWindow : Window
             badge = i.Badge,
             updatedAt = i.UpdatedAt
         });
-        WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", items }));
+        WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "indicators", vertical = _vertical, items }));
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -185,7 +195,7 @@ public partial class TopBarWindow : Window
                     TopBarStore.Remove(message.GetProperty("key").GetString() ?? string.Empty);
                     break;
                 case "size":
-                    FitToContent(message.GetProperty("width").GetDouble());
+                    FitToContent(message.GetProperty("width").GetDouble(), message.GetProperty("height").GetDouble());
                     break;
                 case "drag":
                     StartDrag();
@@ -208,12 +218,12 @@ public partial class TopBarWindow : Window
         if (!string.IsNullOrEmpty(item?.Route)) _openRoute(item.Route);
     }
 
-    // The window is as wide as the strip (never below MinWidth), and stays on screen.
-    private void FitToContent(double contentWidth)
+    // The bar is as long as its strip (a horizontal bar never below MinWidth), and stays where it is docked or on screen.
+    private void FitToContent(double contentWidth, double contentHeight)
     {
-        Width = Math.Ceiling(contentWidth);
-        var maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - Width;
-        if (Left > maxLeft) Left = Math.Max(SystemParameters.VirtualScreenLeft, maxLeft);
+        if (_vertical) Height = Math.Ceiling(contentHeight);
+        else Width = Math.Ceiling(contentWidth);
+        Place();
     }
 
     // WebView2 is a child window and keeps the mouse, so WPF's DragMove never sees it. Instead, hand the
@@ -223,11 +233,12 @@ public partial class TopBarWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         ReleaseCapture();
         SendMessage(handle, WmNclButtonDown, HtCaption, IntPtr.Zero);
+        SnapToEdge();
         SavePosition();
     }
 
     // WebView2 is a native child window, so a WPF clip cannot round it. A window region can.
-    // Only the bottom corners are rounded: a rounded rectangle united with a rectangle covering the top part.
+    // A docked bar keeps the corners on its edge square; a floating bar rounds all four.
     private void RoundCorners()
     {
         var handle = new WindowInteropHelper(this).Handle;
@@ -240,36 +251,117 @@ public partial class TopBarWindow : Window
         var radius = diameter / 2;
 
         var rounded = CreateRoundRectRgn(0, 0, width, height, diameter, diameter);
-        var top = CreateRectRgn(0, 0, width, height - radius);
+        if (_edge == DockEdge.Floating)
+        {
+            SetWindowRgn(handle, rounded, true); // the window owns the region from here on
+            return;
+        }
+
+        // A rectangle covers the side on the edge, so that side stays square; the other corners are rounded.
+        var flush = _edge switch
+        {
+            DockEdge.Top => CreateRectRgn(0, 0, width, height - radius),
+            DockEdge.Bottom => CreateRectRgn(0, radius, width, height),
+            DockEdge.Left => CreateRectRgn(0, 0, width - radius, height),
+            _ => CreateRectRgn(radius, 0, width, height),
+        };
         var region = CreateRectRgn(0, 0, 0, 0);
-        CombineRgn(region, rounded, top, RgnOr);
+        CombineRgn(region, rounded, flush, RgnOr);
         DeleteObject(rounded);
-        DeleteObject(top);
+        DeleteObject(flush);
         SetWindowRgn(handle, region, true); // the window owns the region from here on
     }
 
-    // The top bar only moves sideways: its top is always the top edge of the screen.
-    private static double TopEdge => SystemParameters.VirtualScreenTop;
-
-    private void KeepOnTopEdge()
+    // When the bar is dropped near a screen edge it docks there; dropped anywhere else it floats.
+    private void SnapToEdge()
     {
-        if (Math.Abs(Top - TopEdge) > 0.5) Top = TopEdge;
+        var area = SystemParameters.WorkArea;
+        var nearest = new[]
+        {
+            (Edge: DockEdge.Left, Gap: Left - area.Left),
+            (Edge: DockEdge.Right, Gap: area.Right - (Left + Width)),
+            (Edge: DockEdge.Top, Gap: Top - area.Top),
+            (Edge: DockEdge.Bottom, Gap: area.Bottom - (Top + Height)),
+        }.MinBy(g => g.Gap);
+
+        if (nearest.Gap <= SnapDistance)
+        {
+            _along = nearest.Edge is DockEdge.Top or DockEdge.Bottom ? Left : Top;
+            Apply(nearest.Edge);
+        }
+        else
+        {
+            Apply(DockEdge.Floating);
+        }
     }
+
+    // Sets the edge and the size across it, then places the bar. The page redraws for the new direction and reports its size.
+    private void Apply(DockEdge edge)
+    {
+        if (edge is DockEdge.Left or DockEdge.Right) _vertical = true;
+        else if (edge is DockEdge.Top or DockEdge.Bottom) _vertical = false;
+        _edge = edge;
+
+        MinWidth = _vertical ? 0 : _stripMinWidth;
+        if (_vertical) Width = StripThickness;
+        else Height = StripThickness;
+
+        Place();
+        RoundCorners();
+        PushIndicators();
+    }
+
+    // Keeps a docked bar against its edge, and a floating bar on screen.
+    private void Place()
+    {
+        var area = SystemParameters.WorkArea;
+        switch (_edge)
+        {
+            case DockEdge.Top:
+                Top = area.Top;
+                Left = Within(_along, area.Left, area.Right - Width);
+                break;
+            case DockEdge.Bottom:
+                Top = area.Bottom - Height;
+                Left = Within(_along, area.Left, area.Right - Width);
+                break;
+            case DockEdge.Left:
+                Left = area.Left;
+                Top = Within(_along, area.Top, area.Bottom - Height);
+                break;
+            case DockEdge.Right:
+                Left = area.Right - Width;
+                Top = Within(_along, area.Top, area.Bottom - Height);
+                break;
+            default:
+                var screenLeft = SystemParameters.VirtualScreenLeft;
+                var screenTop = SystemParameters.VirtualScreenTop;
+                Left = Within(Left, screenLeft, screenLeft + SystemParameters.VirtualScreenWidth - Width);
+                Top = Within(Top, screenTop, screenTop + SystemParameters.VirtualScreenHeight - Height);
+                break;
+        }
+    }
+
+    private static double Within(double value, double min, double max) => Math.Max(min, Math.Min(value, max));
 
     private void PlaceWindow()
     {
         var saved = LoadPosition();
-        var minLeft = SystemParameters.VirtualScreenLeft;
-        var maxLeft = minLeft + SystemParameters.VirtualScreenWidth - ActualWidth;
-
-        Top = TopEdge;
+        var area = SystemParameters.WorkArea;
         if (saved is null)
         {
-            Left = (SystemParameters.WorkArea.Width - ActualWidth) / 2;
+            _along = area.Left + (area.Width - Width) / 2;
+            Apply(DockEdge.Top);
             return;
         }
 
-        Left = Math.Clamp(saved.Left, minLeft, Math.Max(minLeft, maxLeft));
+        // Saved positions from before docking existed have no edge: they were on the top edge.
+        var edge = Enum.TryParse<DockEdge>(saved.Edge, out var parsed) ? parsed : DockEdge.Top;
+        _vertical = saved.Vertical;
+        _along = edge is DockEdge.Top or DockEdge.Bottom ? saved.Left : saved.Top;
+        Left = saved.Left;
+        Top = saved.Top;
+        Apply(edge);
     }
 
     private void SavePosition()
@@ -277,7 +369,7 @@ public partial class TopBarWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PositionPath)!);
-            File.WriteAllText(PositionPath, JsonSerializer.Serialize(new SavedPosition(Left, Top)));
+            File.WriteAllText(PositionPath, JsonSerializer.Serialize(new SavedPosition(Left, Top, _edge.ToString(), _vertical)));
         }
         catch (Exception ex)
         {

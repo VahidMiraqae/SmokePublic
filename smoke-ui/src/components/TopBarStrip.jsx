@@ -70,6 +70,11 @@ const STYLE = `
   .tbs-more { margin-left: 4px; font-size: 11px; }
   .tbs-value { font-weight: 700; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; }
   .tbs-grip { display: flex; margin-right: 4px; opacity: 0.6; }
+  .tbs-row.tbs-vertical { flex-direction: column; height: auto; }
+  .tbs-vertical .tbs-icon { margin: 4px 0; }
+  .tbs-vertical .tbs-more { margin: 4px 0 0; }
+  .tbs-vertical .tbs-grip { margin: 0 0 4px; }
+  .tbs-vertical .tbs-value { writing-mode: vertical-rl; }
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
 
@@ -100,7 +105,7 @@ function Glyph({ item, color, size, x = 0, y = 0 }) {
   )
 }
 
-function Icon({ item }) {
+function Icon({ item, vertical }) {
   const color = item.tint ?? COLORS[item.severity] ?? COLORS.Info
   const motion = item.motion === 'Blink'
     ? 'tbs-fade 1s ease-in-out infinite'
@@ -110,7 +115,7 @@ function Icon({ item }) {
   const title = [item.label, item.detail, hasProgress ? `${progress}%` : null].filter(Boolean).join('\n')
 
   return (
-    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 27 : undefined }}
+    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 27 : undefined, padding: vertical && item.value ? '4px 0' : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}>
       {item.value ? (
         <span className="tbs-value" style={{ color }}>{item.value}</span>
@@ -135,11 +140,15 @@ function Icon({ item }) {
 
 export default function TopBarStrip() {
   const [items, setItems] = useState([])
+  const [vertical, setVertical] = useState(false)
   const ref = useRef(null)
 
   useEffect(() => {
     const onMessage = (e) => {
-      if (e.data?.type === 'indicators') setItems(e.data.items)
+      if (e.data?.type === 'indicators') {
+        setItems(e.data.items)
+        setVertical(!!e.data.vertical)
+      }
     }
     window.chrome?.webview?.addEventListener('message', onMessage)
     // Ask the host for the indicators now that the listener exists. The host's first push can arrive earlier and be lost.
@@ -151,7 +160,10 @@ export default function TopBarStrip() {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return undefined
-    const report = () => post({ type: 'size', width: el.getBoundingClientRect().width })
+    const report = () => {
+      const box = el.getBoundingClientRect()
+      post({ type: 'size', width: box.width, height: box.height })
+    }
     report()
     const observer = new ResizeObserver(report)
     observer.observe(el)
@@ -165,10 +177,11 @@ export default function TopBarStrip() {
   // The bar fills the window, so a drag can start on any blank area. The row holds the icons and sets the width.
   return (
     <div className="tbs"
+      style={vertical ? { height: '100%', width: '100%', flexDirection: 'column', padding: 0 } : undefined}
       onMouseDown={(e) => { if (e.button === 0 && !e.target.closest('.tbs-icon')) post({ type: 'drag' }) }}
       onContextMenu={(e) => { e.preventDefault(); post({ type: 'menu' }) }}>
       <style>{STYLE}</style>
-      <div ref={ref} className="tbs-row">
+      <div ref={ref} className={vertical ? 'tbs-row tbs-vertical' : 'tbs-row'}>
         <span className="tbs-grip" title="Drag to move" aria-hidden="true">
           <svg width="6" height="14" viewBox="0 0 6 14">
             <g fill="#9CA3AF">
@@ -180,7 +193,7 @@ export default function TopBarStrip() {
         </span>
         {shown.map((item) => (
           // A new key restarts the motion when the owner sends an update (updatedAt changes) on a moving icon.
-          <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} />
+          <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} vertical={vertical} />
         ))}
         {hidden.length > 0 && (
           <span className="tbs-more" title={hidden.map((i) => i.label).join('\n')}>+{hidden.length}</span>

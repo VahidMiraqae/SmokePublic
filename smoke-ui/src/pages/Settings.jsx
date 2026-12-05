@@ -10,7 +10,7 @@ import Loading from '../components/Loading.jsx'
 const TABS = [
   { key: 'general', label: 'General' },
   { key: 'left', label: 'Left panel' },
-  { key: 'topbar', label: 'Top bar' },
+  { key: 'topbar', label: 'Dock' },
   { key: 'admin', label: 'Admin pages' },
   { key: 'integrations', label: 'Integrations' },
 ]
@@ -194,8 +194,8 @@ export default function Settings() {
 
       {tab === 'topbar' && (
         <section className="settings-section">
-          <h2>Top bar notifications</h2>
-          <div className="hint">Choose which sections show notifications in the top bar.</div>
+          <h2>Dock notifications</h2>
+          <div className="hint">Choose which sections show notifications in the dock.</div>
           {topbarSections.map((s) => (
             <label key={s.owner} className="flex gap-8 items-center">
               <input
