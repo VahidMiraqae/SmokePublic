@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -25,8 +26,8 @@ public sealed class SyncConfig
 /// </summary>
 public sealed class DataSync
 {
-    public const string VaultName = "GitHub";
     public const string ConfigKey = "sync";
+    private const string NoGit = "Git is not installed. Install Git for Windows from https://git-scm.com, then connect again.";
     private const string Api = "https://api.github.com";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -53,14 +54,47 @@ public sealed class DataSync
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
-    public static bool HasToken() => !string.IsNullOrEmpty(VaultStore.RevealByName(VaultName)?.Secret);
+    /// <summary>True when Git is installed. Its GitHub login is what Smoke uses.</summary>
+    public static bool GitInstalled()
+    {
+        try
+        {
+            using var git = Process.Start(new ProcessStartInfo("git", "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+            if (git is null) return false;
+            git.StandardOutput.ReadToEnd();
+            git.WaitForExit();
+            return git.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
 
+    /// <summary>
+    /// The GitHub login Git already has on this PC (Git Credential Manager). When there is none, Git opens its own GitHub sign-in.
+    /// </summary>
     private static string Token()
     {
-        var cred = VaultStore.RevealByName(VaultName);
-        if (cred is null || string.IsNullOrEmpty(cred.Value.Secret))
-            throw new InvalidOperationException("Add a Vault entry named 'GitHub' with a personal access token (repo scope) as the secret.");
-        return cred.Value.Secret!;
+        Process git;
+        try
+        {
+            git = Process.Start(new ProcessStartInfo("git", "credential fill")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+            }) ?? throw new InvalidOperationException(NoGit);
+        }
+        catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException(NoGit); }
+
+        using (git)
+        {
+            git.StandardInput.Write("protocol=https\nhost=github.com\n\n");
+            git.StandardInput.Close();
+            var output = git.StandardOutput.ReadToEnd();
+            git.WaitForExit();
+            const string prefix = "password=";
+            var password = output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+            if (git.ExitCode != 0 || password is null || password.Length == prefix.Length)
+                throw new InvalidOperationException("Git has no GitHub login on this PC. Sign in to GitHub when Git asks, then connect again.");
+            return password[prefix.Length..];
+        }
     }
 
     /// <summary>Finds the GitHub user for the token and creates the private data repository if it does not exist yet.</summary>

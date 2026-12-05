@@ -52,7 +52,7 @@ public class SyncController : ControllerBase
         var config = DataSync.LoadConfig();
         return new
         {
-            hasToken = DataSync.HasToken(),
+            gitInstalled = DataSync.GitInstalled(),
             connected = !string.IsNullOrEmpty(config.Owner),
             config.Owner,
             config.Repo,

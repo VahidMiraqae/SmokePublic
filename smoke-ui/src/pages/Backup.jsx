@@ -66,10 +66,13 @@ export default function Backup() {
       {sync && (
         <div className="section">
           <div className="section-title">GitHub sync</div>
-          {!sync.hasToken && (
-            <p className="text-secondary">Add a Vault entry named “GitHub” with a personal access token (repo scope) as its secret, then connect here.</p>
+          {!sync.gitInstalled && (
+            <p className="text-secondary">Sync uses the GitHub login that Git has on this PC. Install Git for Windows from git-scm.com, then reload this page.</p>
           )}
-          {sync.hasToken && !sync.connected && (
+          {sync.gitInstalled && !sync.connected && (
+            <p className="text-secondary">Connect uses the GitHub account Git has on this PC. If none is signed in, Git will ask you to sign in.</p>
+          )}
+          {sync.gitInstalled && !sync.connected && (
             <button className="btn btn-primary" disabled={busy} onClick={() => runSync(syncApi.connect, 'Connected to GitHub')}>Connect</button>
           )}
           {sync.connected && (
