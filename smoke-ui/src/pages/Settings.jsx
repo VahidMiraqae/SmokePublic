@@ -164,6 +164,14 @@ export default function Settings() {
             </div>
             {updateNote && <div className="hint">{updateNote}</div>}
           </section>
+
+          <section className="settings-section">
+            <h2>About</h2>
+            <div className="flex gap-12 items-center">
+              <a href="https://github.com/VahidMiraqae/SmokePublic" target="_blank" rel="noreferrer">GitHub repository</a>
+              <a href="https://github.com/VahidMiraqae/SmokePublic/issues/new" target="_blank" rel="noreferrer">Report an issue</a>
+            </div>
+          </section>
         </>
       )}
 
