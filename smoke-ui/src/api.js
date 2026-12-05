@@ -232,6 +232,9 @@ export const shortcutsApi = {
     request(backends.smoke, `/api/shortcuts/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
   remove: (id) => request(backends.smoke, `/api/shortcuts/${id}`, { method: 'DELETE' }),
   run: (id) => request(backends.smoke, `/api/shortcuts/${id}/run`, { method: 'POST' }),
+  addFolder: (name) => request(backends.smoke, '/api/shortcuts/folders', { method: 'POST', body: JSON.stringify({ name }) }),
+  removeFolder: (name) =>
+    request(backends.smoke, `/api/shortcuts/folders?name=${encodeURIComponent(name)}`, { method: 'DELETE' }),
 }
 
 // --- Environment variables, ports and processes, Trash (run on the Smoke backend) ---

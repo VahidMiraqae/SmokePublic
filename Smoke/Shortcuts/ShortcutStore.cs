@@ -28,12 +28,20 @@ public sealed class ShortcutStore
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AShort", "shortcuts.json");
 
+    private static readonly string FoldersPath = Path.Combine(
+        Path.GetDirectoryName(StorePath)!, "shortcut-folders.json");
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly object _lock = new();
     private readonly List<Shortcut> _items;
+    private readonly List<string> _folders;
 
-    public ShortcutStore() => _items = Load();
+    public ShortcutStore()
+    {
+        _items = Load();
+        _folders = JsonFile.LoadOrDefault(FoldersPath, () => new List<string>());
+    }
 
     public IReadOnlyList<Shortcut> GetAll()
     {
@@ -83,6 +91,46 @@ public sealed class ShortcutStore
         {
             if (_items.Any(s => s.Id == item.Id)) return;
             Change(() => _items.Add(item));
+        }
+    }
+
+    /// <summary>Every folder: the ones created on their own, plus any that shortcuts are in.</summary>
+    public IReadOnlyList<string> GetFolders()
+    {
+        lock (_lock) return AllFolders();
+    }
+
+    /// <summary>Creates an empty folder. Does nothing if the folder already exists.</summary>
+    public void AddFolder(string name)
+    {
+        name = name?.Trim() ?? string.Empty;
+        if (name.Length == 0) throw new InvalidOperationException("Folder name is required.");
+        lock (_lock)
+        {
+            if (AllFolders().Contains(name)) return;
+            var before = new List<string>(_folders);
+            _folders.Add(name);
+            try { SaveFolders(); }
+            catch { _folders.Clear(); _folders.AddRange(before); throw; }
+        }
+    }
+
+    /// <summary>Deletes a folder. Its shortcuts are kept and move out to the top level.</summary>
+    public void RemoveFolder(string name)
+    {
+        lock (_lock)
+        {
+            var beforeFolders = new List<string>(_folders);
+            var beforeItems = _items.Select(Clone).ToList();
+            _folders.RemoveAll(f => f == name);
+            foreach (var s in _items.Where(s => s.Folder == name)) s.Folder = string.Empty;
+            try { SaveFolders(); Save(); }
+            catch
+            {
+                _folders.Clear(); _folders.AddRange(beforeFolders);
+                _items.Clear(); _items.AddRange(beforeItems);
+                throw;
+            }
         }
     }
 
@@ -158,4 +206,10 @@ public sealed class ShortcutStore
     }
 
     private void Save() => JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items, Indented));
+
+    private void SaveFolders() => JsonFile.WriteAtomic(FoldersPath, JsonSerializer.Serialize(_folders, Indented));
+
+    private List<string> AllFolders() =>
+        _folders.Concat(_items.Select(s => s.Folder))
+            .Where(f => f.Length > 0).Distinct().OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
 }

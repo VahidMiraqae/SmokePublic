@@ -750,7 +750,8 @@ tbody tr.running,
 .chip-actions { display: inline-flex; gap: 2px; }
 .shortcut-groups { display: flex; flex-direction: column; gap: 12px; }
 .shortcut-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 10px 12px; }
-.shortcut-card-title { font-weight: 500; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.shortcut-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.shortcut-card-title { font-weight: 500; font-size: 13px; color: var(--text-secondary); }
 .shortcut-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .shortcut-chip {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
@@ -761,7 +762,12 @@ tbody tr.running,
 .shortcut-chip img { width: 16px; height: 16px; flex: 0 0 auto; border-radius: 3px; }
 .shortcut-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
 .shortcut-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shortcut-chip-actions { display: inline-flex; gap: 2px; }
+.shortcut-chip-actions { display: inline-flex; position: relative; }
+/* The kebab buttons stay hidden until their chip or folder header is hovered or focused, or its menu is open. */
+.shortcut-chip-kebab, .shortcut-folder-kebab { opacity: 0; }
+.shortcut-chip:hover .shortcut-chip-kebab, .shortcut-chip-kebab.open, .shortcut-chip-kebab:focus-visible,
+.shortcut-card-head:hover .shortcut-folder-kebab, .shortcut-folder-kebab.open, .shortcut-folder-kebab:focus-visible { opacity: 1; }
+.shortcut-menu { position: absolute; top: 100%; right: 0; z-index: 121; margin-top: 4px; }
 .add-person-row { max-width: 360px; }
 .turns-status { font-size: 15px; padding: 4px 0 12px; }
 .turns-status .big { font-size: 18px; font-weight: 600; }
