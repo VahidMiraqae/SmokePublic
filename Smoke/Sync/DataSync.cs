@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Smoke.Data;
@@ -10,26 +11,67 @@ using Smoke.Shortcuts;
 
 namespace Smoke.Sync;
 
-/// <summary>Which sections are synced and where they went. Stored in the KvStore under "sync".</summary>
+public sealed record GitHubAccount(string Login, string Target);
+
+/// <summary>The connected account and the chosen sections. Stored in the KvStore under "sync".</summary>
 public sealed class SyncConfig
 {
     public List<string> Sections { get; set; } = new();
+    /// <summary>GitHub login of the connected account, or null when not connected.</summary>
     public string? Owner { get; set; }
+    /// <summary>Credential Manager target that holds the connected account's token.</summary>
+    public string? Target { get; set; }
     public string Repo { get; set; } = "smoke-data";
-    public string? LastPush { get; set; }
-    public string? LastPull { get; set; }
+    public string? LastSync { get; set; }
+    public Dictionary<string, SectionState> States { get; set; } = new();
+}
+
+/// <summary>What was last synced for a section: a hash of this PC's copy and the GitHub file's blob sha at that time.</summary>
+public sealed class SectionState
+{
+    public string LocalHash { get; set; } = string.Empty;
+    public string RemoteSha { get; set; } = string.Empty;
 }
 
 /// <summary>
-/// Copies chosen sections to a private GitHub repository and back. Each section is one JSON file under sections/.
-/// The Vault is never synced: its secrets are encrypted with DPAPI for this Windows user only.
+/// Keeps chosen sections in a private GitHub repository, one JSON file per section, in step with this PC.
+/// The token comes from the GitHub login already on this PC (Windows Credential Manager). The Vault is never synced.
 /// </summary>
 public sealed class DataSync
 {
     public const string ConfigKey = "sync";
-    private const string NoGit = "Git is not installed. Install Git for Windows from https://git-scm.com, then connect again.";
     private const string Api = "https://api.github.com";
+    private const string NoGit = "Git is not installed. Install Git for Windows from https://git-scm.com, then try again.";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    private static readonly Dictionary<string, (string Label, string Description)> Labels = new()
+    {
+        ["notes"] = ("Notes", "Your notes. Notes from both PCs are merged."),
+        ["shortcuts"] = ("Shortcuts", "Shortcut links and their folders."),
+        ["ashort.todos"] = ("Todos", "Todo lists and their reminders."),
+        ["ashort.timers"] = ("Countdown timers", "Saved countdown timers."),
+        ["ashort.stopwatches"] = ("Stopwatches", "Stopwatches and their laps."),
+        ["ashort.clocks.zones"] = ("World clock zones", "Time zones shown on the Clocks page."),
+        ["ashort.clocks.format"] = ("Clock format", "12 or 24 hour display."),
+        ["ashort.clocks.tab"] = ("Clocks page tab", "The tab you last opened on the Clocks page."),
+        ["ashort.http.saved"] = ("Saved HTTP requests", "Requests you saved on the HTTP page."),
+        ["ashort.snippets"] = ("Snippets", "Saved text snippets."),
+        ["ashort.topbar.shortcuts"] = ("Top bar shortcuts", "Shortcuts pinned to the top bar."),
+        ["ashort.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
+        ["ashort.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
+        ["ashort.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
+        ["ashort.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
+        ["ashort.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
+        ["ashort.smtp.active"] = ("Active SMTP profile", "The SMTP profile selected last."),
+        ["ashort.gear.params"] = ("Gear studio parameters", "Parameters used in the Gear studio."),
+        ["ashort.bankCards"] = ("Bank cards", "Bank card details, stored in plain text in your private repository."),
+        ["ashort.prayer.cards"] = ("Prayer times", "Prayer time locations."),
+        ["ashort.gallery.albums"] = ("Gallery albums", "Gallery album names and their images."),
+        ["ashort.gallery.settings"] = ("Gallery library folder", "The folder the gallery reads. Often differs between PCs."),
+        ["ashort.lan"] = ("LAN access", "Which sections are shared on the local network. Often differs between PCs."),
+        ["gitlab.mrs"] = ("GitLab merge requests", "Last loaded merge request list."),
+    };
 
     private readonly NotesStore _notes;
     private readonly ShortcutStore _shortcuts;
@@ -39,6 +81,12 @@ public sealed class DataSync
         _notes = notes;
         _shortcuts = shortcuts;
     }
+
+    /// <summary>Sections changed on both sides in the last run. They are reported and not overwritten.</summary>
+    public List<string> Conflicts { get; private set; } = new();
+
+    /// <summary>Why the last run failed, or null.</summary>
+    public string? LastError { get; private set; }
 
     public static SyncConfig LoadConfig()
     {
@@ -54,111 +102,218 @@ public sealed class DataSync
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>True when Git is installed. Its GitHub login is what Smoke uses.</summary>
+    public static (string Label, string Description) Describe(string section) =>
+        Labels.TryGetValue(section, out var d) ? d : (section, "Stored data.");
+
+    /// <summary>True when Git is installed. Its sign-in is what puts a GitHub login on the PC.</summary>
     public static bool GitInstalled()
     {
         try
         {
-            using var git = Process.Start(new ProcessStartInfo("git", "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
-            if (git is null) return false;
+            using var git = StartGit("--version");
+            git.StandardInput.Close();
             git.StandardOutput.ReadToEnd();
             git.WaitForExit();
             return git.ExitCode == 0;
         }
-        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary>GitHub logins found on this PC. Each one is checked against GitHub, so only working logins are listed.</summary>
+    public static async Task<List<GitHubAccount>> AccountsAsync()
+    {
+        var found = new Dictionary<string, GitHubAccount>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cred in WindowsCredentials.GitHub())
+        {
+            try
+            {
+                var (_, user) = await Call(cred.Secret, HttpMethod.Get, "/user");
+                var login = user.GetProperty("login").GetString()!;
+                found.TryAdd(login, new GitHubAccount(login, cred.Target));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException) { /* expired or revoked token */ }
+        }
+        return found.Values.OrderBy(a => a.Login, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Starts Git's GitHub sign-in. When no login exists yet, Git Credential Manager shows its own sign-in window.</summary>
+    public static async Task SignInAsync()
+    {
+        using var git = StartGit("credential fill");
+        await git.StandardInput.WriteAsync("protocol=https\nhost=github.com\n\n");
+        git.StandardInput.Close();
+        await git.StandardOutput.ReadToEndAsync();
+        await git.WaitForExitAsync();
+        if (git.ExitCode != 0) throw new InvalidOperationException("Git could not sign in to GitHub.");
+    }
+
+    /// <summary>Connects this PC to the account behind the given credential, creating the data repository if needed, then syncs.</summary>
+    public async Task ConnectAsync(string target)
+    {
+        var token = TokenFor(target);
+        var (_, user) = await Call(token, HttpMethod.Get, "/user");
+        var owner = user.GetProperty("login").GetString()!;
+
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            var (status, _) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{config.Repo}");
+            if (status == HttpStatusCode.NotFound)
+                await Call(token, HttpMethod.Post, "/user/repos",
+                    new { name = config.Repo, description = "Smoke data sync", @private = true, auto_init = true });
+            config.Owner = owner;
+            config.Target = target;
+            config.States = new();
+            config.LastSync = null;
+            SaveConfig(config);
+            Conflicts = new();
+            LastError = null;
+        }
+        finally { Gate.Release(); }
+        await SyncAsync();
+    }
+
+    public async Task DisconnectAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            config.Owner = null;
+            config.Target = null;
+            config.States = new();
+            config.LastSync = null;
+            SaveConfig(config);
+            Conflicts = new();
+            LastError = null;
+        }
+        finally { Gate.Release(); }
+    }
+
+    public async Task SetSectionsAsync(List<string> sections)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var available = AvailableSections();
+            var config = LoadConfig();
+            config.Sections = sections.Where(available.Contains).Distinct().ToList();
+            SaveConfig(config);
+        }
+        finally { Gate.Release(); }
+        await SyncAsync();
     }
 
     /// <summary>
-    /// The GitHub login Git already has on this PC (Git Credential Manager). When there is none, Git opens its own GitHub sign-in.
+    /// Brings every chosen section up to date with its GitHub file. Runs on a timer and after each change to the settings.
+    /// A change on one side is copied to the other. A section changed on both sides is listed in Conflicts and left alone.
     /// </summary>
-    private static string Token()
+    public async Task SyncAsync()
     {
-        Process git;
+        await Gate.WaitAsync();
         try
         {
-            git = Process.Start(new ProcessStartInfo("git", "credential fill")
+            var config = LoadConfig();
+            if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target) || config.Sections.Count == 0) return;
+            var token = TokenFor(config.Target);
+            var conflicts = new List<string>();
+
+            foreach (var section in config.Sections)
+            {
+                var local = Export(section);
+                var localHash = Hash(local);
+                var (status, file) = await Call(token, HttpMethod.Get, ContentsPath(config, section));
+                config.States.TryGetValue(section, out var state);
+
+                if (status == HttpStatusCode.NotFound)
+                {
+                    var sha = await PutFile(token, config, section, local, null);
+                    Record(config, section, localHash, sha);
+                    continue;
+                }
+
+                var remoteSha = file.GetProperty("sha").GetString()!;
+                var remoteText = Decode(file);
+
+                if (state is null)
+                {
+                    // First link on this PC: GitHub's copy is taken unless the two already match.
+                    if (Hash(remoteText) != localHash) Import(section, remoteText);
+                    Record(config, section, Hash(Export(section)), remoteSha);
+                    continue;
+                }
+
+                var remoteChanged = remoteSha != state.RemoteSha;
+                var localChanged = localHash != state.LocalHash;
+                if (!remoteChanged && !localChanged) continue;
+
+                if (!remoteChanged)
+                {
+                    var sha = await PutFile(token, config, section, local, remoteSha);
+                    Record(config, section, localHash, sha);
+                }
+                else if (!localChanged)
+                {
+                    Import(section, remoteText);
+                    Record(config, section, Hash(Export(section)), remoteSha);
+                }
+                else conflicts.Add(section);
+            }
+
+            Conflicts = conflicts;
+            LastError = null;
+            config.LastSync = DateTime.UtcNow.ToString("o");
+            SaveConfig(config);
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+        }
+        finally { Gate.Release(); }
+    }
+
+    private static void Record(SyncConfig config, string section, string localHash, string remoteSha)
+    {
+        config.States[section] = new SectionState { LocalHash = localHash, RemoteSha = remoteSha };
+        SaveConfig(config);
+    }
+
+    private static string TokenFor(string target) =>
+        WindowsCredentials.GitHub().FirstOrDefault(c => c.Target == target)?.Secret
+        ?? throw new InvalidOperationException("This GitHub login is no longer on this PC. Reload the account list and connect again.");
+
+    private static Process StartGit(string args)
+    {
+        try
+        {
+            return Process.Start(new ProcessStartInfo("git", args)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             }) ?? throw new InvalidOperationException(NoGit);
         }
         catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException(NoGit); }
-
-        using (git)
-        {
-            git.StandardInput.Write("protocol=https\nhost=github.com\n\n");
-            git.StandardInput.Close();
-            var output = git.StandardOutput.ReadToEnd();
-            git.WaitForExit();
-            const string prefix = "password=";
-            var password = output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
-            if (git.ExitCode != 0 || password is null || password.Length == prefix.Length)
-                throw new InvalidOperationException("Git has no GitHub login on this PC. Sign in to GitHub when Git asks, then connect again.");
-            return password[prefix.Length..];
-        }
-    }
-
-    /// <summary>Finds the GitHub user for the token and creates the private data repository if it does not exist yet.</summary>
-    public async Task<SyncConfig> ConnectAsync()
-    {
-        var token = Token();
-        var (_, user) = await Call(token, HttpMethod.Get, "/user");
-        var owner = user.GetProperty("login").GetString()!;
-        var config = LoadConfig();
-        var (status, _) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{config.Repo}");
-        if (status == HttpStatusCode.NotFound)
-            await Call(token, HttpMethod.Post, "/user/repos",
-                new { name = config.Repo, description = "Smoke data sync", @private = true, auto_init = true });
-        config.Owner = owner;
-        SaveConfig(config);
-        return config;
-    }
-
-    public async Task<SyncConfig> PushAsync()
-    {
-        var token = Token();
-        var config = RequireConnected(LoadConfig());
-        foreach (var section in config.Sections)
-        {
-            var path = ContentsPath(config, section);
-            var (status, existing) = await Call(token, HttpMethod.Get, path);
-            var body = new Dictionary<string, object?>
-            {
-                ["message"] = $"Smoke sync: {section}",
-                ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(Export(section))),
-            };
-            if (status == HttpStatusCode.OK) body["sha"] = existing.GetProperty("sha").GetString();
-            await Call(token, HttpMethod.Put, path, body);
-        }
-        config.LastPush = DateTime.UtcNow.ToString("o");
-        SaveConfig(config);
-        return config;
-    }
-
-    /// <summary>Applies the repository copy of each selected section. Notes and shortcuts are added or updated, data keys are replaced.</summary>
-    public async Task<SyncConfig> PullAsync()
-    {
-        var token = Token();
-        var config = RequireConnected(LoadConfig());
-        foreach (var section in config.Sections)
-        {
-            var (status, file) = await Call(token, HttpMethod.Get, ContentsPath(config, section));
-            if (status == HttpStatusCode.NotFound) continue;
-            var base64 = file.GetProperty("content").GetString()!.Replace("\n", string.Empty);
-            Import(section, Encoding.UTF8.GetString(Convert.FromBase64String(base64)));
-        }
-        config.LastPull = DateTime.UtcNow.ToString("o");
-        SaveConfig(config);
-        return config;
-    }
-
-    private static SyncConfig RequireConnected(SyncConfig config)
-    {
-        if (string.IsNullOrEmpty(config.Owner)) throw new InvalidOperationException("Connect to GitHub first.");
-        return config;
     }
 
     private static string ContentsPath(SyncConfig config, string section) =>
         $"/repos/{config.Owner}/{config.Repo}/contents/sections/{section}.json";
+
+    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static string Decode(JsonElement file) =>
+        Encoding.UTF8.GetString(Convert.FromBase64String(file.GetProperty("content").GetString()!.Replace("\n", string.Empty)));
+
+    private static async Task<string> PutFile(string token, SyncConfig config, string section, string text, string? sha)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["message"] = $"Smoke sync: {section}",
+            ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)),
+        };
+        if (sha != null) body["sha"] = sha;
+        var (_, result) = await Call(token, HttpMethod.Put, ContentsPath(config, section), body);
+        return result.GetProperty("content").GetProperty("sha").GetString()!;
+    }
 
     private string Export(string section) => section switch
     {

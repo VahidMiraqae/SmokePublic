@@ -200,10 +200,11 @@ export const dataApi = {
 
 export const syncApi = {
   status: () => request(backends.smoke, '/api/sync'),
+  accounts: () => request(backends.smoke, '/api/sync/accounts'),
   saveSections: (sections) => request(backends.smoke, '/api/sync/sections', { method: 'PUT', body: JSON.stringify({ sections }) }),
-  connect: () => request(backends.smoke, '/api/sync/connect', { method: 'POST' }),
-  push: () => request(backends.smoke, '/api/sync/push', { method: 'POST' }),
-  pull: () => request(backends.smoke, '/api/sync/pull', { method: 'POST' }),
+  connect: (target) => request(backends.smoke, '/api/sync/connect', { method: 'POST', body: JSON.stringify({ target }) }),
+  disconnect: () => request(backends.smoke, '/api/sync/disconnect', { method: 'POST' }),
+  signIn: () => request(backends.smoke, '/api/sync/signin', { method: 'POST' }),
 }
 
 export const notificationsApi = {

@@ -86,6 +86,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<TriggerManager>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TriggerManager>());
         builder.Services.AddHostedService<LogCleaner>();
+        builder.Services.AddHostedService<Smoke.Sync.SyncScheduler>();
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);

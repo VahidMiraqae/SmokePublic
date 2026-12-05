@@ -5,8 +5,9 @@ using Smoke.Sync;
 namespace Smoke.Web.Controllers;
 
 public sealed record SyncSectionsRequest(List<string>? Sections);
+public sealed record SyncConnectRequest(string? Target);
 
-/// <summary>Syncs chosen data sections to a private GitHub repository. The token is the Vault entry named 'GitHub'.</summary>
+/// <summary>Keeps chosen data sections in a private GitHub repository, using the GitHub login already on this PC.</summary>
 [ApiController]
 public class SyncController : ControllerBase
 {
@@ -17,24 +18,29 @@ public class SyncController : ControllerBase
     [HttpGet("/api/sync")]
     public IActionResult Status() => Ok(State());
 
-    [HttpPut("/api/sync/sections")]
-    public IActionResult SaveSections([FromBody] SyncSectionsRequest r)
+    [HttpGet("/api/sync/accounts")]
+    public async Task<IActionResult> Accounts()
     {
-        var available = DataSync.AvailableSections();
-        var config = DataSync.LoadConfig();
-        config.Sections = (r.Sections ?? new List<string>()).Where(available.Contains).Distinct().ToList();
-        DataSync.SaveConfig(config);
-        return Ok(State());
+        try
+        {
+            return Ok(new { accounts = await DataSync.AccountsAsync() });
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
     }
 
+    [HttpPut("/api/sync/sections")]
+    public Task<IActionResult> SaveSections([FromBody] SyncSectionsRequest r) =>
+        Run(() => _sync.SetSectionsAsync(r.Sections ?? new List<string>()));
+
     [HttpPost("/api/sync/connect")]
-    public Task<IActionResult> Connect() => Run(() => _sync.ConnectAsync());
+    public Task<IActionResult> Connect([FromBody] SyncConnectRequest r) =>
+        Run(() => _sync.ConnectAsync(r.Target ?? string.Empty));
 
-    [HttpPost("/api/sync/push")]
-    public Task<IActionResult> Push() => Run(() => _sync.PushAsync());
+    [HttpPost("/api/sync/disconnect")]
+    public Task<IActionResult> Disconnect() => Run(() => _sync.DisconnectAsync());
 
-    [HttpPost("/api/sync/pull")]
-    public Task<IActionResult> Pull() => Run(() => _sync.PullAsync());
+    [HttpPost("/api/sync/signin")]
+    public Task<IActionResult> SignIn() => Run(DataSync.SignInAsync);
 
     private async Task<IActionResult> Run(Func<Task> action)
     {
@@ -54,12 +60,15 @@ public class SyncController : ControllerBase
         {
             gitInstalled = DataSync.GitInstalled(),
             connected = !string.IsNullOrEmpty(config.Owner),
-            config.Owner,
+            login = config.Owner,
             config.Repo,
             config.Sections,
-            config.LastPush,
-            config.LastPull,
-            available = DataSync.AvailableSections(),
+            config.LastSync,
+            conflicts = _sync.Conflicts,
+            lastError = _sync.LastError,
+            available = DataSync.AvailableSections()
+                .Select(k => new { key = k, label = DataSync.Describe(k).Label, description = DataSync.Describe(k).Description })
+                .OrderBy(s => s.label, StringComparer.OrdinalIgnoreCase),
         };
     }
 }
