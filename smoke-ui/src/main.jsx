@@ -30,6 +30,7 @@ const HttpClient = lazy(() => import('./pages/HttpClient.jsx'))
 const TimeTracker = lazy(() => import('./pages/TimeTracker.jsx'))
 const Usage = lazy(() => import('./pages/Usage.jsx'))
 const Snippets = lazy(() => import('./pages/Snippets.jsx'))
+const BankCards = lazy(() => import('./pages/BankCards.jsx'))
 const ClipboardPage = lazy(() => import('./pages/Clipboard.jsx'))
 const Tools = lazy(() => import('./pages/Tools.jsx'))
 const Vault = lazy(() => import('./pages/Vault.jsx'))
@@ -104,6 +105,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="timetracker" element={<TimeTracker />} />
             <Route path="usage" element={<Usage />} />
             <Route path="snippets" element={<Snippets />} />
+            <Route path="cards" element={<BankCards />} />
             <Route path="clipboard" element={<ClipboardPage />} />
             <Route path="tools" element={<Tools />} />
             <Route path="vault" element={<Vault />} />
