@@ -73,7 +73,7 @@ const STYLE = `
   .tbs-row.tbs-vertical { flex-direction: column; height: auto; }
   .tbs-vertical .tbs-icon { margin: 4px 0; }
   .tbs-vertical .tbs-more { margin: 4px 0 0; }
-  .tbs-vertical .tbs-grip { margin: 0 0 4px; }
+  .tbs-vertical .tbs-grip { margin: 0 0 4px; height: 6px; width: 14px; justify-content: center; }
   .tbs-vertical .tbs-value { writing-mode: vertical-rl; }
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
@@ -118,7 +118,7 @@ function Icon({ item, vertical }) {
     <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 27 : undefined, padding: vertical && item.value ? '4px 0' : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}>
       {item.value ? (
-        <span className="tbs-value" style={{ color }}>{item.value}</span>
+        <span className="tbs-value" style={{ color }}>{vertical && item.initials ? item.initials : item.value}</span>
       ) : hasProgress ? (
         <svg width="27" height="22" viewBox="0 0 27 22" overflow="visible" aria-hidden="true">
           <Glyph item={item} color={color} size={17} x={0} y={2.5} />

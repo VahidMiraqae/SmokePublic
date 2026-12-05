@@ -68,7 +68,8 @@ public sealed class TurnsIndicators : BackgroundService
                 Route: "/turns",
                 ExpiresAt: null,
                 UpdatedAt: DateTime.Now,
-                Value: Short(holder)));
+                Value: Short(holder),
+                Initials: Initials(holder)));
             _shown[key] = signature;
         }
 
@@ -78,6 +79,10 @@ public sealed class TurnsIndicators : BackgroundService
             TopBarStore.Remove(key);
         }
     }
+
+    // The vertical top bar shows initials, since a name does not fit its width.
+    private static string Initials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpperInvariant(w[0])));
 
     private static string Short(string name) =>
         name.Length <= MaxValueLength ? name : name[..(MaxValueLength - 1)] + "…";

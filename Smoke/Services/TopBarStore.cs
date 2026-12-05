@@ -42,7 +42,8 @@ public sealed record TopBarIndicator(
     string? Tint = null,
     double? IconStroke = null,
     string? Value = null,
-    string? Badge = null);
+    string? Badge = null,
+    string? Initials = null);
 
 /// <summary>
 /// Indicators shown on the always-on-top top bar. Apps are independent of the top bar: they only

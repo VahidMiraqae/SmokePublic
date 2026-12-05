@@ -48,7 +48,8 @@ public partial class TopBarWindow : Window
 
     private const int RgnOr = 2;
     private const double CornerRadius = 6; // device-independent pixels
-    private const double StripThickness = 29; // the bar's size across its edge
+    private const double StripThickness = 29; // a horizontal bar's height
+    private const double VerticalThickness = 34; // a vertical bar's width, with room for the icons at its sides
     private const double SnapDistance = 40; // device-independent pixels from a screen edge
 
     private enum DockEdge { Top, Bottom, Left, Right, Floating }
@@ -169,6 +170,7 @@ public partial class TopBarWindow : Window
             tint = i.Tint,
             iconStroke = i.IconStroke,
             value = i.Value,
+            initials = i.Initials,
             badge = i.Badge,
             updatedAt = i.UpdatedAt
         });
@@ -303,7 +305,7 @@ public partial class TopBarWindow : Window
         _edge = edge;
 
         MinWidth = _vertical ? 0 : _stripMinWidth;
-        if (_vertical) Width = StripThickness;
+        if (_vertical) Width = VerticalThickness;
         else Height = StripThickness;
 
         Place();
