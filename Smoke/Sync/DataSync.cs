@@ -220,7 +220,12 @@ public sealed class DataSync
         try
         {
             var config = LoadConfig();
-            if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target) || config.Sections.Count == 0) return;
+            if (string.IsNullOrEmpty(config.Owner) || config.Sections.Count == 0) return;
+            if (string.IsNullOrEmpty(config.Target))
+            {
+                LastError = "This PC is not linked to a GitHub login. Disconnect, then connect again.";
+                return;
+            }
             var token = TokenFor(config.Target);
             var conflicts = new List<string>();
 
