@@ -19,7 +19,7 @@ public interface ITurnsStore
 public class TurnsStore : ITurnsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Turns");
+        Smoke.Data.DataWorkspaces.RoamingRoot, "Turns");
 
     private static string FilePath => Path.Combine(Directory_, "turns.log");
 

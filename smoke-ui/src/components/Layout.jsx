@@ -12,11 +12,25 @@ import CommandPalette from './CommandPalette.jsx'
 
 const NAV_HIDDEN_KEY = 'smoke.nav.hidden'
 const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
+const NAV_DEFAULTS_KEY = 'smoke.nav.defaults'
+
+const DEFAULT_HIDDEN = navGroups.filter((g) => g.hiddenByDefault).flatMap((g) => g.links.map((l) => sectionKey(l.to)))
+
+// Sections of a hiddenByDefault group start hidden. This runs once: it adds them to the saved hidden list, so an
+// existing user does not see them appear. After that the saved list is the only source.
+function initialHiddenNav() {
+  const saved = kvGet(NAV_HIDDEN_KEY, [])
+  if (kvGet(NAV_DEFAULTS_KEY, false)) return saved
+  const next = [...new Set([...saved, ...DEFAULT_HIDDEN])]
+  kvSet(NAV_HIDDEN_KEY, next)
+  kvSet(NAV_DEFAULTS_KEY, true)
+  return next
+}
 
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [update, setUpdate] = useState(null)
-  const [hiddenNav, setHiddenNav] = useState(() => kvGet(NAV_HIDDEN_KEY, []))
+  const [hiddenNav, setHiddenNav] = useState(initialHiddenNav)
   const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
   // The left panel's edit mode, and the right-click menu that opens it.
   const [editing, setEditing] = useState(false)
@@ -35,7 +49,7 @@ export default function Layout() {
     window.addEventListener('click', close)
     return () => window.removeEventListener('click', close)
   }, [menu])
-  // A page shown inside a Workspace pane (an iframe) renders without the shell.
+  // A page shown inside a Multitask pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
   // Settings reads and changes the same state as the left panel.
   const outletContext = { update, setUpdate, hiddenNav, toggleNavShown }

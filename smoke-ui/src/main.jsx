@@ -47,7 +47,7 @@ const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
 const Share = lazy(() => import('./pages/Share.jsx'))
 const LanAccess = lazy(() => import('./pages/LanAccess.jsx'))
-const Workspace = lazy(() => import('./pages/Workspace.jsx'))
+const Multitask = lazy(() => import('./pages/Multitask.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -118,7 +118,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="turns" element={<Turns />} />
             <Route path="turns/:id" element={<RotationDetail />} />
 
-            <Route path="workspace" element={<Workspace />} />
+            <Route path="multitask" element={<Multitask />} />
             <Route path="shortcuts" element={<Shortcuts />} />
             <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />

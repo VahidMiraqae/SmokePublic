@@ -3,7 +3,8 @@ import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Search, D
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
 
@@ -185,8 +186,8 @@ export default function Notes() {
   if (!notes) return <Loading />
 
   return (
-    <>
-      <PageHeader title="Notes"
+    <ResizablePage storageKey="pages.width.notes" defaultWidth={800}>
+      <PageShell title="Notes"
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
@@ -195,7 +196,7 @@ export default function Notes() {
           <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={busy || !notes.length}
             onClick={exportNotes}><Download /></button>
           <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
-        </>} />
+        </>}>
       {busy && <Loading label="notes" />}
       <div className="note-search">
         <Search size={16} />
@@ -237,6 +238,7 @@ export default function Notes() {
             ))}
           </div>
         )}
-    </>
+      </PageShell>
+    </ResizablePage>
   )
 }

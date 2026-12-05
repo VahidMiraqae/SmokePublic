@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useOutletContext } from 'react-router-dom'
-import { homeLink, navGroups, settingsLinks, topbarSections } from '../sections.js'
-import { startupApi, smokeApi } from '../api.js'
+import { Bug, GitBranch } from 'lucide-react'
+import { homeLink, navGroups, topbarSections } from '../sections.js'
+import { startupApi, smokeApi, workspacesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
-import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
-import PageHeader from '../components/PageHeader.jsx'
+import { sectionKey } from '../lib/lanNav.js'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 
 const TABS = [
   { key: 'general', label: 'General' },
-  { key: 'left', label: 'Left panel' },
-  { key: 'topbar', label: 'Dock' },
-  { key: 'admin', label: 'Admin pages' },
+  { key: 'workspaces', label: 'Workspaces' },
   { key: 'integrations', label: 'Integrations' },
 ]
 
@@ -22,6 +21,143 @@ function ClaudeCodeSetup() {
       <h2>Claude Code</h2>
       <div className="hint">Run this in a terminal to let Claude Code report its usage to Smoke. Smoke must be running.</div>
       <code style={{ userSelect: 'all' }}>claude mcp add --transport http smoke http://localhost:5253/mcp</code>
+    </section>
+  )
+}
+
+// Data workspaces: separate sets of Smoke data. Switching saves the choice and restarts Smoke.
+function WorkspacesSection() {
+  const toast = useToast()
+  const [state, setState] = useState(null)
+  const [newName, setNewName] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [editName, setEditName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    workspacesApi.list().then(setState).catch((e) => toast(e.message, 'error'))
+  }, [])
+
+  async function run(action, done) {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await action()
+      if (r) setState(r)
+      if (done) done()
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function create(e) {
+    e.preventDefault()
+    run(() => workspacesApi.create(newName), () => setNewName(''))
+  }
+
+  function saveRename(id) {
+    run(() => workspacesApi.rename(id, editName), () => setEditing(null))
+  }
+
+  function remove(w) {
+    if (!window.confirm(`Delete the workspace "${w.name}" and all its data on this PC? This cannot be undone.`)) return
+    run(() => workspacesApi.remove(w.id))
+  }
+
+  function use(w) {
+    if (!window.confirm(`Switch to "${w.name}"? Smoke will restart to load its data.`)) return
+    run(() => workspacesApi.activate(w.id), () => toast(`Restarting Smoke for "${w.name}"…`))
+  }
+
+  if (!state) return <Loading label="workspaces" />
+
+  return (
+    <section className="settings-section">
+      <h2>Data workspaces</h2>
+      <div className="hint">
+        Each workspace keeps its own notes, shortcuts, todos, vault, and sync connection. Use one for home and another for work.
+        Active now: <strong>{state.activeName}</strong>.
+      </div>
+
+      {state.items.map((w) => {
+        const active = w.id === state.active
+        const isDefault = w.id === 'default'
+        return (
+          <div key={w.id} className="flex gap-8 items-center">
+            {editing === w.id ? (
+              <form className="flex gap-8 items-center" onSubmit={(e) => { e.preventDefault(); saveRename(w.id) }}>
+                <input value={editName} onChange={(e) => setEditName(e.target.value)} maxLength={50} autoFocus aria-label="Workspace name" />
+                <button className="btn btn-sm" type="submit" disabled={busy}>Save</button>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={() => setEditing(null)}>Cancel</button>
+              </form>
+            ) : (
+              <>
+                <span style={{ minWidth: 160 }}>{w.name}{active ? ' (active)' : ''}</span>
+                {!active && <button className="btn btn-sm" onClick={() => use(w)} disabled={busy}>Use</button>}
+                {!isDefault && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(w.id); setEditName(w.name) }} disabled={busy}>Rename</button>
+                )}
+                {!isDefault && !active && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => remove(w)} disabled={busy}>Delete</button>
+                )}
+              </>
+            )}
+          </div>
+        )
+      })}
+
+      <form className="flex gap-8 items-center" onSubmit={create}>
+        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New workspace name" maxLength={50} aria-label="New workspace name" />
+        <button className="btn btn-sm" type="submit" disabled={busy || !newName.trim()}>Create</button>
+      </form>
+    </section>
+  )
+}
+
+// Every section in one list. Left panel shows it in the sidebar; Dock shows its notifications in the top bar.
+// Only sections with a dock owner can use the dock.
+function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarNotify, topbarBusy, loading }) {
+  const dockOwner = Object.fromEntries(topbarSections.map((s) => [s.to, s.owner]))
+  const rows = [homeLink, ...navGroups.flatMap((g) => g.links)]
+
+  return (
+    <section className="settings-section">
+      <h2>Sections</h2>
+      <div className="section-cards">
+        {rows.map((link) => {
+          const Icon = link.icon
+          const owner = dockOwner[link.to]
+          return (
+            <div key={link.to} className="section-card">
+              <div className="section-card-icon">{Icon && <Icon />}</div>
+              <div className="section-card-body">
+                <NavLink to={link.to} className="section-card-name">{link.label}</NavLink>
+              <div className="section-card-toggles">
+                <label className="flex gap-6 items-center">
+                  <input
+                    type="checkbox"
+                    checked={!hiddenNav.includes(sectionKey(link.to))}
+                    onChange={(e) => toggleNavShown(sectionKey(link.to), e.target.checked)}
+                  />
+                  Panel
+                </label>
+                <label className="flex gap-6 items-center">
+                  <input
+                    type="checkbox"
+                    checked={!!owner && !topbarMuted.includes(owner)}
+                    disabled={!owner || loading || topbarBusy}
+                    onChange={(e) => toggleTopbarNotify(owner, e.target.checked)}
+                  />
+                  Dock
+                </label>
+              </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }
@@ -39,8 +175,6 @@ export default function Settings() {
   const [installingUpdate, setInstallingUpdate] = useState(false)
   const [updateNote, setUpdateNote] = useState('')
   const toast = useToast()
-  const allowed = useLanNav()
-  const visibleSettings = settingsLinks.filter((l) => isShown(l, allowed))
 
   useEffect(() => {
     Promise.all([
@@ -109,38 +243,37 @@ export default function Settings() {
   }
 
   return (
+    <PageShell
+      title="Settings"
+      subtitle="How Smoke starts and what it shows."
+      sections={TABS.map((t) => ({ key: t.key, label: t.label }))}
+      activeSection={tab}
+      onSectionChange={setTab}
+      width={{ storageKey: 'pages.width.settings', defaultWidth: 640 }}
+    >
     <div className="settings-page">
-      <PageHeader title="Settings" subtitle="How Smoke starts, what it shows, and where its admin pages are." />
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            className={`tab${tab === t.key ? ' active' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {loading && <Loading label="settings" />}
 
       {tab === 'general' && (
         <>
           <section className="settings-section">
-            <h2>Startup</h2>
-            <label className="flex gap-8 items-center">
-              <input
-                type="checkbox"
-                checked={startup}
-                disabled={startupBusy || loading}
-                onChange={(e) => toggleStartup(e.target.checked)}
-              />
-              Run at Startup
-            </label>
-            <div className="hint">Start Smoke automatically when you sign in to Windows.</div>
+            <div className="flex gap-12 items-center" style={{ flexWrap: 'wrap' }}>
+              <label className="flex gap-8 items-center">
+                <input
+                  type="checkbox"
+                  checked={startup}
+                  disabled={startupBusy || loading}
+                  onChange={(e) => toggleStartup(e.target.checked)}
+                />
+                Run at startup
+              </label>
+              <a href="https://github.com/VahidMiraqae/SmokePublic" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
+                <GitBranch />GitHub repo
+              </a>
+              <a href="https://github.com/VahidMiraqae/SmokePublic/issues/new" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
+                <Bug />Report issue
+              </a>
+            </div>
           </section>
 
           <section className="settings-section">
@@ -165,69 +298,22 @@ export default function Settings() {
             {updateNote && <div className="hint">{updateNote}</div>}
           </section>
 
-          <section className="settings-section">
-            <h2>About</h2>
-            <div className="flex gap-12 items-center">
-              <a href="https://github.com/VahidMiraqae/SmokePublic" target="_blank" rel="noreferrer">GitHub repository</a>
-              <a href="https://github.com/VahidMiraqae/SmokePublic/issues/new" target="_blank" rel="noreferrer">Report an issue</a>
-            </div>
-          </section>
+          <SectionsSection
+            hiddenNav={hiddenNav}
+            toggleNavShown={toggleNavShown}
+            topbarMuted={topbarMuted}
+            toggleTopbarNotify={toggleTopbarNotify}
+            topbarBusy={topbarBusy}
+            loading={loading}
+          />
+
         </>
       )}
 
-      {tab === 'left' && (
-        <section className="settings-section">
-          <h2>Left panel</h2>
-          <div className="hint">Choose which sections appear in the left panel.</div>
-          {[homeLink, ...navGroups.flatMap((g) => g.links)].map((link) => (
-            <label key={link.to} className="flex gap-8 items-center">
-              <input
-                type="checkbox"
-                checked={!hiddenNav.includes(sectionKey(link.to))}
-                onChange={(e) => toggleNavShown(sectionKey(link.to), e.target.checked)}
-              />
-              {link.label}
-            </label>
-          ))}
-        </section>
-      )}
-
-      {tab === 'topbar' && (
-        <section className="settings-section">
-          <h2>Dock notifications</h2>
-          <div className="hint">Choose which sections show notifications in the dock.</div>
-          {topbarSections.map((s) => (
-            <label key={s.owner} className="flex gap-8 items-center">
-              <input
-                type="checkbox"
-                checked={!topbarMuted.includes(s.owner)}
-                disabled={loading || topbarBusy}
-                onChange={(e) => toggleTopbarNotify(s.owner, e.target.checked)}
-              />
-              {s.label}
-            </label>
-          ))}
-        </section>
-      )}
+      {tab === 'workspaces' && <WorkspacesSection />}
 
       {tab === 'integrations' && <ClaudeCodeSetup />}
-
-      {tab === 'admin' && (
-        <section className="settings-section">
-          <h2>Admin pages</h2>
-          <div className="settings-links">
-            {visibleSettings.map((link) => {
-              const Icon = link.icon
-              return (
-                <NavLink key={link.to} to={link.to}>
-                  {Icon && <Icon />}
-                  {link.label}
-                </NavLink>
-              )
-            })}
-          </div>
-        </section>
-      )}
     </div>
+    </PageShell>
   )
 }

@@ -6,7 +6,7 @@ import {
 import { jsonApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import Dialog from '../components/Dialog.jsx'
 
@@ -518,7 +518,7 @@ export default function JsonViewer() {
 
   return (
     <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      <PageHeader title="JSON" subtitle="Open a JSON file, browse it and edit values in place. You can also drop a file here." />
+      <PageShell title="JSON" subtitle="Open a JSON file, browse it and edit values in place. You can also drop a file here.">
 
       <div className="section">
         <div className="flex gap-6">
@@ -694,6 +694,7 @@ export default function JsonViewer() {
             onChange={(e) => setValueDialog({ ...valueDialog, text: e.target.value })} />
         </Dialog>
       )}
+      </PageShell>
     </div>
   )
 }

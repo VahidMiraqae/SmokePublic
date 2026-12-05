@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Copy, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -64,9 +65,9 @@ export default function BankCards() {
   const iconBtn = { padding: 4, color: 'var(--text-secondary)' }
 
   return (
-    <>
-      <PageHeader title="Bank cards" subtitle="Your cards. Reveal a number, or copy the number or CVV2 with one click."
-        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add card</button>} />
+    <ResizablePage storageKey="pages.width.bankCards" defaultWidth={720}>
+      <PageShell title="Bank cards" subtitle="Your cards. Reveal a number, or copy the number or CVV2 with one click."
+        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add card</button>}>
       <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
         <input className="input" style={{ flex: 1 }} placeholder="Search cards" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -130,6 +131,7 @@ export default function BankCards() {
           <div className="field"><label>CVV2</label><input className="input" inputMode="numeric" maxLength={4} autoComplete="off" spellCheck={false} {...f('cvv2')} /></div>
         </Dialog>
       )}
-    </>
+      </PageShell>
+    </ResizablePage>
   )
 }

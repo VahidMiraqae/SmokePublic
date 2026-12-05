@@ -19,9 +19,7 @@ public sealed class Note
 /// <summary>Keeps notes (text + images) in %LocalAppData%\Smoke\notes.json.</summary>
 public sealed class NotesStore
 {
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Smoke", "notes.json");
+    private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "notes.json");
 
     private readonly object _lock = new();
     private readonly List<Note> _items;

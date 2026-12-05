@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
-import { homeLink, navGroups, settingsLinks } from '../sections.js'
+import { homeLink, navGroups } from '../sections.js'
 import { lanApi } from '../api.js'
 import { sectionKey } from '../lib/lanNav.js'
 
@@ -13,7 +13,6 @@ const NOT_SHARABLE = new Set(['automation', 'lan'])
 const groups = [
   { label: null, links: [homeLink] },
   ...navGroups,
-  { label: 'Admin pages', links: settingsLinks },
 ].map((g) => ({ ...g, links: g.links.filter((l) => !NOT_SHARABLE.has(sectionKey(l.to))) }))
 
 export default function LanAccess() {
@@ -35,11 +34,10 @@ export default function LanAccess() {
   })
 
   return (
-    <>
-      <PageHeader
-        title="LAN access"
-        actions={<button className="btn btn-primary" disabled={busy} onClick={() => run(() => lanApi.save([...checked]))}>Save</button>}
-      />
+    <PageShell
+      title="LAN access"
+      actions={<button className="btn btn-primary" disabled={busy} onClick={() => run(() => lanApi.save([...checked]))}>Save</button>}
+    >
       <div title={`Other PCs on the network can open this PC's address on port 5253 and see the checked sections. No token is needed.`}>
         {groups.map((group) => (
           <div key={group.label ?? 'home'}>
@@ -56,6 +54,6 @@ export default function LanAccess() {
           </div>
         ))}
       </div>
-    </>
+    </PageShell>
   )
 }

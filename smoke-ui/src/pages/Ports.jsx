@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw, Search, Square } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
 import { useToast } from '../components/Toast.jsx'
@@ -39,12 +39,11 @@ export default function Ports() {
   )
 
   return (
-    <>
-      <PageHeader
-        title="Ports & processes"
-        subtitle="Ports this PC is listening on, and the programs running on it. Stopping a program can lose its unsaved work."
-        actions={<button className="btn btn-ghost" disabled={busy} onClick={load}><RefreshCw /> Refresh</button>}
-      />
+    <PageShell
+      title="Ports & processes"
+      subtitle="Ports this PC is listening on, and the programs running on it. Stopping a program can lose its unsaved work."
+      actions={<button className="btn btn-ghost" disabled={busy} onClick={load}><RefreshCw /> Refresh</button>}
+    >
       {busy && <Loading label="ports" />}
       <div className="flex gap-6 items-center" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
         {tabButton('ports', `Listening ports (${ports.length})`)}
@@ -96,6 +95,6 @@ export default function Ports() {
           {shownProcesses.length === 0 && <p className="text-secondary">{needle ? 'No matching processes.' : 'No processes.'}</p>}
         </>
       )}
-    </>
+    </PageShell>
   )
 }

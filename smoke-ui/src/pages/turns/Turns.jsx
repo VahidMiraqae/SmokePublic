@@ -5,7 +5,7 @@ import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import Loading from '../../components/Loading.jsx'
-import PageHeader from '../../components/PageHeader.jsx'
+import PageShell from '../../components/PageShell.jsx'
 import ListRow from '../../components/ListRow.jsx'
 import { fmtDate, fmtRange, fmtSince, todayInputValue } from '../../lib/dateFmt.js'
 
@@ -278,7 +278,7 @@ export default function Turns() {
 
   return (
     <div>
-      <PageHeader
+      <PageShell
         title="Turns"
         subtitle="Who's up next — rotations by calendar or by completion."
         actions={
@@ -286,7 +286,7 @@ export default function Turns() {
             <Plus /> New rotation
           </button>
         }
-      />
+      >
 
       {showNew && (
         <NewRotationPanel
@@ -401,6 +401,7 @@ export default function Turns() {
           </button>
         </div>
       </div>
+      </PageShell>
     </div>
   )
 }

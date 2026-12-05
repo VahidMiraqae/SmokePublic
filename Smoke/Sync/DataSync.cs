@@ -21,7 +21,7 @@ public sealed class SyncConfig
     public string? Owner { get; set; }
     /// <summary>Credential Manager target that holds the connected account's token.</summary>
     public string? Target { get; set; }
-    public string Repo { get; set; } = "smoke-data";
+    public string Repo { get; set; } = DataWorkspaces.SyncRepoName(DataWorkspaces.ActiveId, DataWorkspaces.ActiveName);
     public string? LastSync { get; set; }
     public Dictionary<string, SectionState> States { get; set; } = new();
 }

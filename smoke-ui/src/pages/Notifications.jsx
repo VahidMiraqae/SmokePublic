@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import { notificationsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -19,9 +19,8 @@ export default function Notifications() {
   usePollWhenVisible(load, 10000)
   if (items === null) return <Loading label="notifications" />
   return (
-    <>
-      <PageHeader title="Notifications" subtitle="Every toast Smoke has shown (latest 300)."
-        actions={items.length > 0 && <button className="btn btn-secondary" onClick={() => run(() => notificationsApi.clear(), { onSuccess: (r) => setItems(r.items) })} disabled={busy}>Clear all</button>} />
+    <PageShell title="Notifications" subtitle="Every toast Smoke has shown (latest 300)."
+      actions={items.length > 0 && <button className="btn btn-secondary" onClick={() => run(() => notificationsApi.clear(), { onSuccess: (r) => setItems(r.items) })} disabled={busy}>Clear all</button>}>
       {items.map((n) => (
         <div key={n.id} className="flex gap-8 items-center" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -33,6 +32,6 @@ export default function Notifications() {
         </div>
       ))}
       {items.length === 0 && <p className="text-secondary">No notifications yet.</p>}
-    </>
+    </PageShell>
   )
 }

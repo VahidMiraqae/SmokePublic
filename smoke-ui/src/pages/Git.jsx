@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 
@@ -207,22 +208,22 @@ export default function Git() {
   if (!state) return <Loading label="Git" />
 
   return (
+    <PageShell
+      title="Git"
+      subtitle="Browse and manage your repositories."
+      fill
+      actions={
+          <>
+            {repo?.busy && <span className="subtitle" role="status">Syncing…</span>}
+            {repo && (
+              <button className="btn btn-secondary btn-icon" disabled={busy}
+                      onClick={() => run(() => gitApi.refresh(repo.id))} title="Refresh"><RefreshCw /></button>
+            )}
+            <button className="btn btn-primary" onClick={() => setAddOpen(true)}><Plus /> Add Repository</button>
+          </>
+        }
+    >
     <div className="git-page">
-      <div className="page-header">
-        <div>
-          <h1>Git</h1>
-          <div className="subtitle">Browse and manage your repositories.</div>
-        </div>
-        <div className="flex gap-8 items-center">
-          {repo?.busy && <span className="subtitle" role="status">Syncing…</span>}
-          {repo && (
-            <button className="btn btn-secondary btn-icon" disabled={busy}
-                    onClick={() => run(() => gitApi.refresh(repo.id))} title="Refresh"><RefreshCw /></button>
-          )}
-          <button className="btn btn-primary" onClick={() => setAddOpen(true)}><Plus /> Add Repository</button>
-        </div>
-      </div>
-
       {state.repos.length === 0 && (
         <div className="section">
           <p className="text-secondary">No repositories yet. Add one to get started.</p>
@@ -272,6 +273,7 @@ export default function Git() {
 
       {dialog}
     </div>
+    </PageShell>
   )
 }
 

@@ -6,7 +6,7 @@ import { useThrottledLog } from '../lib/useThrottledLog.js'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Dialog from '../components/Dialog.jsx'
 import HostDialog from '../components/HostDialog.jsx'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import StatusDot from '../components/StatusDot.jsx'
 import ListRow from '../components/ListRow.jsx'
 import ActionButtons from '../components/ActionButtons.jsx'
@@ -201,18 +201,18 @@ export default function Hoster() {
   if (!state) return <Loading label="hoster" className="mt-16" />
 
   return (
+    <PageShell
+      title="Hoster"
+      subtitle="Publish and run app instances on local ports."
+      fill
+      actions={
+        <>
+          <button className="btn btn-secondary btn-icon" onClick={openHostsFolder} title="Hosts folder"><Settings /></button>
+          <button className="btn btn-primary btn-icon" onClick={() => setDialog({ mode: 'new' })} disabled={busy} title="Add host"><Plus /></button>
+        </>
+      }
+    >
     <div className="hoster-page">
-      <PageHeader
-        title="Hoster"
-        subtitle="Publish and run app instances on local ports."
-        actionsClassName="flex gap-6"
-        actions={
-          <>
-            <button className="btn btn-secondary btn-icon" onClick={openHostsFolder} title="Hosts folder"><Settings /></button>
-            <button className="btn btn-primary btn-icon" onClick={() => setDialog({ mode: 'new' })} disabled={busy} title="Add host"><Plus /></button>
-          </>
-        }
-      />
 
       {state.hostRootWarning && (
         <div className="text-secondary mb-16" style={{ color: 'var(--danger)' }}>{state.hostRootWarning}</div>
@@ -324,5 +324,6 @@ export default function Hoster() {
         </Dialog>
       )}
     </div>
+    </PageShell>
   )
 }

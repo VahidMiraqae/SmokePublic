@@ -14,7 +14,7 @@ public static class AutomationDbMigration
     /// <summary>User-writable data folder for automation (database and logs). Not AppContext.BaseDirectory: a single-file publish extracts there.</summary>
     public static string GetDataDir()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "Automation");
+        var dir = Path.Combine(Smoke.Data.AppDir.Root, "Automation");
         Directory.CreateDirectory(dir);
         return dir;
     }

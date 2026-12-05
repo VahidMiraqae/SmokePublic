@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Send, RefreshCw, Check, CheckCheck, Clock, AlertCircle, GripVertical, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
 import ErrorText from '../components/ErrorText.jsx'
@@ -240,15 +240,16 @@ export default function Messaging() {
 
   return (
     <div className="messaging-page" style={{ position: 'relative', width: `min(${pageWidth}px, 100%)`, maxWidth: '100%' }}>
-      <PageHeader
+      <PageShell
         title="Messages"
         subtitle={state ? `You are "${state.self.name}" on the network` : 'Messages to other Smoke instances on this network'}
+        fill
         actions={
           <button className="btn ghost" onClick={() => { loadState(); loadThreads() }} title="Refresh">
             <RefreshCw size={14} />
           </button>
         }
-      />
+      >
 
       <div
         title="Drag to resize"
@@ -467,6 +468,7 @@ export default function Messaging() {
           </div>
         </div>
       )}
+      </PageShell>
     </div>
   )
 }

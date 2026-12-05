@@ -9,7 +9,7 @@ namespace Smoke.Git.Services;
 public class GitSettingsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Git");
+        Smoke.Data.DataWorkspaces.RoamingRoot, "Git");
 
     private static string FilePath => Path.Combine(Directory_, "settings.json");
 

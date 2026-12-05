@@ -122,16 +122,19 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .workspace-actions > * { flex-shrink: 0; }
 .workspace-actions select { width: 170px; }
 
-/* --- Page header: one primary action per screen --- */
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
+/* --- PageShell: title row (title | sections | actions), then the content --- */
+.page-shell { width: 100%; }
+.page-shell.fill { height: 100%; display: flex; flex-direction: column; }
+.page-shell.fill > .page-shell-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page-shell-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; margin-bottom: 24px; }
+.page-shell-header h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.page-shell-header .subtitle { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+.page-shell-sections { justify-self: center; }
+.page-shell-actions { justify-self: end; display: flex; gap: 6px; align-items: center; }
+@media (max-width: 760px) {
+  .page-shell-header { grid-template-columns: 1fr; }
+  .page-shell-sections, .page-shell-actions { justify-self: start; }
 }
-.page-header h1 { font-size: 20px; font-weight: 600; margin: 0; }
-.page-header .subtitle { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
 
 /* --- Flat sections (no nested cards) --- */
 .section { border-top: 1px solid var(--border); padding: 20px 0; }
@@ -148,8 +151,18 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .settings-links a { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
 .settings-links a:hover { background: #f3f4f6; }
 .settings-links a svg { width: 16px; height: 16px; flex: 0 0 auto; }
-.settings-section { margin-bottom: 24px; display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.settings-section { margin-bottom: 24px; display: flex; flex-direction: column; gap: 8px; }
 .settings-section h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.settings-page { display: flex; flex-direction: column; }
+.settings-section svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.section-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.section-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
+.section-card-icon { width: 44px; height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 6px; }
+.section-card-icon svg { width: 20px; height: 20px; }
+.section-card-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.section-card-name { font-weight: 500; color: var(--text); text-decoration: none; }
+.section-card-toggles { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); }
+.section-card-toggles label { display: flex; align-items: center; gap: 4px; }
 .list-row .text-secondary svg { width: 13px; height: 13px; vertical-align: -2px; }
 .icon-muted { color: var(--text-secondary); }
 
@@ -210,7 +223,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 textarea { resize: vertical; min-height: 60px; padding: 8px 10px; }
 input[type='checkbox'] { width: auto; height: auto; }
 /* Compact forms: short fields share a row, checkboxes sit in one line */
-.job-editor { max-width: 680px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .field-wide { grid-column: 1 / -1; }
 .form-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; }
@@ -233,7 +245,7 @@ tbody td:first-child { border-top-left-radius: var(--radius); border-bottom-left
 tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-right-radius: var(--radius); }
 
 /* --- Hoster page: full-height layout, details pinned to bottom half --- */
-.hoster-page { display: flex; flex-direction: column; height: calc(100vh - 91px); overflow: hidden; }
+.hoster-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .hoster-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .hoster-list .host-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .hoster-details { flex: 0 0 50%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
@@ -632,9 +644,9 @@ tbody tr.running,
 .git-repo-head { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; padding-bottom: 0px; }
 .git-repo-path { flex: 1; min-width: 280px; display: flex; flex-direction: column; }
 .git-repo-head .field { flex: 1; min-width: 280px; margin: 0; }
-.git-page { display: flex; flex-direction: column; height: calc(100vh - 91px); min-height: 0; }
+.git-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .messaging-page { display: flex; flex-direction: column; height: calc(100vh - 91px); min-height: 0; max-width: 1100px; width: 100%; margin: 0 auto; }
-.git-page > .page-header, .git-page > .tabs { flex: 0 0 auto; }
+.git-page > .tabs { flex: 0 0 auto; }
 .git-repo-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .git-repo-body > * { flex: 0 0 auto; }
 .git-columns { display: grid; align-items: stretch; margin-top: 16px; flex: 1 1 auto; min-height: 0; }

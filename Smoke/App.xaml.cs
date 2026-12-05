@@ -9,6 +9,8 @@ namespace Smoke;
 public partial class App : System.Windows.Application
 {
     private const string SingleInstanceMutexName = "Smoke.SingleInstance";
+    // Passed to the new process after a workspace switch. It waits for the old process to release the single-instance mutex.
+    private const string RestartArg = "--restart";
 
     private Mutex? _singleInstanceMutex;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
@@ -33,6 +35,11 @@ public partial class App : System.Windows.Application
         var protocolRoute = protocolArg is null ? null : RouteForToast(protocolArg);
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isNewInstance);
+        if (!isNewInstance && e.Args.Contains(RestartArg))
+        {
+            try { isNewInstance = _singleInstanceMutex.WaitOne(TimeSpan.FromSeconds(30)); }
+            catch (AbandonedMutexException) { isNewInstance = true; }
+        }
 
         _ownsMutex = isNewInstance;
 
@@ -83,6 +90,17 @@ public partial class App : System.Windows.Application
     }
 
     public TopBarWindow? TopBar { get; private set; }
+
+    /// <summary>Starts a new Smoke process that takes over once this one has exited, then exits this one.</summary>
+    public static void RestartSmoke()
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+        {
+            Arguments = RestartArg,
+            UseShellExecute = true,
+        });
+        Current.Dispatcher.BeginInvoke(() => Current.Shutdown());
+    }
 
     public void ShowTopBar() => TopBar?.Show();
 

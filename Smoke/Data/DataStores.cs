@@ -7,8 +7,8 @@ namespace Smoke.Data;
 
 internal static class AppDir
 {
-    public static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
+    /// <summary>Local data folder of the active workspace (%LocalAppData%\Smoke for the Default workspace).</summary>
+    public static string Root => DataWorkspaces.LocalRoot;
 }
 
 /// <summary>Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under %LocalAppData%\Smoke\data.</summary>

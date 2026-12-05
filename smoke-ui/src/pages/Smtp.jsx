@@ -4,7 +4,7 @@ import { smtpApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 
 const STORAGE_KEY = 'smoke.smtp.form'
@@ -211,7 +211,7 @@ export default function Smtp() {
 
   return (
     <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.tagName !== 'BUTTON') { e.preventDefault(); start() } }}>
-      <PageHeader
+      <PageShell
         title="SMTP"
         subtitle="Test an SMTP server and see every step of the conversation."
         actions={
@@ -232,7 +232,7 @@ export default function Smtp() {
             </button>
           </>
         }
-      />
+      >
 
       <div className="section">
         <h2 className="section-title">Profile</h2>
@@ -387,6 +387,7 @@ export default function Smtp() {
           </div>
         </Dialog>
       )}
+      </PageShell>
     </div>
   )
 }

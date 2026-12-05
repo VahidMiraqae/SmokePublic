@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Plus, Trash2, Bell, Pencil } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
@@ -91,8 +91,7 @@ export default function Todos() {
   )
 
   return (
-    <>
-      <PageHeader title="Todos" subtitle="Tasks with optional reminders. A notification appears when one is due." />
+    <PageShell title="Todos" subtitle="Tasks with optional reminders. A notification appears when one is due.">
       <div className="flex gap-6 items-center" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
         <input className="input" style={{ flex: 1, minWidth: 220 }} placeholder="New todo" value={text}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
@@ -112,6 +111,6 @@ export default function Todos() {
           {showDone && <div style={{ ...grid, marginTop: 12 }}>{done.map((t) => <Fragment key={`${t.id}:${edit?.id === t.id ? 'edit' : 'view'}`}>{todoCard(t)}</Fragment>)}</div>}
         </>
       )}
-    </>
+    </PageShell>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
@@ -53,12 +53,11 @@ export default function Environment() {
   )
 
   return (
-    <>
-      <PageHeader
-        title="Environment variables"
-        subtitle="Variables that programs started on this PC receive. User variables can be changed here; system variables are read-only."
-        actions={<button className="btn btn-primary" onClick={() => setForm({ name: '', value: '', editing: false })}><Plus /> Add variable</button>}
-      />
+    <PageShell
+      title="Environment variables"
+      subtitle="Variables that programs started on this PC receive. User variables can be changed here; system variables are read-only."
+      actions={<button className="btn btn-primary" onClick={() => setForm({ name: '', value: '', editing: false })}><Plus /> Add variable</button>}
+    >
       <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
         <Search size={16} />
         <input className="input" style={{ flex: 1 }} placeholder="Search variables" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -90,6 +89,6 @@ export default function Environment() {
           </div>
         </Dialog>
       )}
-    </>
+    </PageShell>
   )
 }

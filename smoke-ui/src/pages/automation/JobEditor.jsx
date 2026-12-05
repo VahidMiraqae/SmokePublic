@@ -4,6 +4,8 @@ import { Save, Plus, Trash2, X } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import Loading from '../../components/Loading.jsx'
+import ResizablePage from '../../components/ResizablePage.jsx'
+import PageShell from '../../components/PageShell.jsx'
 import cronstrue from 'cronstrue'
 
 function describeCron(expr) {
@@ -189,19 +191,20 @@ export default function JobEditor() {
   if (loading) return <Loading label="job" className="mt-16" />
 
   return (
-    <div className="job-editor">
-      <div className="page-header">
-        <div>
-          <h1>{isNew ? 'New Job' : `Edit: ${job.name}`}</h1>
-          <div className="subtitle">Tasks and triggers for this job.</div>
-        </div>
-        <div className="flex gap-8">
+    <ResizablePage storageKey="pages.width.jobEditor" defaultWidth={680}>
+    <PageShell
+      title={isNew ? 'New Job' : `Edit: ${job.name}`}
+      subtitle="Tasks and triggers for this job."
+      actions={
+        <>
           <button className="btn btn-secondary btn-icon" onClick={() => navigate('/automation')} title="Cancel"><X /></button>
           <button className="btn btn-primary btn-icon" onClick={handleSave} disabled={saving} title="Save">
             <Save />
           </button>
-        </div>
-      </div>
+        </>
+      }
+    >
+    <div className="job-editor">
 
       <div className="section">
         <div className="section-title">General</div>
@@ -438,5 +441,7 @@ export default function JobEditor() {
       </div>
 
     </div>
+    </PageShell>
+    </ResizablePage>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Send, Save, Trash2, Plus, X } from 'lucide-react'
 import { kvGet, kvSet } from '../lib/serverStore.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { httpApi } from '../api.js'
 import { parseCurl } from '../lib/curl.js'
 import { useToast } from '../components/Toast.jsx'
@@ -50,9 +50,8 @@ export default function HttpClient() {
   const statusColor = res && (res.status < 300 ? '#16a34a' : res.status < 400 ? '#d97706' : '#dc2626')
 
   return (
-    <>
-      <PageHeader title="HTTP" subtitle="Compose and send HTTP requests; save the ones you reuse."
-        actions={<button className="btn btn-secondary" onClick={() => { setReq(blank()); setRes(null) }}><Plus /> New request</button>} />
+    <PageShell title="HTTP" subtitle="Compose and send HTTP requests; save the ones you reuse."
+      actions={<button className="btn btn-secondary" onClick={() => { setReq(blank()); setRes(null) }}><Plus /> New request</button>}>
       <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
         <div style={{ width: 200, flex: '0 0 auto' }}>
           <div className="text-secondary" style={{ fontSize: 12, marginBottom: 6 }}>Saved</div>
@@ -118,6 +117,6 @@ export default function HttpClient() {
           )}
         </div>
       </div>
-    </>
+    </PageShell>
   )
 }

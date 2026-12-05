@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Upload } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { absoluteUrl, backends, dataApi, syncApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 
@@ -67,8 +67,7 @@ export default function Backup() {
   }
 
   return (
-    <>
-      <PageHeader title="Backup" subtitle="Export or restore notes, shortcuts, todos, timers, clocks, stopwatches and saved HTTP requests in one file." />
+    <PageShell title="Backup" subtitle="Export or restore notes, shortcuts, todos, timers, clocks, stopwatches and saved HTTP requests in one file.">
       <div className="flex gap-8">
         <button className="btn btn-primary" onClick={() => window.open(absoluteUrl(backends.smoke, '/api/backup/export'))}><Download /> Export everything</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => input.current.click()}><Upload /> Import backup</button>
@@ -139,6 +138,6 @@ export default function Backup() {
           )}
         </div>
       )}
-    </>
+    </PageShell>
   )
 }

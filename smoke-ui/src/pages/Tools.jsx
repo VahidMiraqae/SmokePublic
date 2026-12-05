@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Copy } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { useToast } from '../components/Toast.jsx'
 
 const b64enc = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)))
@@ -127,11 +127,12 @@ export default function Tools() {
   const [tab, setTab] = useState('Base64')
   const Active = TABS[tab]
   return (
-    <>
-      <PageHeader title="Tools" subtitle="Encoders, decoders and generators. Everything runs locally."
-        actionsClassName="segmented"
-        actions={Object.keys(TABS).map((k) => <button key={k} className={`segmented-item${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{k}</button>)} />
+    <PageShell title="Tools" subtitle="Encoders, decoders and generators. Everything runs locally."
+      sections={Object.keys(TABS).map((k) => ({ key: k, label: k }))}
+      activeSection={tab}
+      onSectionChange={setTab}
+    >
       <Active />
-    </>
+    </PageShell>
   )
 }

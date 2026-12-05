@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
 import { useToast } from '../components/Toast.jsx'
@@ -49,12 +49,11 @@ export default function Trash() {
   if (!items) return <Loading label="trash" />
 
   return (
-    <>
-      <PageHeader
+    <PageShell
         title="Trash"
         subtitle="Deleted notes, shortcuts, secrets, snippets and todos. Restore an item, or empty the trash to delete them for good."
         actions={items.length > 0 && <button className="btn btn-ghost" disabled={busy} onClick={empty}><Trash2 /> Empty trash</button>}
-      />
+      >
       <div className="list">
         {items.map((e) => (
           <ListRow
@@ -78,6 +77,6 @@ export default function Trash() {
         ))}
       </div>
       {items.length === 0 && <p className="text-secondary">The trash is empty.</p>}
-    </>
+    </PageShell>
   )
 }

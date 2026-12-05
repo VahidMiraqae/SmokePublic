@@ -3,7 +3,8 @@ import { FileText, FolderOpen, FolderPlus, Globe, MoreVertical, Plus, Search, Sq
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import { getTopbarIds, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
@@ -119,8 +120,8 @@ export default function Shortcuts() {
     .sort((a, b) => (b.name === '') - (a.name === '') || a.name.localeCompare(b.name))
 
   return (
-    <>
-      <PageHeader
+    <ResizablePage storageKey="pages.width.shortcuts" defaultWidth={720}>
+      <PageShell
         title="Shortcuts"
         subtitle="One-click launchers for folders, files, links and programs."
         actions={
@@ -129,7 +130,7 @@ export default function Shortcuts() {
             <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus /> Add shortcut</button>
           </>
         }
-      />
+      >
 
       <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
         <Search size={16} />
@@ -260,6 +261,7 @@ export default function Shortcuts() {
           )}
         </Dialog>
       )}
-    </>
+      </PageShell>
+    </ResizablePage>
   )
 }

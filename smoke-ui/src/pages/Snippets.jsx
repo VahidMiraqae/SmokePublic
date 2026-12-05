@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -42,9 +43,9 @@ export default function Snippets() {
   const f = (k) => ({ value: form[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) })
 
   return (
-    <>
-      <PageHeader title="Snippets" subtitle="Reusable commands and text. Click one to copy it."
-        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add snippet</button>} />
+    <ResizablePage storageKey="pages.width.snippets" defaultWidth={720}>
+      <PageShell title="Snippets" subtitle="Reusable commands and text. Click one to copy it."
+        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add snippet</button>}>
       <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
         <Search size={16} />
         <input className="input" style={{ flex: 1 }} placeholder="Search snippets" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -71,6 +72,7 @@ export default function Snippets() {
           <div className="field"><label>Text</label><textarea className="input" rows={8} spellCheck={false} style={{ fontFamily: 'monospace' }} {...f('text')} /></div>
         </Dialog>
       )}
-    </>
+      </PageShell>
+    </ResizablePage>
   )
 }

@@ -12,9 +12,7 @@ namespace Smoke.Json;
 /// </summary>
 public sealed class JsonFileStore
 {
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Smoke", "json-links.json");
+    private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "json-links.json");
 
     private static readonly JsonDocumentOptions Lenient = new()
     {
@@ -27,9 +25,7 @@ public sealed class JsonFileStore
     private readonly object _lock = new();
     private readonly List<string> _links;
 
-    private static readonly string PinsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Smoke", "json-pins.json");
+    private static readonly string PinsPath = Path.Combine(Smoke.Data.AppDir.Root, "json-pins.json");
 
     // Form pins per file, kept as opaque JSON: [{ path: [..], name?, rule?, asText? }].
     private readonly Dictionary<string, JsonNode> _pins;

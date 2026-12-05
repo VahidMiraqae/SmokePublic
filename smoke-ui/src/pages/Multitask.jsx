@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Square, Columns2, Columns3, LayoutGrid, Plus, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { navLinks } from '../sections.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
 
-// Named workspaces. Each shows up to four Smoke pages at once. Each pane is an iframe
+// Multitask: several Smoke pages in one place. Each shows up to four pages at once. Each pane is an iframe
 // of the same app; a page inside a pane renders without the shell (see Layout.jsx).
 const KEY = 'smoke.workspaces'
 const OLD_KEY = 'smoke.workspace' // single-workspace format, migrated once
@@ -19,7 +19,7 @@ const LAYOUTS = [
 const DEFAULT_PANES = ['/', '/usage', '/todos', '/timetracker']
 
 function makeWorkspace(seq, layout = 2, panes = DEFAULT_PANES) {
-  return { id: String(seq), name: `Workspace ${seq}`, layout, panes: [...panes, ...DEFAULT_PANES].slice(0, 4) }
+  return { id: String(seq), name: `Multitask ${seq}`, layout, panes: [...panes, ...DEFAULT_PANES].slice(0, 4) }
 }
 
 function isValid(w) {
@@ -39,11 +39,11 @@ function load() {
   return { active: first.id, seq: 1, items: [first] }
 }
 
-export default function Workspace() {
+export default function Multitask() {
   const [store, setStore] = useState(load)
   const allowed = useLanNav()
-  // A workspace cannot show itself, and LAN-restricted pages stay hidden as in the menu.
-  const options = navLinks.filter((l) => l.to !== '/workspace' && isShown(l, allowed))
+  // A multitask view cannot show itself, and LAN-restricted pages stay hidden as in the menu.
+  const options = navLinks.filter((l) => l.to !== '/multitask' && isShown(l, allowed))
   const current = store.items.find((w) => w.id === store.active) ?? store.items[0]
   const layout = LAYOUTS.find((l) => l.id === current.layout)
 
@@ -74,29 +74,29 @@ export default function Workspace() {
 
   return (
     <div className="workspace">
-      <PageHeader
-        title="Workspace"
-        actionsClassName="flex gap-6 items-center workspace-actions"
+      <PageShell
+        title="Multitask"
+        fill
         actions={
           <>
             <select
               value={current.id}
               onChange={(e) => setStore((s) => ({ ...s, active: e.target.value }))}
-              aria-label="Workspace"
+              aria-label="Multitask"
             >
               {store.items.map((w) => (
                 <option key={w.id} value={w.id}>{w.name}</option>
               ))}
             </select>
-            <button className="btn btn-ghost btn-icon btn-sm" onClick={addWorkspace} title="New workspace" aria-label="New workspace">
+            <button className="btn btn-ghost btn-icon btn-sm" onClick={addWorkspace} title="New multitask" aria-label="New multitask">
               <Plus />
             </button>
             <button
               className="btn btn-ghost btn-icon btn-sm"
               onClick={removeWorkspace}
               disabled={store.items.length < 2}
-              title="Delete workspace"
-              aria-label="Delete workspace"
+              title="Delete multitask"
+              aria-label="Delete multitask"
             >
               <Trash2 />
             </button>
@@ -118,7 +118,7 @@ export default function Workspace() {
             </div>
           </>
         }
-      />
+      >
       <div
         className="workspace-grid"
         style={{
@@ -139,6 +139,7 @@ export default function Workspace() {
           </section>
         ))}
       </div>
+      </PageShell>
     </div>
   )
 }

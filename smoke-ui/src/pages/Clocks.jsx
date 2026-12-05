@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Play, Pause, RotateCcw, Trash2, Plus, Flag, X } from 'lucide-react'
 import { kvGet, kvSet } from '../lib/serverStore.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { loadTimers, saveTimers, TIMERS_EVENT } from '../lib/timerWatcher.js'
 
 const LS = (k, d) => kvGet(k, d)
@@ -184,18 +184,16 @@ export default function ClocksPage() {
   const [tab, setTab] = useState(() => LS('smoke.clocks.tab', 'clocks'))
   useEffect(() => store('smoke.clocks.tab', tab), [tab])
   return (
-    <>
-      <PageHeader
-        title="Clocks"
-        subtitle="World clocks, timers and stopwatches."
-        actionsClassName="segmented"
-        actions={['clocks', 'timers', 'stopwatches'].map((k) => (
-          <button key={k} className={`segmented-item${tab === k ? ' active' : ''}`} onClick={() => setTab(k)} style={{ textTransform: 'capitalize' }}>{k}</button>
-        ))}
-      />
+    <PageShell
+      title="Clocks"
+      subtitle="World clocks, timers and stopwatches."
+      sections={[{ key: 'clocks', label: 'Clocks' }, { key: 'timers', label: 'Timers' }, { key: 'stopwatches', label: 'Stopwatches' }]}
+      activeSection={tab}
+      onSectionChange={setTab}
+    >
       {tab === 'clocks' && <Clocks />}
       {tab === 'timers' && <Timers />}
       {tab === 'stopwatches' && <Stopwatches />}
-    </>
+    </PageShell>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Coffee, ExternalLink, Play, RefreshCw, Square } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import { timeTrackerApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -170,8 +170,7 @@ function ExternalStatus() {
 
 export default function TimeTracker() {
   return (
-    <>
-      <PageHeader title="Time" subtitle="Track your day in Smoke. Connect a Time Tracker account to see that site here too." />
+    <PageShell title="Time" subtitle="Track your day in Smoke. Connect a Time Tracker account to see that site here too.">
       <section style={{ marginBottom: 28 }}>
         <h2 style={heading}>Smoke</h2>
         <LocalTracker />
@@ -180,6 +179,6 @@ export default function TimeTracker() {
         <h2 style={heading}>Time Tracker site</h2>
         <ExternalStatus />
       </section>
-    </>
+    </PageShell>
   )
 }

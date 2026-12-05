@@ -3,7 +3,8 @@ import { Search, Plus, X } from 'lucide-react'
 import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
 import { DAY, localDate, formatTime, fetchPrayerDays } from '../lib/prayerTimes.js'
 import { PrayerIcon } from '../lib/prayerIcons.js'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import Loading from '../components/Loading.jsx'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 16, background: 'var(--surface)' }
@@ -145,9 +146,9 @@ export default function Prayer() {
   }
 
   return (
-    <>
-      <PageHeader title="Prayer times" subtitle="Tehran Geophysics Institute"
-        actions={!adding ? <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus /> Add location</button> : null} />
+    <ResizablePage storageKey="pages.width.prayer" defaultWidth={640}>
+      <PageShell title="Prayer times" subtitle="Tehran Geophysics Institute"
+        actions={!adding ? <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus /> Add location</button> : null}>
 
       {adding && (
         <div style={{ marginBottom: 16 }}>
@@ -184,6 +185,7 @@ export default function Prayer() {
             onChange={(patch) => change(l.id, patch)} onRemove={() => remove(l.id)} />
         ))}
       </div>
-    </>
+      </PageShell>
+    </ResizablePage>
   )
 }

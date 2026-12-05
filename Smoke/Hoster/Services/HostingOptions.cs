@@ -7,7 +7,7 @@ namespace Smoke.Hoster.Services
     {
         /// <summary>Portable per-user default: %LOCALAPPDATA%\Smoke\Hosts (one subfolder per port).</summary>
         public static string DefaultHostRootDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "Hosts");
+            Smoke.Data.AppDir.Root, "Hosts");
 
         public string HostRootDirectory { get; set; } = DefaultHostRootDirectory;
 

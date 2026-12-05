@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw, ExternalLink } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import { gitlabApi } from '../api.js'
 
@@ -68,9 +68,8 @@ export default function GitLab() {
   if (!data && !error) return <Loading label="GitLab" />
 
   return (
-    <>
-      <PageHeader title="GitLab" subtitle="Open merge requests. The token is read from the Vault entry named GitLab."
-        actions={<button className="btn btn-secondary" onClick={load} disabled={busy}><RefreshCw /> Refresh</button>} />
+    <PageShell title="GitLab" subtitle="Open merge requests. The token is read from the Vault entry named GitLab."
+      actions={<button className="btn btn-secondary" onClick={load} disabled={busy}><RefreshCw /> Refresh</button>}>
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}
       {data && (
         <>
@@ -80,6 +79,6 @@ export default function GitLab() {
           <Section title="All open" total={data.openTotal} items={data.open} query={query} />
         </>
       )}
-    </>
+    </PageShell>
   )
 }

@@ -1,8 +1,8 @@
 import { Home as HomeIcon, CreditCard, Gamepad2, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Ruler, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, Calculator, Gauge, Sunrise, LayoutGrid, GitMerge } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
-// development tools; "Tools" holds utilities and calculators. Occasional
-// admin pages live on the Settings page (settingsLinks) so the sidebar stays short.
+// development tools; "Tools" holds utilities and calculators; "System" holds
+// occasional pages and starts hidden (hiddenByDefault), so the sidebar stays short.
 // Every page is still reachable from the command palette (navLinks).
 
 export const homeLink = { to: '/', label: 'Home', end: true, icon: HomeIcon }
@@ -11,7 +11,7 @@ export const navGroups = [
   {
     label: 'Daily',
     links: [
-      { to: '/workspace', label: 'Workspace', icon: LayoutGrid },
+      { to: '/multitask', label: 'Multitask', icon: LayoutGrid },
       { to: '/timetracker', label: 'Time', icon: Timer },
       { to: '/usage', label: 'Usage', icon: Gauge },
       { to: '/todos', label: 'Todos', icon: ListChecks },
@@ -51,27 +51,29 @@ export const navGroups = [
       { to: '/game', label: 'Minesweeper', icon: Gamepad2 },
     ],
   },
-]
-
-// Occasional pages, opened from the Settings dialog.
-export const settingsLinks = [
-  { to: '/env', label: 'Environment', icon: Variable },
-  { to: '/ports', label: 'Ports', icon: Network },
-  { to: '/notifications', label: 'Notifications', icon: History },
-  { to: '/backup', label: 'Backup', icon: Archive },
-  { to: '/share', label: 'Share', icon: FolderUp },
-  { to: '/trash', label: 'Trash', icon: Trash2 },
-  { to: '/smtp', label: 'SMTP', icon: Mail },
-  { to: '/toast', label: 'Toast', icon: Bell },
-  { to: '/lan', label: 'LAN access', icon: Share2 },
+  {
+    label: 'System',
+    hiddenByDefault: true,
+    links: [
+      { to: '/env', label: 'Environment', icon: Variable },
+      { to: '/ports', label: 'Ports', icon: Network },
+      { to: '/notifications', label: 'Notifications', icon: History },
+      { to: '/backup', label: 'Backup', icon: Archive },
+      { to: '/share', label: 'Share', icon: FolderUp },
+      { to: '/trash', label: 'Trash', icon: Trash2 },
+      { to: '/smtp', label: 'SMTP', icon: Mail },
+      { to: '/toast', label: 'Toast', icon: Bell },
+      { to: '/lan', label: 'LAN access', icon: Share2 },
+    ],
+  },
 ]
 
 // Sections that send indicators to the top bar. Each gets an on/off setting on the Settings page.
 export const topbarSections = [
-  { owner: 'prayer', label: 'Prayer' },
-  { owner: 'usage', label: 'Usage' },
-  { owner: 'gitlab', label: 'GitLab' },
+  { owner: 'prayer', label: 'Prayer', to: '/prayer' },
+  { owner: 'usage', label: 'Usage', to: '/usage' },
+  { owner: 'gitlab', label: 'GitLab', to: '/gitlab' },
 ]
 
 // Every destination, for the command palette.
-export const navLinks = [homeLink, ...navGroups.flatMap((g) => g.links), ...settingsLinks]
+export const navLinks = [homeLink, ...navGroups.flatMap((g) => g.links)]

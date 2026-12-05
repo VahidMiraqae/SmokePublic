@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { RefreshCw } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { kvGet, kvRefresh, kvSet } from '../lib/serverStore.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import {
@@ -200,12 +200,11 @@ export default function Usage() {
   useVisibilityRefresh(refresh, { ms: REFRESH_MS, focus: false })
 
   return (
-    <>
-      <PageHeader title="Usage"
+    <PageShell title="Usage"
         actions={<>
           <button className="btn btn-secondary" onClick={refresh} title={`Updated ${fmt(now, now)}`}><RefreshCw /> Refresh</button>
           <button className="btn btn-secondary" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
-        </>} />
+        </>}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
         <div style={{ ...card, gridColumn: '1 / -1' }}>
           <div style={{ fontWeight: 600, marginBottom: 10 }} title="Gap is real usage minus on pace, for the window furthest ahead. Above 0 is ahead.">Whole usage</div>
@@ -240,6 +239,6 @@ export default function Usage() {
         ))}
         <ActiveHours value={data.active} now={now} onChange={(active) => setData({ ...data, active })} />
       </div>
-    </>
+    </PageShell>
   )
 }

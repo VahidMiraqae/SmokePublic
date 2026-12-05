@@ -3,7 +3,7 @@ import {
   AlertCircle, ArrowUp, ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Download,
   File as FileIcon, Folder, FolderOpen, FolderPlus, Link2, Pencil, RefreshCw, Trash2, Upload, X,
 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
 import ErrorText from '../components/ErrorText.jsx'
@@ -96,20 +96,19 @@ export default function Share() {
   const addresses = state.addresses || []
 
   return (
-    <>
-      <PageHeader
-        title="Share"
-        subtitle="Upload files here, then open the link from any machine on this network. Only the shares you create are reachable; the rest of Smoke stays on this machine."
-        actions={
-          <>
-            <div className="segmented">
-              <button className={`segmented-item${state.on ? ' active' : ''}`} disabled={busy} onClick={() => setServer(true)}>Sharing on</button>
-              <button className={`segmented-item${!state.on ? ' active' : ''}`} disabled={busy} onClick={() => setServer(false)}>Off</button>
-            </div>
-            <button className="btn btn-primary" disabled={busy} onClick={createShare}><FolderPlus /> New share</button>
-          </>
-        }
-      />
+    <PageShell
+      title="Share"
+      subtitle="Upload files here, then open the link from any machine on this network. Only the shares you create are reachable; the rest of Smoke stays on this machine."
+      actions={
+        <>
+          <div className="segmented">
+            <button className={`segmented-item${state.on ? ' active' : ''}`} disabled={busy} onClick={() => setServer(true)}>Sharing on</button>
+            <button className={`segmented-item${!state.on ? ' active' : ''}`} disabled={busy} onClick={() => setServer(false)}>Off</button>
+          </div>
+          <button className="btn btn-primary" disabled={busy} onClick={createShare}><FolderPlus /> New share</button>
+        </>
+      }
+    >
 
       {state.error && <div style={{ margin: '12px 0' }}><ErrorText message={state.error} /></div>}
       {state.on && !state.running && !state.error && (
@@ -173,7 +172,7 @@ export default function Share() {
           onChanged={load}
         />
       )}
-    </>
+    </PageShell>
   )
 }
 

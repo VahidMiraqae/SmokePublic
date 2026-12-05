@@ -139,6 +139,16 @@ export const turnsApi = {
     request(backends.smoke, `/api/turns/rotations/${id}/history?skip=${skip}&count=${count}`),
 }
 
+// --- Data workspaces (switching restarts Smoke) ---
+export const workspacesApi = {
+  list: () => request(backends.smoke, '/api/workspaces'),
+  create: (name) => request(backends.smoke, '/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) }),
+  rename: (id, name) =>
+    request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  remove: (id) => request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  activate: (id) => request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}/activate`, { method: 'POST' }),
+}
+
 // --- Start at sign-in (per-user Run key) ---
 export const startupApi = {
   getStartup: () => request(backends.smoke, '/api/startup'),

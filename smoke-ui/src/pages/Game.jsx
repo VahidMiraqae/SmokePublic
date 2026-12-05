@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
+import ResizablePage from '../components/ResizablePage.jsx'
 import { gameApi, messagingApi } from '../api.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { DIFFICULTIES, createBoard, revealCell, toggleFlag, minesLeft, progress, score } from '../lib/minesweeper.js'
@@ -389,7 +390,7 @@ function SinglePlayer() {
   const hits = board ? board.hits : 0
 
   return (
-    <div style={{ maxWidth: 880, margin: '0 auto' }}>
+    <div style={{ margin: '0 auto' }}>
         <div className="flex gap-12 items-center" style={{ marginBottom: 12, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
           <div className="segmented">
             {Object.keys(DIFFICULTIES).map((k) => (
@@ -427,18 +428,18 @@ const TABS = [['single', 'Single player'], ['multi', 'Multiplayer']]
 export default function Game() {
   const [tab, setTab] = useState('single')
   return (
-    <>
-      <PageHeader
+    <ResizablePage storageKey="pages.width.game" defaultWidth={880}>
+      <PageShell
         title="Minesweeper"
         subtitle="Minesweeper. Left-click to reveal, right-click to flag."
-        actionsClassName="segmented"
-        actions={TABS.map(([k, label]) => (
-          <button key={k} className={`segmented-item${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{label}</button>
-        ))}
-      />
+        sections={TABS.map(([k, label]) => ({ key: k, label }))}
+        activeSection={tab}
+        onSectionChange={setTab}
+      >
       {/* Both stay mounted so a running solo game or race board keeps its state when switching tabs. */}
       <div hidden={tab !== 'single'}><SinglePlayer /></div>
-      <div hidden={tab !== 'multi'} style={{ maxWidth: 880, margin: '0 auto' }}><RaceLobby /></div>
-    </>
+      <div hidden={tab !== 'multi'} style={{ margin: '0 auto' }}><RaceLobby /></div>
+      </PageShell>
+    </ResizablePage>
   )
 }

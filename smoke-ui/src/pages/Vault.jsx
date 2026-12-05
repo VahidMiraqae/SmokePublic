@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Copy, Eye, Pencil, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
 import { vaultApi } from '../api.js'
@@ -37,9 +37,8 @@ export default function Vault() {
 
   if (items === null) return <Loading label="vault" />
   return (
-    <>
-      <PageHeader title="Vault" subtitle="Passwords and tokens, encrypted on this PC with your Windows account."
-        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add secret</button>} />
+    <PageShell title="Vault" subtitle="Passwords and tokens, encrypted on this PC with your Windows account."
+        actions={<button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add secret</button>}>
       <div style={grid}>
         {items.map((i) => (
           <div key={i.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -67,6 +66,6 @@ export default function Vault() {
           <div className="field"><label>Notes</label><textarea className="input" rows={3} {...f('notes')} /></div>
         </Dialog>
       )}
-    </>
+    </PageShell>
   )
 }

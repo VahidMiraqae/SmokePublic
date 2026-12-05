@@ -9,13 +9,14 @@ import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
+import PageShell from '../components/PageShell.jsx'
 import { formatDuration, formatAgo } from '../lib/duration.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
-// A Jira page shown in a Workspace pane is an iframe with ?pane=<id>. Its column
+// A Jira page shown in a Multitask pane is an iframe with ?pane=<id>. Its column
 // visibility and display variants are kept in this browser under that id, so changing
 // them there leaves the main Jira page (and the server's settings) untouched.
 const PANE_ID = new URLSearchParams(window.location.search).get('pane')
@@ -436,13 +437,7 @@ export default function Jira() {
 
   if (!state?.loggedIn) {
     return (
-      <div>
-        <div className="page-header">
-          <div>
-            <h1>Jira</h1>
-            <div className="subtitle">Sign in to browse and track your Jira issues.</div>
-          </div>
-        </div>
+      <PageShell title="Jira" subtitle="Sign in to browse and track your Jira issues.">
         {state?.sessionLost && (
           <div className="section"><div className="jira-error" role="alert">{state.refreshError || 'Jira rejected your credentials. Log in again to reconnect.'}</div></div>
         )}
@@ -464,7 +459,7 @@ export default function Jira() {
             <button className="btn btn-primary" disabled={busy}>Login</button>
           </form>
         </div>
-      </div>
+      </PageShell>
     )
   }
 
@@ -516,27 +511,24 @@ export default function Jira() {
 
   return (
     // When a pinned bar is shown it needs room, or it covers the last rows.
+    <PageShell
+      title="Jira"
+      subtitle={state.jiraUser ? `Signed in as ${state.jiraUser}` : 'Signed in'}
+      actions={
+          <>
+            <span className="text-secondary" title="Total time tracked today across all tasks">
+              <Clock /> {totals.elapsed}
+            </span>
+            <span className="text-secondary" title="Total logged in Jira today, summed across the tasks currently shown">
+              <CheckCircle2 /> {totals.logged}
+            </span>
+            <button className="btn btn-secondary btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy} title="Refresh"><RefreshCw /></button>
+            <button className="btn btn-ghost btn-icon" onClick={() => setPastOpen(true)} title="Past days: view and correct tracked time"><History /></button>
+            <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.logout())} title="Logout"><LogOut /></button>
+          </>
+        }
+    >
     <div className={(pinnedTickets.length > 0 || detached.length > 0) ? 'jira-page-pinned' : undefined}>
-      <div className="page-header">
-        <div>
-          <h1>Jira</h1>
-          <div className="subtitle">
-            {state.jiraUser ? `Signed in as ${state.jiraUser}` : 'Signed in'}
-          </div>
-        </div>
-        <div className="flex gap-8 items-center">
-          <span className="text-secondary" title="Total time tracked today across all tasks">
-            <Clock /> {totals.elapsed}
-          </span>
-          <span className="text-secondary" title="Total logged in Jira today, summed across the tasks currently shown">
-            <CheckCircle2 /> {totals.logged}
-          </span>
-          <button className="btn btn-secondary btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy} title="Refresh"><RefreshCw /></button>
-          <button className="btn btn-ghost btn-icon" onClick={() => setPastOpen(true)} title="Past days: view and correct tracked time"><History /></button>
-          <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.logout())} title="Logout"><LogOut /></button>
-        </div>
-      </div>
-
       <div className="section">
         <div className="flex gap-8 items-center jira-toolbar">
           <JqlInput value={jql} onChange={setJql} onSubmit={runQuery} />
@@ -780,6 +772,7 @@ Examples:
         />
       )}
     </div>
+    </PageShell>
   )
 }
 

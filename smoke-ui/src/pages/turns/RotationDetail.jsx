@@ -7,7 +7,7 @@ import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import Loading from '../../components/Loading.jsx'
-import PageHeader from '../../components/PageHeader.jsx'
+import PageShell from '../../components/PageShell.jsx'
 import { fmtDate, fmtRange, fmtSince, fmtDateTime } from '../../lib/dateFmt.js'
 
 const ACTION_LABEL = { done: 'done', skip: 'skipped', slot: 'done' }
@@ -117,7 +117,7 @@ export default function RotationDetail() {
 
   return (
     <div>
-      <PageHeader
+      <PageShell
         title={
           <span>
             <a href="#/turns" className="back-link" onClick={(e) => { e.preventDefault(); navigate('/turns') }}>
@@ -153,7 +153,7 @@ export default function RotationDetail() {
             )}
           </>
         }
-      />
+      >
 
       {/* Status + primary actions */}
       <div className="turns-status">
@@ -221,6 +221,7 @@ export default function RotationDetail() {
           </>
         )}
       </div>
+      </PageShell>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Pause, Pin, PinOff, Play, Search, Trash2 } from 'lucide-react'
-import PageHeader from '../components/PageHeader.jsx'
+import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import { clipboardApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -46,14 +46,13 @@ export default function Clipboard() {
   }
 
   return (
-    <>
-      <PageHeader title="Clipboard" subtitle="Text you copied while Smoke was running. Latest 200, up to 20,000 characters each; unpinned entries go after 24 hours. Encrypted on this PC. Password-manager, Vault and message-window copies are not kept."
-        actions={<>
-          <button className="btn btn-secondary" onClick={() => act(() => clipboardApi.pause(!state.paused))} disabled={busy}>
-            {state.paused ? <><Play /> Resume capture</> : <><Pause /> Pause capture</>}
-          </button>
-          <button className="btn btn-secondary" onClick={clearUnpinned} disabled={busy || !state.items.some((c) => !c.pinned)}>Clear unpinned</button>
-        </>} />
+    <PageShell title="Clipboard" subtitle="Text you copied while Smoke was running. Latest 200, up to 20,000 characters each; unpinned entries go after 24 hours. Encrypted on this PC. Password-manager, Vault and message-window copies are not kept."
+      actions={<>
+        <button className="btn btn-secondary" onClick={() => act(() => clipboardApi.pause(!state.paused))} disabled={busy}>
+          {state.paused ? <><Play /> Resume capture</> : <><Pause /> Pause capture</>}
+        </button>
+        <button className="btn btn-secondary" onClick={clearUnpinned} disabled={busy || !state.items.some((c) => !c.pinned)}>Clear unpinned</button>
+      </>}>
       <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
         <Search size={16} />
         <input className="input" style={{ flex: 1 }} placeholder="Search clipboard history" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -70,6 +69,6 @@ export default function Clipboard() {
         </div>
       ))}
       {shown.length === 0 && <p className="text-secondary">{needle ? 'No matches.' : 'Nothing captured yet. Copy some text.'}</p>}
-    </>
+    </PageShell>
   )
 }

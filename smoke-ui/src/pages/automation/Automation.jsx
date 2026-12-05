@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ListChecks, History, SlidersHorizontal } from 'lucide-react'
+import PageShell from '../../components/PageShell.jsx'
 import Jobs from './Jobs.jsx'
 import Sessions from './Sessions.jsx'
 import Settings from './Settings.jsx'
@@ -16,29 +17,18 @@ export default function Automation() {
   const [tab, setTab] = useState('jobs')
 
   return (
-    <div>
-      <div className="page-header">
-        <div>
-          <h1>Automation</h1>
-          <div className="subtitle">Jobs, run history, and service settings.</div>
-        </div>
-        <div className="segmented">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              className={`segmented-item${tab === t.id ? ' active' : ''}`}
-              onClick={() => setTab(t.id)}
-            >
-              <t.icon />
-              {t.label}
-            </button>
-          ))}
-        </div>
+    <PageShell
+      title="Automation"
+      subtitle="Jobs, run history, and service settings."
+      sections={TABS.map((t) => ({ key: t.id, label: t.label }))}
+      activeSection={tab}
+      onSectionChange={setTab}
+    >
+      <div>
+        {tab === 'jobs' && <Jobs />}
+        {tab === 'sessions' && <Sessions />}
+        {tab === 'settings' && <Settings />}
       </div>
-
-      {tab === 'jobs' && <Jobs />}
-      {tab === 'sessions' && <Sessions />}
-      {tab === 'settings' && <Settings />}
-    </div>
+    </PageShell>
   )
 }

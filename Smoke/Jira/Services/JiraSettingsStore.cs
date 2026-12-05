@@ -14,7 +14,7 @@ namespace Smoke.Jira.Services;
 public class JiraSettingsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Jira");
+        Smoke.Data.DataWorkspaces.RoamingRoot, "Jira");
 
     private static string FilePath => Path.Combine(Directory_, "settings.json");
 
