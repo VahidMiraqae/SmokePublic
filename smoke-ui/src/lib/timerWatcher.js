@@ -3,8 +3,8 @@ import { kvGet, kvSet } from './serverStore.js'
 
 // Saved countdown timers are stored on the Smoke backend so they keep running (and notify)
 // on any page. This watcher is imported by Layout and runs for the app's lifetime.
-export const TIMERS_KEY = 'ashort.timers'
-export const TIMERS_EVENT = 'ashort-timers-changed'
+export const TIMERS_KEY = 'smoke.timers'
+export const TIMERS_EVENT = 'smoke-timers-changed'
 
 export function loadTimers() {
   return kvGet(TIMERS_KEY, [])
@@ -24,6 +24,6 @@ function check() {
   done.forEach((t) => smokeApi.showToast('Timer finished', t.name || 'Timer').catch(() => {}))
 }
 
-if (!window.__ashortTimerWatcher) {
-  window.__ashortTimerWatcher = setInterval(check, 1000)
+if (!window.__smokeTimerWatcher) {
+  window.__smokeTimerWatcher = setInterval(check, 1000)
 }

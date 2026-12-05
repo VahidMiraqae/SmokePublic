@@ -10,7 +10,7 @@ namespace Smoke.Tests;
 /// <summary>Runs two real peer listeners on loopback and checks that messages travel between them.</summary>
 public sealed class PeerMessagingTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "ashort-peer-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "smoke-peer-tests", Guid.NewGuid().ToString("N"));
     private PeerIdentity _idA = null!;
     private PeerIdentity _idB = null!;
     private MessageStore _storeA = null!;

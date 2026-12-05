@@ -8,7 +8,7 @@ namespace Smoke;
 
 public partial class App : System.Windows.Application
 {
-    private const string SingleInstanceMutexName = "AShort.SingleInstance";
+    private const string SingleInstanceMutexName = "Smoke.SingleInstance";
 
     private Mutex? _singleInstanceMutex;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
@@ -19,6 +19,9 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // First: moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs.
+        Smoke.Data.LegacyNameMigration.Run();
 
         ProtocolRegistration.Register();
 

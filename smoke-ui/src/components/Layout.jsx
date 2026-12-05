@@ -10,8 +10,8 @@ import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
 
-const NAV_HIDDEN_KEY = 'ashort.nav.hidden'
-const NAV_FAVORITES_KEY = 'ashort.nav.favorites'
+const NAV_HIDDEN_KEY = 'smoke.nav.hidden'
+const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
 
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)

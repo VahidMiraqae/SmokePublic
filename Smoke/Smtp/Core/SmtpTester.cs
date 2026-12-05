@@ -527,7 +527,7 @@ internal sealed class Session
         sb.AppendLine("From: " + _request.From);
         sb.AppendLine("To: " + _request.To);
         sb.AppendLine("Subject: =?UTF-8?B?" + Convert.ToBase64String(Encoding.UTF8.GetBytes(subject)) + "?=");
-        sb.AppendLine("Message-ID: <" + Guid.NewGuid().ToString("N") + "@ashort.local>");
+        sb.AppendLine("Message-ID: <" + Guid.NewGuid().ToString("N") + "@smoke.local>");
         sb.AppendLine("MIME-Version: 1.0");
         sb.AppendLine("Content-Type: " + (_request.HtmlBody ? "text/html" : "text/plain") + "; charset=utf-8");
         sb.AppendLine();

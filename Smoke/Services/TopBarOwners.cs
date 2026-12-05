@@ -12,7 +12,7 @@ namespace Smoke.Services;
 /// </summary>
 public static class TopBarOwners
 {
-    private const string StoreKey = "ashort.topbar.owners";
+    private const string StoreKey = "smoke.topbar.owners";
 
     // Names used inside Smoke itself. HTTP callers cannot register them.
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) { "prayer", "message", "app", "turns" };

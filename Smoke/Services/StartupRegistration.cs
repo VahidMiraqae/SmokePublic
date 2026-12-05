@@ -9,7 +9,7 @@ namespace Smoke.Services;
 public static class StartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "AShort";
+    private const string ValueName = "Smoke";
 
     public static bool IsEnabled()
     {

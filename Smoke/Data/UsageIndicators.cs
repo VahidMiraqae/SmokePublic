@@ -14,7 +14,7 @@ namespace Smoke.Data;
 /// </summary>
 public static class UsageIndicators
 {
-    private const string UsageKey = "ashort.usage";
+    private const string UsageKey = "smoke.usage";
     private const string FiveKey = "usage.five";
     private const string WeekKey = "usage.week";
     private const string WholeKey = "usage.whole";

@@ -20,8 +20,8 @@ internal sealed class ShareDocument
 }
 
 /// <summary>
-/// Holds the share list (%LocalAppData%\AShort\Share\shares.json) and the uploaded files
-/// under %LocalAppData%\AShort\Share\&lt;shareId&gt;. Share ids are random, so a link is the only
+/// Holds the share list (%LocalAppData%\Smoke\Share\shares.json) and the uploaded files
+/// under %LocalAppData%\Smoke\Share\&lt;shareId&gt;. Share ids are random, so a link is the only
 /// thing needed to reach a share; every path that comes from a request is resolved and checked
 /// against the share's own folder before it touches the disk.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class ShareStore
 
     private ShareDocument? _doc;
 
-    /// <param name="root">Folder that holds shares.json and one folder per share. Defaults to %LocalAppData%\AShort\Share.</param>
+    /// <param name="root">Folder that holds shares.json and one folder per share. Defaults to %LocalAppData%\Smoke\Share.</param>
     public ShareStore(string? root = null)
     {
         _root = root ?? Path.Combine(AppDir.Root, "Share");

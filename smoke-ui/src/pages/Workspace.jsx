@@ -6,8 +6,8 @@ import { useLanNav, isShown } from '../lib/lanNav.js'
 
 // Named workspaces. Each shows up to four Smoke pages at once. Each pane is an iframe
 // of the same app; a page inside a pane renders without the shell (see Layout.jsx).
-const KEY = 'ashort.workspaces'
-const OLD_KEY = 'ashort.workspace' // single-workspace format, migrated once
+const KEY = 'smoke.workspaces'
+const OLD_KEY = 'smoke.workspace' // single-workspace format, migrated once
 
 const LAYOUTS = [
   { id: 1, label: 'One page', icon: Square, cols: 1, rows: 1 },

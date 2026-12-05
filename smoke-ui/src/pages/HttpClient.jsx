@@ -18,11 +18,11 @@ function pretty(body) {
 export default function HttpClient() {
   const toast = useToast()
   const [req, setReq] = useState(blank)
-  const [saved, setSaved] = useState(() => LS('ashort.http.saved', []))
+  const [saved, setSaved] = useState(() => LS('smoke.http.saved', []))
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState('body')
-  useEffect(() => { kvSet('ashort.http.saved', saved) }, [saved])
+  useEffect(() => { kvSet('smoke.http.saved', saved) }, [saved])
 
   const set = (patch) => setReq((r) => ({ ...r, ...patch }))
   const setHeader = (i, patch) => set({ headers: req.headers.map((h, j) => (j === i ? { ...h, ...patch } : h)) })

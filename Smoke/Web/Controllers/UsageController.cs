@@ -24,7 +24,7 @@ public sealed class UsageReport
 [ApiController]
 public class UsageController : ControllerBase
 {
-    private const string Key = "ashort.usage";
+    private const string Key = "smoke.usage";
 
     [HttpPost("/api/usage/report")]
     public IActionResult Report([FromBody] UsageReport report)

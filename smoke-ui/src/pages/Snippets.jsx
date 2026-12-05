@@ -7,7 +7,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { trashApi } from '../api.js'
 
-const KEY = 'ashort.snippets'
+const KEY = 'smoke.snippets'
 const empty = { name: '', tags: '', text: '' }
 const uid = () => Math.random().toString(36).slice(2, 10)
 

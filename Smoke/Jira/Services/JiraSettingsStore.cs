@@ -8,13 +8,13 @@ using Newtonsoft.Json;
 namespace Smoke.Jira.Services;
 
 /// <summary>
-/// Loads/saves JiraSettings under %AppData%\AShort\Jira\settings.json. Password is protected
+/// Loads/saves JiraSettings under %AppData%\Smoke\Jira\settings.json. Password is protected
 /// with DPAPI (CurrentUser), so it is unreadable to other users and never written in plaintext.
 /// </summary>
 public class JiraSettingsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AShort", "Jira");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Jira");
 
     private static string FilePath => Path.Combine(Directory_, "settings.json");
 

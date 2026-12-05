@@ -52,7 +52,7 @@ internal sealed class MessageLogRecord
 }
 
 /// <summary>
-/// Message history in %LocalAppData%\AShort\Peers\messages.log: one JSON record per line, appended as messages change.
+/// Message history in %LocalAppData%\Smoke\Peers\messages.log: one JSON record per line, appended as messages change.
 /// The log is read into memory on start and compacted when it is damaged or past <see cref="JsonLog.CompactThresholdBytes"/>.
 /// The oldest messages are dropped past <see cref="MaxMessages"/>. An existing messages.json is migrated once.
 /// </summary>
@@ -69,7 +69,7 @@ public sealed class MessageStore
     private readonly List<StoredMessage> _messages = new();
     private long _logBytes;
 
-    /// <param name="root">Folder for messages.log. Defaults to %LocalAppData%\AShort\Peers.</param>
+    /// <param name="root">Folder for messages.log. Defaults to %LocalAppData%\Smoke\Peers.</param>
     public MessageStore(string? root = null)
     {
         var dir = root ?? Path.Combine(AppDir.Root, "Peers");

@@ -26,7 +26,7 @@ public sealed class ShortcutStore
 {
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AShort", "shortcuts.json");
+        "Smoke", "shortcuts.json");
 
     private static readonly string FoldersPath = Path.Combine(
         Path.GetDirectoryName(StorePath)!, "shortcut-folders.json");

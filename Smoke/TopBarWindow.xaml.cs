@@ -70,7 +70,7 @@ public partial class TopBarWindow : Window
 
     private static string PositionPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AShort",
+        "Smoke",
         "topbar.json");
 
     public TopBarWindow(Action openMain, Action<string> openRoute)
@@ -117,7 +117,7 @@ public partial class TopBarWindow : Window
         try
         {
             var dataFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AShort", "WebView2");
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder);
             await WebView.EnsureCoreWebView2Async(environment);
 

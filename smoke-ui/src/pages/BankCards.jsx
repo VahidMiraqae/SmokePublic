@@ -7,7 +7,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { trashApi } from '../api.js'
 
-const KEY = 'ashort.bankCards'
+const KEY = 'smoke.bankCards'
 const empty = { name: '', holder: '', number: '', expiry: '', cvv2: '' }
 const uid = () => Math.random().toString(36).slice(2, 10)
 const digits = (s) => s.replace(/\D/g, '')

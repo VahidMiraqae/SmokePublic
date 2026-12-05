@@ -5,11 +5,11 @@ using Newtonsoft.Json;
 
 namespace Smoke.Git.Services;
 
-/// <summary>Loads/saves GitSettings under %AppData%\AShort\Git\settings.json.</summary>
+/// <summary>Loads/saves GitSettings under %AppData%\Smoke\Git\settings.json.</summary>
 public class GitSettingsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AShort", "Git");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Git");
 
     private static string FilePath => Path.Combine(Directory_, "settings.json");
 

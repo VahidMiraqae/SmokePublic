@@ -16,12 +16,12 @@ public sealed class Note
     public DateTime UpdatedUtc { get; set; }
 }
 
-/// <summary>Keeps notes (text + images) in %LocalAppData%\AShort\notes.json.</summary>
+/// <summary>Keeps notes (text + images) in %LocalAppData%\Smoke\notes.json.</summary>
 public sealed class NotesStore
 {
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AShort", "notes.json");
+        "Smoke", "notes.json");
 
     private readonly object _lock = new();
     private readonly List<Note> _items;

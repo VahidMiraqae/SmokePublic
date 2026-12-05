@@ -1,6 +1,6 @@
 // Theme handling: persisted in localStorage, applied via [data-theme] on <html>.
 
-const KEY = 'ashort-theme'
+const KEY = 'smoke-theme'
 
 export function getTheme() {
   try {

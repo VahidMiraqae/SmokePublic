@@ -147,7 +147,7 @@ export function TodosWidget() {
 // Snippets you can copy with one click.
 export function SnippetsWidget() {
   const toast = useToast()
-  const list = kvGet('ashort.snippets', [])
+  const list = kvGet('smoke.snippets', [])
   const copy = (s) => navigator.clipboard.writeText(s.text)
     .then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
   return (

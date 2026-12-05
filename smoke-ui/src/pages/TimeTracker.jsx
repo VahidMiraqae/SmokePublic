@@ -27,7 +27,7 @@ const heading = { fontSize: 15, fontWeight: 600, margin: '0 0 10px' }
 
 // Smoke's own tracker. Kept per day on the Smoke backend; a new day starts empty.
 // status is an index into STATUS. since is when the current work or break segment started (ms).
-const LOCAL_KEY = 'ashort.timetracker.local'
+const LOCAL_KEY = 'smoke.timetracker.local'
 
 function freshDay() {
   return { day: todayInputValue(), status: 0, since: 0, work: 0, brk: 0, breaks: 0, dayStart: 0, dayEnd: 0 }

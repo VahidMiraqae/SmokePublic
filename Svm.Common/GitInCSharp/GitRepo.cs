@@ -210,7 +210,7 @@ public class GitRepo
     {
         if (!IsValidCommitId(baseId)) return CommandResult.Failure($"Invalid commit id '{baseId}'.");
         if (steps.Count == 0) return CommandResult.Failure("No commits to rebase.");
-        var temp = Path.Combine(Path.GetTempPath(), "ashort-rebase-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(Path.GetTempPath(), "smoke-rebase-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(temp);
         try
         {
@@ -648,7 +648,7 @@ public class GitRepo
     {
         // An empty temp file is used instead of /dev/null: Git for Windows rewrites that path into
         // a `a/dev/null` header the diff viewer does not recognise as a normal patch.
-        var empty = Path.Combine(Path.GetTempPath(), $"ashort-empty-{Guid.NewGuid():N}");
+        var empty = Path.Combine(Path.GetTempPath(), $"smoke-empty-{Guid.NewGuid():N}");
         try
         {
             File.WriteAllText(empty, string.Empty);

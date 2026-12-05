@@ -17,7 +17,7 @@ import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 const FileDiffView = lazy(() => import('./Diff.jsx').then((m) => ({ default: m.FileDiff })))
 
 // Last repo tab the user viewed, restored across navigation and restarts.
-const ACTIVE_REPO_KEY = 'ashort-git-active-repo'
+const ACTIVE_REPO_KEY = 'smoke-git-active-repo'
 
 function readActiveRepoId() {
   try {

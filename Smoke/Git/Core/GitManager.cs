@@ -992,7 +992,7 @@ public class GitManager
         if (branch is null) return;
 
         var zipPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), s.ExportName() + ".zip");
-        var staging = Path.Combine(Path.GetTempPath(), "AShort-Git", Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(Path.GetTempPath(), "Smoke-Git", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         try
         {

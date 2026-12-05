@@ -49,27 +49,25 @@ public sealed class DataSync
     {
         ["notes"] = ("Notes", "Your notes. Notes from both PCs are merged."),
         ["shortcuts"] = ("Shortcuts", "Shortcut links and their folders."),
-        ["ashort.todos"] = ("Todos", "Todo lists and their reminders."),
-        ["ashort.timers"] = ("Countdown timers", "Saved countdown timers."),
-        ["ashort.stopwatches"] = ("Stopwatches", "Stopwatches and their laps."),
-        ["ashort.clocks.zones"] = ("World clock zones", "Time zones shown on the Clocks page."),
-        ["ashort.clocks.format"] = ("Clock format", "12 or 24 hour display."),
-        ["ashort.clocks.tab"] = ("Clocks page tab", "The tab you last opened on the Clocks page."),
-        ["ashort.http.saved"] = ("Saved HTTP requests", "Requests you saved on the HTTP page."),
-        ["ashort.snippets"] = ("Snippets", "Saved text snippets."),
-        ["ashort.topbar.shortcuts"] = ("Top bar shortcuts", "Shortcuts pinned to the top bar."),
-        ["ashort.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
-        ["ashort.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
-        ["ashort.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
-        ["ashort.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
-        ["ashort.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
-        ["ashort.smtp.active"] = ("Active SMTP profile", "The SMTP profile selected last."),
-        ["ashort.gear.params"] = ("Gear studio parameters", "Parameters used in the Gear studio."),
-        ["ashort.bankCards"] = ("Bank cards", "Bank card details, stored in plain text in your private repository."),
-        ["ashort.prayer.cards"] = ("Prayer times", "Prayer time locations."),
-        ["ashort.gallery.albums"] = ("Gallery albums", "Gallery album names and their images."),
-        ["ashort.gallery.settings"] = ("Gallery library folder", "The folder the gallery reads. Often differs between PCs."),
-        ["ashort.lan"] = ("LAN access", "Which sections are shared on the local network. Often differs between PCs."),
+        ["smoke.todos"] = ("Todos", "Todo lists and their reminders."),
+        ["smoke.timers"] = ("Countdown timers", "Saved countdown timers."),
+        ["smoke.stopwatches"] = ("Stopwatches", "Stopwatches and their laps."),
+        ["smoke.clocks.zones"] = ("World clock zones", "Time zones shown on the Clocks page."),
+        ["smoke.clocks.format"] = ("Clock format", "12 or 24 hour display."),
+        ["smoke.clocks.tab"] = ("Clocks page tab", "The tab you last opened on the Clocks page."),
+        ["smoke.http.saved"] = ("Saved HTTP requests", "Requests you saved on the HTTP page."),
+        ["smoke.snippets"] = ("Snippets", "Saved text snippets."),
+        ["smoke.topbar.shortcuts"] = ("Top bar shortcuts", "Shortcuts pinned to the top bar."),
+        ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
+        ["smoke.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
+        ["smoke.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
+        ["smoke.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
+        ["smoke.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
+        ["smoke.smtp.active"] = ("Active SMTP profile", "The SMTP profile selected last."),
+        ["smoke.gear.params"] = ("Gear studio parameters", "Parameters used in the Gear studio."),
+        ["smoke.bankCards"] = ("Bank cards", "Bank card details, stored in plain text in your private repository."),
+        ["smoke.prayer.cards"] = ("Prayer times", "Prayer time locations."),
+        ["smoke.lan"] = ("LAN access", "Which sections are shared on the local network. Often differs between PCs."),
         ["gitlab.mrs"] = ("GitLab merge requests", "Last loaded merge request list."),
     };
 
@@ -99,8 +97,11 @@ public sealed class DataSync
 
     /// <summary>Every section that can be synced: notes, shortcuts and each stored data key except the sync settings.</summary>
     public static List<string> AvailableSections() =>
-        new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey))
+        new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey && !LocalOnly(k)))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is never synced.</summary>
+    public static bool LocalOnly(string section) => section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase);
 
     public static (string Label, string Description) Describe(string section) =>
         Labels.TryGetValue(section, out var d) ? d : (section, "Stored data.");
@@ -198,7 +199,7 @@ public sealed class DataSync
         {
             var available = AvailableSections();
             var config = LoadConfig();
-            config.Sections = sections.Where(available.Contains).Distinct().ToList();
+            config.Sections = sections.Where(s => available.Contains(s) && !LocalOnly(s)).Distinct().ToList();
             SaveConfig(config);
         }
         finally { Gate.Release(); }
@@ -219,7 +220,7 @@ public sealed class DataSync
             var token = TokenFor(config.Target);
             var conflicts = new List<string>();
 
-            foreach (var section in config.Sections)
+            foreach (var section in config.Sections.Where(s => !LocalOnly(s)))
             {
                 var local = Export(section);
                 var localHash = Hash(local);

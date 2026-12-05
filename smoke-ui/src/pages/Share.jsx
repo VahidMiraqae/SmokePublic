@@ -12,7 +12,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
 import { shareApi, shareUpload } from '../api.js'
 
-// LAN file sharing. Uploads land in %LocalAppData%\AShort\Share\<id>; a second listener on
+// LAN file sharing. Uploads land in %LocalAppData%\Smoke\Share\<id>; a second listener on
 // port 5254 shows the same folder tree to anyone on the network who has the link.
 
 function bytes(n) {

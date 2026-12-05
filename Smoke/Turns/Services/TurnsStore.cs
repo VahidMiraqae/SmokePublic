@@ -12,14 +12,14 @@ public interface ITurnsStore
 }
 
 /// <summary>
-/// Loads/saves the turns state under %AppData%\AShort\Turns\turns.log. Each Save appends the whole state as one JSON line;
+/// Loads/saves the turns state under %AppData%\Smoke\Turns\turns.log. Each Save appends the whole state as one JSON line;
 /// Load uses the last readable line. The log is compacted to one line when it is damaged or past the size threshold.
 /// An existing turns.json (whole-file format) is migrated once and kept as turns.json.migrated.
 /// </summary>
 public class TurnsStore : ITurnsStore
 {
     private static string Directory_ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AShort", "Turns");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Turns");
 
     private static string FilePath => Path.Combine(Directory_, "turns.log");
 

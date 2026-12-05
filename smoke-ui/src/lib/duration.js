@@ -1,4 +1,4 @@
-// Mirrors AShort/Jira/Services/DurationFormat.cs so the UI can tick timers
+// Mirrors Smoke/Jira/Services/DurationFormat.cs so the UI can tick timers
 // locally instead of re-fetching the whole table every second.
 //
 // Compact text: at most the two highest-order non-zero units ("2d 3h",

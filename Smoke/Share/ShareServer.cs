@@ -252,7 +252,7 @@ public sealed class ShareServer : IAsyncDisposable
     /// </summary>
     public static async Task SendFolderZipAsync(HttpResponse response, string fullDir, string zipName)
     {
-        var temp = Path.Combine(Path.GetTempPath(), $"ashort-zip-{Guid.NewGuid():N}.zip");
+        var temp = Path.Combine(Path.GetTempPath(), $"smoke-zip-{Guid.NewGuid():N}.zip");
         try
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite))

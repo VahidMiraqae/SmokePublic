@@ -47,12 +47,12 @@ const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(2
 function Clocks() {
   const now = new Date(useNow(500))
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const [zones, setZones] = useState(() => LS('ashort.clocks.zones', ['Europe/London', 'America/New_York', 'Asia/Tokyo']))
-  const [format, setFormat] = useState(() => LS('ashort.clocks.format', '24h'))
+  const [zones, setZones] = useState(() => LS('smoke.clocks.zones', ['Europe/London', 'America/New_York', 'Asia/Tokyo']))
+  const [format, setFormat] = useState(() => LS('smoke.clocks.format', '24h'))
   const [pick, setPick] = useState('')
   const all = useMemo(() => (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []), [])
-  useEffect(() => store('ashort.clocks.zones', zones), [zones])
-  useEffect(() => store('ashort.clocks.format', format), [format])
+  useEffect(() => store('smoke.clocks.zones', zones), [zones])
+  useEffect(() => store('smoke.clocks.format', format), [format])
   const f = FORMATS[format].f
   const add = () => { if (pick && !zones.includes(pick)) setZones([...zones, pick]); setPick('') }
   const Item = ({ title, tz, onRemove }) => (
@@ -136,9 +136,9 @@ function Timers() {
 }
 
 function Stopwatches() {
-  const [list, setList] = useState(() => LS('ashort.stopwatches', [{ id: uid(), name: 'Stopwatch', startedAt: null, elapsed: 0, laps: [] }]))
+  const [list, setList] = useState(() => LS('smoke.stopwatches', [{ id: uid(), name: 'Stopwatch', startedAt: null, elapsed: 0, laps: [] }]))
   const now = useNow(50)
-  useEffect(() => store('ashort.stopwatches', list), [list])
+  useEffect(() => store('smoke.stopwatches', list), [list])
   const upd = (id, fn) => setList((l) => l.map((x) => (x.id === id ? fn(x) : x)))
   const el = (x) => x.elapsed + (x.startedAt ? now - x.startedAt : 0)
   return (
@@ -181,8 +181,8 @@ function Stopwatches() {
 }
 
 export default function ClocksPage() {
-  const [tab, setTab] = useState(() => LS('ashort.clocks.tab', 'clocks'))
-  useEffect(() => store('ashort.clocks.tab', tab), [tab])
+  const [tab, setTab] = useState(() => LS('smoke.clocks.tab', 'clocks'))
+  useEffect(() => store('smoke.clocks.tab', tab), [tab])
   return (
     <>
       <PageHeader

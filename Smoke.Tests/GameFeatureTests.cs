@@ -9,7 +9,7 @@ public sealed class GameFeatureTests
 {
     private static GameFeature NewGame(string name)
     {
-        var identity = new PeerIdentity(Path.Combine(Path.GetTempPath(), "ashort-game-tests", Guid.NewGuid().ToString("N")));
+        var identity = new PeerIdentity(Path.Combine(Path.GetTempPath(), "smoke-game-tests", Guid.NewGuid().ToString("N")));
         identity.Rename(name);
         return new GameFeature(identity, new PeerRegistry());
     }

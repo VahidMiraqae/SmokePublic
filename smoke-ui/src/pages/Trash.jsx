@@ -10,7 +10,7 @@ import { kvGet, kvSet } from '../lib/serverStore.js'
 import { mutateTodos } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
 
-const SNIPPETS_KEY = 'ashort.snippets' // the key the Snippets page saves to
+const SNIPPETS_KEY = 'smoke.snippets' // the key the Snippets page saves to
 const KIND = { note: 'Note', shortcut: 'Shortcut', secret: 'Secret', snippet: 'Snippet', todo: 'Todo' }
 
 export default function Trash() {

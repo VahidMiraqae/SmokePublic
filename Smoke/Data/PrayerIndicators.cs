@@ -12,8 +12,8 @@ namespace Smoke.Data;
 /// </summary>
 public static class PrayerIndicators
 {
-    private const string CardsKey = "ashort.prayer.cards";
-    private const string LegacyKey = "ashort.prayer"; // single location, before multiple locations were added
+    private const string CardsKey = "smoke.prayer.cards";
+    private const string LegacyKey = "smoke.prayer"; // single location, before multiple locations were added
     private const string KeyPrefix = "prayer.";
     private const long OneMinute = 60000;
     private const long OneDay = 86400000;

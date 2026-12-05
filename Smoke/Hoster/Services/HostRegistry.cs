@@ -9,7 +9,7 @@ namespace Smoke.Hoster.Services
     public class HostRegistry : IHostRegistry
     {
         private static string Directory_ => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AShort", "Hoster");
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke", "Hoster");
 
         private static string FilePath => Path.Combine(Directory_, "hosts.json");
 

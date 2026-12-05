@@ -33,8 +33,8 @@ export function ToastProvider({ children }) {
   // Save problems from the data store arrive as events, because that code runs outside React.
   useEffect(() => {
     const onNotice = (e) => show(e.detail.message, e.detail.type)
-    window.addEventListener('ashort:notice', onNotice)
-    return () => window.removeEventListener('ashort:notice', onNotice)
+    window.addEventListener('smoke:notice', onNotice)
+    return () => window.removeEventListener('smoke:notice', onNotice)
   }, [show])
 
   return (

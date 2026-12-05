@@ -26,10 +26,10 @@ public sealed class LanAccessTests
     [Fact]
     public void Data_keys_follow_their_section()
     {
-        Assert.True(LanAccess.IsAllowed("/api/data/ashort.http.saved", ["http"]));
-        Assert.True(LanAccess.IsAllowed("/api/data/ashort.todos", ["todos"]));
-        Assert.False(LanAccess.IsAllowed("/api/data/ashort.todos", ["usage"]));
-        Assert.False(LanAccess.IsAllowed("/api/data/ashort.unknown", ["todos"]));
+        Assert.True(LanAccess.IsAllowed("/api/data/smoke.http.saved", ["http"]));
+        Assert.True(LanAccess.IsAllowed("/api/data/smoke.todos", ["todos"]));
+        Assert.False(LanAccess.IsAllowed("/api/data/smoke.todos", ["usage"]));
+        Assert.False(LanAccess.IsAllowed("/api/data/smoke.unknown", ["todos"]));
         Assert.False(LanAccess.IsAllowed("/api/data", ["todos"]));
     }
 

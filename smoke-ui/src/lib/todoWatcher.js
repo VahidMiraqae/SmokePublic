@@ -3,8 +3,8 @@ import { kvGet, kvReplace } from './serverStore.js'
 
 // The todo list is stored on the Smoke backend under TODOS_KEY. Reminders are fired by the Smoke host
 // (TodoReminders.cs), not by the page, so this module only reads and writes the list.
-export const TODOS_KEY = 'ashort.todos'
-export const TODOS_EVENT = 'ashort-todos-changed'
+export const TODOS_KEY = 'smoke.todos'
+export const TODOS_EVENT = 'smoke-todos-changed'
 
 export function loadTodos() {
   return kvGet(TODOS_KEY, [])

@@ -25,22 +25,12 @@ export function absoluteUrl(backend, path) {
   return `${backend.base}${path}`
 }
 
-function getToken(backend) {
-  try {
-    return localStorage.getItem(backend.tokenKey) || null
-  } catch {
-    return null
-  }
-}
-
 async function request(backend, url, options = {}) {
   const { withTag, ...init } = options
-  const token = getToken(backend)
   const headers = {
     // Only advertise a JSON body when there is one. Sending this header on a
     // GET forces a CORS preflight for every cross-origin manager call.
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   }
 
@@ -294,7 +284,7 @@ export const jsonApi = {
 }
 
 // --- LAN file sharing (runs on the Smoke backend; visitors use the share listener) ---
-// LAN peer messaging (AShort.Peers): who is online and plain text messages between them.
+// LAN peer messaging (Smoke.Peers): who is online and plain text messages between them.
 export const messagingApi = {
   state: () => request(backends.smoke, '/api/peers'),
   rename: (name) => request(backends.smoke, '/api/peers/self', { method: 'PUT', body: JSON.stringify({ name }) }),
@@ -370,8 +360,6 @@ export function shareUpload(id, path, items, onProgress, signal) {
     const url = `${backends.smoke.base}/api/share/upload?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path || '')}`
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
-    const token = getToken(backends.smoke)
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     if (onProgress) {
       xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total) }
     }

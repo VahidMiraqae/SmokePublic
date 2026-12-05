@@ -10,7 +10,7 @@ namespace Smoke.Web;
 /// </summary>
 public static class LanAccess
 {
-    public const string StoreKey = "ashort.lan";
+    public const string StoreKey = "smoke.lan";
 
     /// <summary>Every section that can be shared.</summary>
     public static readonly string[] Sections =
@@ -50,15 +50,15 @@ public static class LanAccess
     // /api/data/{key} keys per section. A key ending in "." matches any key starting with it.
     private static readonly (string Key, string Section)[] DataKeys =
     {
-        ("ashort.usage", "usage"),
-        ("ashort.todos", "todos"),
-        ("ashort.snippets", "snippets"),
-        ("ashort.timers", "timetracker"),
-        ("ashort.topbar.shortcuts", "shortcuts"),
-        ("ashort.http.", "http"),
-        ("ashort.smtp.", "smtp"),
-        ("ashort.clocks.", "clocks"),
-        ("ashort.stopwatches", "clocks"),
+        ("smoke.usage", "usage"),
+        ("smoke.todos", "todos"),
+        ("smoke.snippets", "snippets"),
+        ("smoke.timers", "timetracker"),
+        ("smoke.topbar.shortcuts", "shortcuts"),
+        ("smoke.http.", "http"),
+        ("smoke.smtp.", "smtp"),
+        ("smoke.clocks.", "clocks"),
+        ("smoke.stopwatches", "clocks"),
     };
 
     /// <summary>The sections the user has shared. Unknown saved keys are ignored; a missing value shares nothing.</summary>

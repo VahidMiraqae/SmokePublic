@@ -10,7 +10,7 @@ namespace Smoke.Tests;
 /// <summary>Runs the real share listener on a free loopback port and checks what it sends back.</summary>
 public sealed class ShareServerTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "ashort-share-http-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "smoke-share-http-tests", Guid.NewGuid().ToString("N"));
     private ShareStore _store = null!;
     private ShareServer _server = null!;
     private HttpClient _http = null!;

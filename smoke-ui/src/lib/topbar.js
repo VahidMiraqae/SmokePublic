@@ -2,8 +2,8 @@ import { kvGet, kvSet } from './serverStore.js'
 
 // Which shortcuts appear in the top bar: ids stored on the backend, shared
 // between the Shortcuts page and the bar through a window event.
-const KEY = 'ashort.topbar.shortcuts'
-const EVENT = 'ashort-topbar-changed'
+const KEY = 'smoke.topbar.shortcuts'
+const EVENT = 'smoke-topbar-changed'
 
 export function getTopbarIds() {
   const v = kvGet(KEY, [])

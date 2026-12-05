@@ -8,10 +8,10 @@ namespace Smoke.Data;
 internal static class AppDir
 {
     public static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AShort");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
 }
 
-/// <summary>Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under %LocalAppData%\AShort\data.</summary>
+/// <summary>Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under %LocalAppData%\Smoke\data.</summary>
 public static class KvStore
 {
     private static readonly string Dir = Path.Combine(AppDir.Root, "data");
@@ -110,6 +110,18 @@ public static class KvStore
             JsonFile.WriteAtomic(path, text);
             Remember(key, text);
             return Tag(text);
+        }
+    }
+
+    /// <summary>Deletes the stored value. Does nothing when the key is absent.</summary>
+    public static void Remove(string key)
+    {
+        lock (Lock)
+        {
+            var path = PathFor(key);
+            RefuseIfUnreadable(key, path);
+            if (File.Exists(path)) File.Delete(path);
+            Map().Remove(NameFor(key));
         }
     }
 

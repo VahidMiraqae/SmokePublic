@@ -1,11 +1,11 @@
 import { dataApi, lanApi } from '../api.js'
 
-// App data lives on the AShort backend (%LocalAppData%\AShort\data), not in the
+// App data lives on the Smoke backend (%LocalAppData%\Smoke\data), not in the
 // browser. initStore() loads everything once before the UI renders; reads are
 // then synchronous from memory and writes go to the server (debounced).
 const MIGRATE = [
-  'ashort.timers', 'ashort.todos', 'ashort.topbar.shortcuts', 'ashort.clocks.zones',
-  'ashort.clocks.format', 'ashort.clocks.tab', 'ashort.stopwatches', 'ashort.http.saved', 'ashort.snippets',
+  'smoke.timers', 'smoke.todos', 'smoke.topbar.shortcuts', 'smoke.clocks.zones',
+  'smoke.clocks.format', 'smoke.clocks.tab', 'smoke.stopwatches', 'smoke.http.saved', 'smoke.snippets',
 ]
 
 const cache = {}
@@ -24,10 +24,10 @@ let reloadAsked = false
 // Keys a LAN visitor may read. The full key list is denied to them, so these are fetched one by one.
 // [key, section] pairs. A LAN visitor reads only the keys of sections the user shared.
 const LAN_KEYS = [
-  ['ashort.usage', 'usage'], ['ashort.todos', 'todos'], ['ashort.snippets', 'snippets'], ['ashort.timers', 'timetracker'],
-  ['ashort.topbar.shortcuts', 'shortcuts'], ['ashort.stopwatches', 'clocks'], ['ashort.clocks.zones', 'clocks'],
-  ['ashort.clocks.format', 'clocks'], ['ashort.clocks.tab', 'clocks'], ['ashort.http.saved', 'http'],
-  ['ashort.smtp.form', 'smtp'], ['ashort.smtp.profiles', 'smtp'], ['ashort.smtp.active', 'smtp'],
+  ['smoke.usage', 'usage'], ['smoke.todos', 'todos'], ['smoke.snippets', 'snippets'], ['smoke.timers', 'timetracker'],
+  ['smoke.topbar.shortcuts', 'shortcuts'], ['smoke.stopwatches', 'clocks'], ['smoke.clocks.zones', 'clocks'],
+  ['smoke.clocks.format', 'clocks'], ['smoke.clocks.tab', 'clocks'], ['smoke.http.saved', 'http'],
+  ['smoke.smtp.form', 'smtp'], ['smoke.smtp.profiles', 'smtp'], ['smoke.smtp.active', 'smtp'],
 ]
 
 export async function initStore() {
@@ -148,7 +148,7 @@ function askToReload() {
 
 // Shown as a toast by Toast.jsx. This module runs outside React, so it reports through an event.
 function notify(message, type) {
-  window.dispatchEvent(new CustomEvent('ashort:notice', { detail: { message, type } }))
+  window.dispatchEvent(new CustomEvent('smoke:notice', { detail: { message, type } }))
 }
 
 // Changes still waiting when the page closes are sent with keepalive, so the request outlives the page.

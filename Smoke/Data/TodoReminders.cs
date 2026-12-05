@@ -8,7 +8,7 @@ namespace Smoke.Data;
 /// </summary>
 public static class TodoReminders
 {
-    private const string Key = "ashort.todos";
+    private const string Key = "smoke.todos";
     private static System.Windows.Threading.DispatcherTimer? _timer;
 
     /// <summary>Call on the UI thread.</summary>

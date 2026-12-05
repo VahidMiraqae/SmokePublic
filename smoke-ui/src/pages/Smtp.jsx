@@ -7,10 +7,10 @@ import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageHeader from '../components/PageHeader.jsx'
 import Dialog from '../components/Dialog.jsx'
 
-const STORAGE_KEY = 'ashort.smtp.form'
+const STORAGE_KEY = 'smoke.smtp.form'
 // Profiles live on the Smoke backend (data folder), not in the browser. The password is never part of a profile.
-const PROFILES_KEY = 'ashort.smtp.profiles'
-const ACTIVE_KEY = 'ashort.smtp.active'
+const PROFILES_KEY = 'smoke.smtp.profiles'
+const ACTIVE_KEY = 'smoke.smtp.active'
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 const defaults = {

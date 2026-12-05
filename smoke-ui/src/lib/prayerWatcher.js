@@ -2,8 +2,8 @@ import { kvGet, kvSet } from './serverStore.js'
 import { DAY } from './prayerTimes.js'
 
 // Saved locations and their alert settings. The top bar alerts are sent by the backend (Data/PrayerIndicators.cs).
-export const PRAYER_KEY = 'ashort.prayer' // single location, before multiple locations were added
-export const CARDS_KEY = 'ashort.prayer.cards'
+export const PRAYER_KEY = 'smoke.prayer' // single location, before multiple locations were added
+export const CARDS_KEY = 'smoke.prayer.cards'
 
 // Minutes before a prayer to alert; null means no alert for that prayer.
 export const LEAD_OPTIONS = [null, 0, 5, 10, 15, 30]

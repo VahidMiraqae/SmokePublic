@@ -19,7 +19,7 @@ const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, C
 // visibility and display variants are kept in this browser under that id, so changing
 // them there leaves the main Jira page (and the server's settings) untouched.
 const PANE_ID = new URLSearchParams(window.location.search).get('pane')
-const PANE_KEY = PANE_ID ? `ashort.jira.pane.${PANE_ID}` : null
+const PANE_KEY = PANE_ID ? `smoke.jira.pane.${PANE_ID}` : null
 const EMPTY_SCOPE = { hidden: {}, views: {} }
 
 function loadPaneScope() {

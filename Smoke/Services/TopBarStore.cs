@@ -55,7 +55,7 @@ public static class TopBarStore
     private const int MaxMessages = 20;
     private const int MaxTextLength = 200;
     private const string MessageOwner = "message";
-    private const string MutedKey = "ashort.topbar.muted";
+    private const string MutedKey = "smoke.topbar.muted";
 
     private static readonly object Gate = new();
     private static readonly List<TopBarIndicator> Items = new();

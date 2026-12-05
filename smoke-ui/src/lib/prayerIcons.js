@@ -1,4 +1,4 @@
-// Prayer and sun-time icons: 24 x 24 grid, filled, even-odd. Must match AShort/Data/PrayerIcons.cs,
+// Prayer and sun-time icons: 24 x 24 grid, filled, even-odd. Must match Smoke/Data/PrayerIcons.cs,
 // which sends the same paths to the top bar.
 import { createElement } from 'react'
 

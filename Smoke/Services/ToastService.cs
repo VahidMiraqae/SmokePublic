@@ -5,11 +5,11 @@ namespace Smoke.Services;
 
 /// <summary>
 /// Displays a native Windows toast that, when clicked, activates the
-/// ashort:// protocol to open the full message window.
+/// smoke:// protocol to open the full message window.
 /// </summary>
 public static class ToastService
 {
-    public const string ProtocolScheme = "ashort";
+    public const string ProtocolScheme = "smoke";
 
     /// <summary>The app identity Windows shows on toasts. Registered with a display name and icon in ProtocolRegistration.</summary>
     public const string AppUserModelId = "Smoke";

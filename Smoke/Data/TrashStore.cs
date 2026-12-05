@@ -13,7 +13,7 @@ public sealed class TrashEntry
     public JsonElement Item { get; set; }
 }
 
-/// <summary>Deleted notes, shortcuts, secrets, snippets and todos, kept in %LocalAppData%\AShort\trash.json until restored or emptied.</summary>
+/// <summary>Deleted notes, shortcuts, secrets, snippets and todos, kept in %LocalAppData%\Smoke\trash.json until restored or emptied.</summary>
 public static class TrashStore
 {
     private static readonly string FilePath = Path.Combine(AppDir.Root, "trash.json");

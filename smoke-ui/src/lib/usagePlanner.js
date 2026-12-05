@@ -5,7 +5,7 @@
 
 export const HOUR = 60 * 60 * 1000
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-export const USAGE_KEY = 'ashort.usage'
+export const USAGE_KEY = 'smoke.usage'
 export const DEFAULT = {
   five: { time: '', used: '' },
   week: { day: '', time: '', used: '' },

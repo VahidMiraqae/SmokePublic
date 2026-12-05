@@ -3,10 +3,10 @@ using Xunit;
 
 namespace Smoke.Tests;
 
-/// <summary>Each test gets its own share root, so nothing touches the real %LocalAppData%\AShort\Share.</summary>
+/// <summary>Each test gets its own share root, so nothing touches the real %LocalAppData%\Smoke\Share.</summary>
 public sealed class ShareStoreTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "ashort-share-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "smoke-share-tests", Guid.NewGuid().ToString("N"));
     private readonly ShareStore _store;
 
     public ShareStoreTests()

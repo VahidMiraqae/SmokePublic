@@ -10,7 +10,7 @@ internal sealed class PeerIdentityDocument
     public string Name { get; set; } = string.Empty;
 }
 
-/// <summary>This machine's peer id and the name other peers see. Stored in %LocalAppData%\AShort\Peers\identity.json.</summary>
+/// <summary>This machine's peer id and the name other peers see. Stored in %LocalAppData%\Smoke\Peers\identity.json.</summary>
 public sealed class PeerIdentity
 {
     public const int MaxNameLength = 40;
@@ -19,7 +19,7 @@ public sealed class PeerIdentity
     private readonly object _lock = new();
     private readonly PeerIdentityDocument _doc;
 
-    /// <param name="root">Folder for identity.json. Defaults to %LocalAppData%\AShort\Peers.</param>
+    /// <param name="root">Folder for identity.json. Defaults to %LocalAppData%\Smoke\Peers.</param>
     public PeerIdentity(string? root = null)
     {
         _path = Path.Combine(root ?? Path.Combine(AppDir.Root, "Peers"), "identity.json");
