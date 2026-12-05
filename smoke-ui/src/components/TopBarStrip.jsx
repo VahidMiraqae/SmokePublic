@@ -74,6 +74,8 @@ const STYLE = `
   .tbs-vertical .tbs-icon { margin: 4px 0; }
   .tbs-vertical .tbs-more { margin: 4px 0 0; }
   .tbs-vertical .tbs-grip { margin: 0 0 4px; height: 6px; width: 14px; justify-content: center; }
+  .tbs-vertical .tbs-value { font-size: 16px; }
+  .tbs-vertical .tbs-grip svg { transform: rotate(90deg); flex: none; }
   @keyframes tbs-fade { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
 `
 
