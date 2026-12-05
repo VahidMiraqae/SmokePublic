@@ -198,6 +198,14 @@ export const dataApi = {
   importBackup: (file) => request(backends.smoke, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
 }
 
+export const syncApi = {
+  status: () => request(backends.smoke, '/api/sync'),
+  saveSections: (sections) => request(backends.smoke, '/api/sync/sections', { method: 'PUT', body: JSON.stringify({ sections }) }),
+  connect: () => request(backends.smoke, '/api/sync/connect', { method: 'POST' }),
+  push: () => request(backends.smoke, '/api/sync/push', { method: 'POST' }),
+  pull: () => request(backends.smoke, '/api/sync/pull', { method: 'POST' }),
+}
+
 export const notificationsApi = {
   list: () => request(backends.smoke, '/api/notifications'),
   remove: (id) => request(backends.smoke, `/api/notifications/${id}`, { method: 'DELETE' }),

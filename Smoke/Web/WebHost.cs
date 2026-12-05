@@ -48,6 +48,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<Smoke.Json.JsonFileStore>();
         builder.Services.AddSingleton<Smoke.Shortcuts.ShortcutStore>();
         builder.Services.AddSingleton<Smoke.Notes.NotesStore>();
+        builder.Services.AddSingleton<Smoke.Sync.DataSync>();
 
         // Peer messaging on the LAN. The listener and discovery start after the host (see below).
         var peerIdentity = new Smoke.Peers.PeerIdentity();
