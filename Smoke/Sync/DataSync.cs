@@ -270,14 +270,16 @@ public sealed class DataSync
             if (remoteId is null)
             {
                 Conflicts = new();
-                LastError = "This workspace is not linked to a GitHub workspace yet. Load one or publish this one in Backup.";
+                LastError = "This workspace is not linked to a GitHub workspace yet. Connect it in Settings > Workspaces.";
                 return;
             }
             var (items, _) = await ReadRegistryAsync(token, owner);
             if (items.All(i => i.Id != remoteId))
             {
+                // The GitHub copy is gone (for example the repository was deleted). The local data stays; the link is dropped.
+                DataWorkspaces.SetRemoteId(DataWorkspaces.ActiveId, null);
                 Conflicts = new();
-                LastError = "This workspace was deleted on GitHub. Load another one in Backup.";
+                LastError = "The GitHub copy of this workspace is gone. Connect it again in Settings > Workspaces.";
                 return;
             }
             if (config.Sections.Count == 0) return;
