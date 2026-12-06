@@ -446,10 +446,12 @@ public sealed class DataSync
     }
 
     /// <summary>
-    /// Publishes a local workspace as a new GitHub workspace and links it. Its data goes up on the next sync, which
-    /// runs now when it is the active workspace and otherwise when it is used on this PC.
+    /// Links a local workspace that is not on GitHub yet. Its data is then matched with the chosen GitHub workspace by
+    /// the first-link rules (notes and shortcuts merge by id, other sections with different data are reported), or,
+    /// with no remoteId, it becomes a new GitHub workspace named newName. The sync runs now when it is the active
+    /// workspace and otherwise when it is used on this PC.
     /// </summary>
-    public async Task PublishAsync(string localId)
+    public async Task LinkAsync(string localId, string? remoteId, string? newName)
     {
         await Gate.WaitAsync();
         try
@@ -460,8 +462,18 @@ public sealed class DataSync
             var (items, _) = await ReadRegistryAsync(token, owner);
             if (local.RemoteId is not null && items.Any(i => i.Id == local.RemoteId))
                 throw new InvalidOperationException("This workspace is already on GitHub.");
-            var id = await AddRemoteAsync(token, owner, CleanName(local.Name), uniquify: false);
-            DataWorkspaces.SetRemoteId(localId, id);
+            if (remoteId is null)
+            {
+                remoteId = await AddRemoteAsync(token, owner, CleanName(newName ?? local.Name), uniquify: false);
+            }
+            else
+            {
+                if (items.All(i => i.Id != remoteId)) throw new InvalidOperationException("That workspace is not on GitHub.");
+                var other = DataWorkspaces.FindByRemoteId(remoteId);
+                if (other is not null && other.Id != localId)
+                    throw new InvalidOperationException($"That GitHub workspace is already used by '{other.Name}' on this PC.");
+            }
+            DataWorkspaces.SetRemoteId(localId, remoteId);
             ResetSyncState(localId);
             Conflicts = new();
             LastError = null;
@@ -474,7 +486,6 @@ public sealed class DataSync
     public async Task RenameAsync(string remoteId, string name)
     {
         var clean = CleanName(name);
-        if (remoteId == DataWorkspaces.DefaultId) throw new InvalidOperationException("The Default workspace keeps its name.");
         await Gate.WaitAsync();
         try
         {

@@ -146,7 +146,8 @@ export const workspacesApi = {
   use: (w) => request(backends.smoke, '/api/workspaces/use', { method: 'POST', body: workspaceBody(w) }),
   rename: (w, name) => request(backends.smoke, '/api/workspaces/rename', { method: 'POST', body: workspaceBody(w, { name }) }),
   remove: (w) => request(backends.smoke, '/api/workspaces/delete', { method: 'POST', body: workspaceBody(w) }),
-  publish: (w) => request(backends.smoke, '/api/workspaces/publish', { method: 'POST', body: workspaceBody(w) }),
+  // remoteId: the GitHub workspace to merge into, or null to create a new one named after the workspace.
+  link: (w, remoteId) => request(backends.smoke, '/api/workspaces/link', { method: 'POST', body: workspaceBody(w, { remoteId, name: w.name }) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---

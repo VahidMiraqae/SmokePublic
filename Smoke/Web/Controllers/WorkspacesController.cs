@@ -60,10 +60,13 @@ public class WorkspacesController : ControllerBase
             else DataWorkspaces.Delete(r.Id ?? string.Empty);
         });
 
-    /// <summary>Puts a local workspace on GitHub as a new GitHub workspace.</summary>
-    [HttpPost("/api/workspaces/publish")]
-    public Task<IActionResult> Publish([FromBody] WorkspaceRequest r) =>
-        Run(() => _sync.PublishAsync(r.Id ?? string.Empty));
+    /// <summary>
+    /// Connects a local workspace that is not on GitHub: to the GitHub workspace named by RemoteId (its data merges with
+    /// it), or to a new GitHub workspace called Name when RemoteId is empty.
+    /// </summary>
+    [HttpPost("/api/workspaces/link")]
+    public Task<IActionResult> Link([FromBody] WorkspaceRequest r) =>
+        Run(() => _sync.LinkAsync(r.Id ?? string.Empty, r.RemoteId, r.Name));
 
     /// <summary>Every local workspace, then the GitHub workspaces this PC has no local copy of.</summary>
     private async Task<object> StateAsync()
@@ -92,6 +95,7 @@ public class WorkspacesController : ControllerBase
                 id = w.Id,
                 remoteId = linked ? w.RemoteId : null,
                 name = w.Name,
+                isDefault = w.Id == DataWorkspaces.DefaultId,
                 active = w.Id == DataWorkspaces.ActiveId,
                 local = true,
                 github = linked,

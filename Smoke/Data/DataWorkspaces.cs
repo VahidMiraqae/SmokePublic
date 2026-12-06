@@ -18,7 +18,8 @@ public sealed class DataWorkspace
 /// </summary>
 public static class DataWorkspaces
 {
-    public const string DefaultId = "default";
+    /// <summary>Id of the Default workspace. It is a fixed GUID because its data stays in the original roots; its name can change.</summary>
+    public const string DefaultId = "00000000000000000000000000000000";
     private const int MaxNameLength = 50;
     private static readonly object Lock = new();
 
@@ -28,6 +29,7 @@ public static class DataWorkspaces
     internal sealed class Registry
     {
         public string Active { get; set; } = DefaultId;
+        public string? DefaultName { get; set; }
         public string? DefaultRemoteId { get; set; }
         /// <summary>The GitHub account this PC is connected to. It is per PC, so every workspace can use it.</summary>
         public string? GitHubOwner { get; set; }
@@ -86,7 +88,7 @@ public static class DataWorkspaces
     {
         var reg = Load();
         _activeId = id;
-        _activeName = IsDefault(id) ? "Default" : reg.Items.FirstOrDefault(i => i.Id == id)?.Name ?? "Default";
+        _activeName = IsDefault(id) ? DefaultNameOf(reg) : reg.Items.FirstOrDefault(i => i.Id == id)?.Name ?? DefaultNameOf(reg);
     }
 
     /// <summary>GitHub id of the active workspace, or null when it is not linked to one yet.</summary>
@@ -120,7 +122,7 @@ public static class DataWorkspaces
         lock (Lock)
         {
             var reg = Load();
-            if (reg.DefaultRemoteId == remoteId) return Copy(new DataWorkspace { Id = DefaultId, Name = "Default", RemoteId = remoteId });
+            if (reg.DefaultRemoteId == remoteId) return Copy(new DataWorkspace { Id = DefaultId, Name = DefaultNameOf(reg), RemoteId = remoteId });
             var item = reg.Items.FirstOrDefault(i => i.RemoteId == remoteId);
             return item is null ? null : Copy(item);
         }
@@ -148,9 +150,15 @@ public static class DataWorkspaces
         lock (Lock)
         {
             var reg = Load();
+            var clean = Clean(name);
+            if (reg.DefaultRemoteId == remoteId)
+            {
+                if (!Taken(reg, clean, DefaultId)) reg.DefaultName = clean;
+                Save(reg);
+                return;
+            }
             var item = reg.Items.FirstOrDefault(i => i.RemoteId == remoteId);
             if (item is null) return;
-            var clean = Clean(name);
             if (Taken(reg, clean, item.Id)) return;
             item.Name = clean;
             Save(reg);
@@ -192,15 +200,17 @@ public static class DataWorkspaces
         }
     }
 
+    /// <summary>Gives a workspace a new name. The Default workspace can be renamed too; its id does not change.</summary>
     public static void Rename(string id, string name)
     {
         var clean = Clean(name);
         lock (Lock)
         {
             var reg = Load();
-            var item = Find(reg, id);
+            if (!IsDefault(id)) Find(reg, id);
             EnsureUniqueName(reg, clean, exceptId: id);
-            item.Name = clean;
+            if (IsDefault(id)) reg.DefaultName = clean;
+            else Find(reg, id).Name = clean;
             Save(reg);
         }
     }
@@ -276,12 +286,14 @@ public static class DataWorkspaces
         if (Taken(reg, name, exceptId)) throw new ArgumentException($"A workspace named '{name}' already exists.");
     }
 
+    private static string DefaultNameOf(Registry reg) => string.IsNullOrWhiteSpace(reg.DefaultName) ? "Default" : reg.DefaultName;
+
     private static bool Taken(Registry reg, string name, string? exceptId) =>
-        string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase) && exceptId is null
+        (!IsDefault(exceptId ?? string.Empty) && string.Equals(name, DefaultNameOf(reg), StringComparison.OrdinalIgnoreCase))
         || reg.Items.Any(i => i.Id != exceptId && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<DataWorkspace> Ordered(Registry reg) =>
-        new[] { new DataWorkspace { Id = DefaultId, Name = "Default", RemoteId = reg.DefaultRemoteId } }
+        new[] { new DataWorkspace { Id = DefaultId, Name = DefaultNameOf(reg), RemoteId = reg.DefaultRemoteId } }
             .Concat(reg.Items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase));
 
     private static DataWorkspace Copy(DataWorkspace i) => new() { Id = i.Id, Name = i.Name, RemoteId = i.RemoteId };

@@ -34,6 +34,7 @@ function WorkspacesSection() {
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState(null)
   const [editName, setEditName] = useState('')
+  const [linkTo, setLinkTo] = useState({})
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -73,8 +74,12 @@ function WorkspacesSection() {
     run(() => workspacesApi.remove(w))
   }
 
-  function publish(w) {
-    run(() => workspacesApi.publish(w), () => toast(`Published "${w.name}" to GitHub.`, 'success'))
+  function link(w, remoteId, target) {
+    const text = remoteId
+      ? `Merge "${w.name}" into "${target.name}" on GitHub? Notes and shortcuts are merged by id; other sections that differ on both sides are left for you to choose.`
+      : `Create "${w.name}" on GitHub?`
+    if (!window.confirm(text)) return
+    run(() => workspacesApi.link(w, remoteId), () => toast(`Connected "${w.name}" to GitHub.`, 'success'))
   }
 
   // Switching restarts Smoke, so the list is not refreshed afterwards.
@@ -91,6 +96,8 @@ function WorkspacesSection() {
 
   if (!state) return <Loading label="workspaces" />
 
+  // GitHub workspaces this PC has no local copy of: the ones an unlinked local workspace can merge into.
+  const targets = state.items.filter((r) => !r.local && r.github)
   const status = state.connected
     ? `Connected to GitHub as ${state.login}. Workspaces linked to GitHub are shared by every PC on this account.`
     : 'Not connected to GitHub. Connect on the Backup page to keep workspaces on GitHub.'
@@ -106,7 +113,7 @@ function WorkspacesSection() {
 
       {state.items.map((w) => {
         const key = w.id ?? `remote-${w.remoteId}`
-        const isDefault = w.id === 'default'
+        const isDefault = w.isDefault === true
         const where = w.github ? (w.local ? 'On GitHub' : 'GitHub only') : 'This PC only'
         return (
           <div key={key} className="flex gap-8 items-center">
@@ -121,11 +128,15 @@ function WorkspacesSection() {
                 <span style={{ minWidth: 160 }}>{w.name}</span>
                 <span className="text-secondary">{w.active ? `Active · ${where}` : where}</span>
                 {!w.active && <button className="btn btn-sm" onClick={() => use(w)} disabled={busy}>{w.local ? 'Use' : 'Load'}</button>}
-                {!isDefault && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(key); setEditName(w.name) }} disabled={busy}>Rename</button>
-                )}
+                <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(key); setEditName(w.name) }} disabled={busy}>Rename</button>
                 {w.local && !w.github && state.connected && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => publish(w)} disabled={busy}>Publish</button>
+                  <>
+                    <select value={linkTo[key] ?? ''} onChange={(e) => setLinkTo({ ...linkTo, [key]: e.target.value })} disabled={busy} aria-label="GitHub workspace">
+                      <option value="">New GitHub workspace</option>
+                      {targets.map((r) => <option key={r.remoteId} value={r.remoteId}>Merge into {r.name}</option>)}
+                    </select>
+                    <button className="btn btn-ghost btn-sm" onClick={() => { const id = linkTo[key] || null; link(w, id, targets.find((r) => r.remoteId === id)) }} disabled={busy}>Connect</button>
+                  </>
                 )}
                 {!isDefault && !w.active && (
                   <button className="btn btn-ghost btn-sm" onClick={() => remove(w)} disabled={busy}>Delete</button>
