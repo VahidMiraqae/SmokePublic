@@ -23,42 +23,15 @@ export default function Backup() {
     syncApi.accounts().then(r => setAccounts(r.accounts)).catch(err => toast(err.message, 'error'))
   }, [sync?.connected, sync?.gitInstalled])
 
-  const [remote, setRemote] = useState(null)
-  const [newName, setNewName] = useState('')
-
-  const loadRemote = () => syncApi.workspaces().then(r => setRemote(r.items)).catch(err => toast(err.message, 'error'))
-  useEffect(() => { if (sync?.connected) loadRemote() }, [sync?.connected, sync?.linked])
-
-  // A change that does not restart Smoke: refresh the status and the GitHub list.
+  // A change that does not restart Smoke: refresh the status.
   const afterAction = (promise, done) => {
     setBusy(true)
     promise
-      .then(async () => { setSync(await syncApi.status()); await loadRemote(); if (done) toast(done, 'success') })
+      .then(async () => { setSync(await syncApi.status()); if (done) toast(done, 'success') })
       .catch(err => toast(err.message, 'error'))
       .finally(() => setBusy(false))
   }
 
-  // Loading or creating a workspace restarts Smoke into it.
-  const restartInto = (promise, message) => {
-    setBusy(true)
-    promise.then(() => toast(message, 'success')).catch(err => { setBusy(false); toast(err.message, 'error') })
-  }
-
-  const loadWs = (w) => restartInto(syncApi.loadWorkspace(w.id), `Restarting Smoke for "${w.name}"…`)
-  const createWs = () => restartInto(syncApi.createWorkspace(newName.trim()), `Restarting Smoke for "${newName.trim()}"…`)
-  const publishWs = () => afterAction(
-    syncApi.publishWorkspace(newName.trim()).then(() => setNewName('')),
-    'Published this workspace to GitHub.',
-  )
-  const renameWs = (w) => {
-    const name = window.prompt('New name for this workspace on GitHub', w.name)
-    if (!name || name.trim() === w.name) return
-    afterAction(syncApi.renameWorkspace(w.id, name.trim()), 'Renamed.')
-  }
-  const deleteWs = (w) => {
-    if (!window.confirm(`Delete "${w.name}" from GitHub? It disappears for every PC. The local copy on this PC is kept.`)) return
-    afterAction(syncApi.deleteWorkspace(w.id), 'Deleted from GitHub.')
-  }
   const resolve = (section, useGitHub) => afterAction(syncApi.resolve(section, useGitHub), 'Resolved.')
 
   // Runs a sync action and keeps the status it returns.
@@ -152,40 +125,7 @@ export default function Backup() {
                 <button className="btn btn-secondary btn-sm" disabled={busy} onClick={disconnect}>Disconnect</button>
               </div>
 
-              <div className="section-title" style={{ marginTop: 4 }}>Workspaces on GitHub</div>
-              {!sync.linked && (
-                <p className="text-secondary">This workspace is not linked yet. Load a GitHub workspace, or publish this one as a new workspace.</p>
-              )}
-              {remote && remote.length > 0 && (
-                <div className="check-list">
-                  {remote.map(w => (
-                    <div key={w.id} className="flex-between">
-                      <span>
-                        {w.name}
-                        {w.active && <span className="check-hint"> · used on this PC</span>}
-                      </span>
-                      <span className="flex gap-8">
-                        {!w.active && (
-                          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => loadWs(w)}>{w.loaded ? 'Open' : 'Load'}</button>
-                        )}
-                        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => renameWs(w)}>Rename</button>
-                        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => deleteWs(w)}>Delete</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {remote && remote.length === 0 && <p className="text-secondary">No workspaces on GitHub yet.</p>}
-              <div className="flex gap-8" style={{ marginTop: 8 }}>
-                <input className="input" value={newName} maxLength={50} placeholder="Workspace name" aria-label="Workspace name"
-                  onChange={e => setNewName(e.target.value)} />
-                <button className="btn btn-secondary" disabled={busy || !newName.trim()} onClick={createWs}>Create and load</button>
-                {!sync.linked && (
-                  <button className="btn btn-primary" disabled={busy || !newName.trim()} onClick={publishWs}>Publish this workspace</button>
-                )}
-              </div>
-
-              <p className="text-secondary" style={{ marginBottom: 8 }}>Choose what to keep in sync. Changes sync automatically. The vault is never synced.</p>
+              <p className="text-secondary" style={{ marginBottom: 8, marginTop: 12 }}>Choose what to keep in sync. Changes sync automatically. The vault is never synced.</p>
               <div className="check-list">
                 {sync.available.map(s => (
                   <label key={s.key}>

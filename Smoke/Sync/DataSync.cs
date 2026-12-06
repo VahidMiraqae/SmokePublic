@@ -473,7 +473,8 @@ public sealed class DataSync
 
     /// <summary>
     /// Removes a GitHub workspace from the list and deletes its files. It disappears for every PC; a PC that has it
-    /// loaded reports that it was deleted. The local data on this PC is kept.
+    /// loaded reports that it was deleted. The local workspace on this PC linked to it is deleted too, except Default,
+    /// which only loses its link. The active workspace is refused first, so nothing is deleted half way.
     /// </summary>
     public async Task DeleteAsync(string remoteId)
     {
@@ -483,10 +484,14 @@ public sealed class DataSync
             var (token, owner) = Account(LoadConfig());
             var (items, _) = await ReadRegistryAsync(token, owner);
             if (items.All(i => i.Id != remoteId)) throw new InvalidOperationException("That workspace is not on GitHub.");
+            var local = DataWorkspaces.FindByRemoteId(remoteId);
+            if (local != null && local.Id == DataWorkspaces.ActiveId)
+                throw new InvalidOperationException("Switch to another workspace before deleting this one from GitHub.");
             // Files first, then the list entry: if a file fails, the workspace stays listed and can be deleted again.
             foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections"))
                 await DeleteFileAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections/{file.Name}", file.Sha);
             await WriteRegistryAsync(token, owner, list => list.RemoveAll(i => i.Id == remoteId) > 0);
+            if (local != null && local.Id != DataWorkspaces.DefaultId) DataWorkspaces.Delete(local.Id);
             DataWorkspaces.UnlinkRemote(remoteId);
         }
         finally { Gate.Release(); }
