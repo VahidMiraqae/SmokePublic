@@ -16,6 +16,8 @@ public sealed class Shortcut
     public string Color { get; set; } = string.Empty;
     /// <summary>Folder the shortcut is grouped under on the page. Empty means no folder.</summary>
     public string Folder { get; set; } = string.Empty;
+    /// <summary>When the shortcut was last added, changed or restored. Used by the sync to decide between an edit and a deletion.</summary>
+    public DateTime UpdatedUtc { get; set; }
 }
 
 /// <summary>
@@ -31,14 +33,18 @@ public sealed class ShortcutStore
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
+    private static readonly string DeletedPath = Path.Combine(Path.GetDirectoryName(StorePath)!, "shortcuts-deleted.json");
+
     private readonly object _lock = new();
     private readonly List<Shortcut> _items;
     private readonly List<string> _folders;
+    private readonly List<Smoke.Sync.Tombstone> _deleted;
 
     public ShortcutStore()
     {
         _items = Load();
         _folders = JsonFile.LoadOrDefault(FoldersPath, () => new List<string>());
+        _deleted = JsonFile.LoadOrDefault(DeletedPath, () => new List<Smoke.Sync.Tombstone>());
     }
 
     public IReadOnlyList<Shortcut> GetAll()
@@ -46,10 +52,43 @@ public sealed class ShortcutStore
         lock (_lock) return _items.Select(Clone).ToList();
     }
 
+    /// <summary>The shortcuts and the deletions made, for the sync.</summary>
+    public Smoke.Sync.Snapshot<Shortcut> Snapshot()
+    {
+        lock (_lock)
+            return new Smoke.Sync.Snapshot<Shortcut>
+            {
+                Items = _items.Select(Clone).ToList(),
+                Deleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList(),
+            };
+    }
+
+    /// <summary>Replaces the shortcuts and deletions with the merged copy from the sync.</summary>
+    public void ReplaceFromSync(Smoke.Sync.Snapshot<Shortcut> snapshot)
+    {
+        lock (_lock)
+        {
+            var beforeItems = _items.Select(Clone).ToList();
+            var beforeDeleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList();
+            _items.Clear();
+            _items.AddRange(snapshot.Items.Select(Clone));
+            _deleted.Clear();
+            _deleted.AddRange(snapshot.Deleted);
+            try { Save(); }
+            catch
+            {
+                _items.Clear(); _items.AddRange(beforeItems);
+                _deleted.Clear(); _deleted.AddRange(beforeDeleted);
+                throw;
+            }
+        }
+    }
+
     public Shortcut Add(Shortcut input)
     {
         Validate(input);
         input.Id = Guid.NewGuid().ToString("N");
+        input.UpdatedUtc = DateTime.UtcNow;
         Change(() => _items.Add(input));
         return input;
     }
@@ -66,6 +105,7 @@ public sealed class ShortcutStore
             item.Args = input.Args;
             item.Color = input.Color;
             item.Folder = input.Folder;
+            item.UpdatedUtc = DateTime.UtcNow;
         });
     }
 
@@ -77,30 +117,24 @@ public sealed class ShortcutStore
             var item = _items.FirstOrDefault(s => s.Id == id);
             if (item == null) return;
             var entry = TrashStore.Add("shortcut", item.Name, Clone(item));
+            var tombstone = new Smoke.Sync.Tombstone { Id = item.Id, Utc = DateTime.UtcNow };
+            _deleted.Add(tombstone);
             try { Change(() => _items.Remove(item)); }
-            catch { TrashStore.Remove(entry.Id); throw; }
+            catch { _deleted.Remove(tombstone); TrashStore.Remove(entry.Id); throw; }
         }
     }
 
-    /// <summary>Adds a shortcut that came from another PC and keeps its id, so the same shortcut is not added twice. An id already present is left alone.</summary>
-    public void AddWithId(Shortcut input)
-    {
-        Validate(input);
-        lock (_lock)
-        {
-            if (string.IsNullOrEmpty(input.Id)) input.Id = Guid.NewGuid().ToString("N");
-            if (_items.Any(s => s.Id == input.Id)) return;
-            Change(() => _items.Add(input));
-        }
-    }
-
-    /// <summary>Puts a deleted shortcut back. A shortcut whose id is already present is not added twice.</summary>
+    /// <summary>Puts a deleted shortcut back. A shortcut whose id is already present is not added twice. It is marked as edited now, so the restore reaches the other PCs over an earlier deletion.</summary>
     public void Restore(Shortcut item)
     {
         lock (_lock)
         {
             if (_items.Any(s => s.Id == item.Id)) return;
-            Change(() => _items.Add(item));
+            var tombstone = _deleted.FirstOrDefault(t => t.Id == item.Id);
+            item.UpdatedUtc = DateTime.UtcNow;
+            if (tombstone != null) _deleted.Remove(tombstone);
+            try { Change(() => _items.Add(item)); }
+            catch { if (tombstone != null) _deleted.Add(tombstone); throw; }
         }
     }
 
@@ -187,7 +221,7 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, UpdatedUtc = s.UpdatedUtc };
 
     private static List<Shortcut> Load()
     {
@@ -215,7 +249,11 @@ public sealed class ShortcutStore
         }
     }
 
-    private void Save() => JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items, Indented));
+    private void Save()
+    {
+        JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items, Indented));
+        JsonFile.WriteAtomic(DeletedPath, JsonSerializer.Serialize(_deleted, Indented));
+    }
 
     private void SaveFolders() => JsonFile.WriteAtomic(FoldersPath, JsonSerializer.Serialize(_folders, Indented));
 

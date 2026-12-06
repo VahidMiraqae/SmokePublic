@@ -329,6 +329,7 @@ public sealed class DataSync
                     Import(section, remoteText);
                     Record(config, section, Hash(Export(section)), remoteSha);
                 }
+                else if (Mergeable(section)) await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
                 else conflicts.Add(section);
             }
 
@@ -351,8 +352,8 @@ public sealed class DataSync
     public static FirstLinkAction FirstLink(string section, string local, string remote)
     {
         if (Hash(local) == Hash(remote)) return FirstLinkAction.Nothing;
-        if (IsEmpty(remote)) return FirstLinkAction.PushLocal;
-        if (IsEmpty(local)) return FirstLinkAction.TakeGitHub;
+        if (IsEmpty(section, remote)) return FirstLinkAction.PushLocal;
+        if (IsEmpty(section, local)) return FirstLinkAction.TakeGitHub;
         return Mergeable(section) ? FirstLinkAction.Merge : FirstLinkAction.Choose;
     }
 
@@ -696,15 +697,8 @@ public sealed class DataSync
                 Record(config, section, Hash(Export(section)), remoteSha);
                 break;
             case FirstLinkAction.Merge:
-            {
-                Import(section, remoteText);
-                var merged = Export(section);
-                var sha = Hash(merged) == Hash(remoteText)
-                    ? remoteSha
-                    : await PutFile(token, owner, path, merged, remoteSha, $"Smoke sync: {section}");
-                Record(config, section, Hash(merged), sha);
+                await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
                 break;
-            }
             case FirstLinkAction.PushLocal:
             {
                 var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
@@ -715,6 +709,18 @@ public sealed class DataSync
                 Record(config, section, Hash(local), remoteSha);
                 break;
         }
+    }
+
+    /// <summary>Merges a mergeable section with GitHub's copy, saves the result on this PC, and writes it to GitHub when GitHub's copy differs.</summary>
+    private async Task MergeSection(string token, string owner, SyncConfig config, string section, string path,
+        string local, string remoteText, string remoteSha)
+    {
+        Import(section, MergeText(section, local, remoteText));
+        var merged = Export(section);
+        var sha = Hash(merged) == Hash(remoteText)
+            ? remoteSha
+            : await PutFile(token, owner, path, merged, remoteSha, $"Smoke sync: {section}");
+        Record(config, section, Hash(merged), sha);
     }
 
     /// <summary>Writes a workspace's sync settings before Smoke switches into it, so the first sync there already knows the account.</summary>
@@ -750,7 +756,26 @@ public sealed class DataSync
 
     private static bool Mergeable(string section) => section is "notes" or "shortcuts";
 
-    private static bool IsEmpty(string text) => text.Trim() is "" or "null" or "[]" or "{}";
+    private static bool IsEmpty(string section, string text)
+    {
+        var t = text.Trim();
+        if (t is "" or "null" or "[]" or "{}") return true;
+        return section switch
+        {
+            "notes" => SyncMerge.Parse<Note>(t) is { Items.Count: 0, Deleted.Count: 0 },
+            "shortcuts" => SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(t) is { Items.Count: 0, Deleted.Count: 0 },
+            _ => false,
+        };
+    }
+
+    /// <summary>Combines this PC's copy and GitHub's copy of a mergeable section. Deletions on either side are kept.</summary>
+    private static string MergeText(string section, string local, string remote) => section switch
+    {
+        "notes" => JsonSerializer.Serialize(SyncMerge.Merge(SyncMerge.Parse<Note>(local), SyncMerge.Parse<Note>(remote), n => n.Id, n => n.UpdatedUtc)),
+        "shortcuts" => JsonSerializer.Serialize(SyncMerge.Merge(
+            SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(local), SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(remote), s => s.Id, s => s.UpdatedUtc)),
+        _ => throw new InvalidOperationException($"{section} cannot be merged."),
+    };
 
     private static void Record(SyncConfig config, string section, string localHash, string remoteSha)
     {
@@ -787,14 +812,18 @@ public sealed class DataSync
             ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)),
         };
         if (sha != null) body["sha"] = sha;
-        var (_, result) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, path), body);
+        var (status, result) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, path), body);
+        if (status == HttpStatusCode.Conflict)
+            throw new InvalidOperationException("GitHub changed this file while Smoke was saving it. Smoke tries again on the next sync.");
+        if (status is not HttpStatusCode.OK and not HttpStatusCode.Created)
+            throw new InvalidOperationException($"GitHub did not save {path} (answer {(int)status}).");
         return result.GetProperty("content").GetProperty("sha").GetString()!;
     }
 
     private string Export(string section) => section switch
     {
-        "notes" => JsonSerializer.Serialize(_notes.GetAll().ToList()),
-        "shortcuts" => JsonSerializer.Serialize(_shortcuts.GetAll().ToList()),
+        "notes" => JsonSerializer.Serialize(_notes.Snapshot()),
+        "shortcuts" => JsonSerializer.Serialize(_shortcuts.Snapshot()),
         _ => KvStore.Get(section).Value.GetRawText(),
     };
 
@@ -803,30 +832,11 @@ public sealed class DataSync
         switch (section)
         {
             case "notes":
-            {
-                var notes = JsonSerializer.Deserialize<List<Note>>(text) ?? new List<Note>();
-                var have = _notes.GetAll().Select(n => n.Id).ToHashSet();
-                foreach (var n in notes)
-                {
-                    if (have.Contains(n.Id)) _notes.Upsert(n.Id, n);
-                    else _notes.AddWithId(n);
-                }
+                _notes.ReplaceFromSync(SyncMerge.Parse<Note>(text));
                 break;
-            }
             case "shortcuts":
-            {
-                var shortcuts = JsonSerializer.Deserialize<List<Smoke.Shortcuts.Shortcut>>(text) ?? new List<Smoke.Shortcuts.Shortcut>();
-                var have = _shortcuts.GetAll().Select(s => s.Id).ToHashSet();
-                foreach (var s in shortcuts)
-                {
-                    try
-                    {
-                        if (have.Contains(s.Id)) _shortcuts.Update(s.Id, s); else _shortcuts.AddWithId(s);
-                    }
-                    catch { /* skip shortcuts that no longer validate */ }
-                }
+                _shortcuts.ReplaceFromSync(SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(text));
                 break;
-            }
             default:
                 KvStore.Put(section, JsonSerializer.Deserialize<JsonElement>(text));
                 break;

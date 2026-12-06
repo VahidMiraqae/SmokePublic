@@ -20,13 +20,48 @@ public sealed class Note
 public sealed class NotesStore
 {
     private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "notes.json");
+    private static readonly string DeletedPath = Path.Combine(Smoke.Data.AppDir.Root, "notes-deleted.json");
 
     private readonly object _lock = new();
     private readonly List<Note> _items;
+    private readonly List<Smoke.Sync.Tombstone> _deleted;
 
     public NotesStore()
     {
         _items = JsonFile.LoadOrDefault(StorePath, () => new List<Note>());
+        _deleted = JsonFile.LoadOrDefault(DeletedPath, () => new List<Smoke.Sync.Tombstone>());
+    }
+
+    /// <summary>The notes and the deletions made, for the sync.</summary>
+    public Smoke.Sync.Snapshot<Note> Snapshot()
+    {
+        lock (_lock)
+            return new Smoke.Sync.Snapshot<Note>
+            {
+                Items = _items.Select(Clone).ToList(),
+                Deleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList(),
+            };
+    }
+
+    /// <summary>Replaces the notes and deletions with the merged copy from the sync.</summary>
+    public void ReplaceFromSync(Smoke.Sync.Snapshot<Note> snapshot)
+    {
+        lock (_lock)
+        {
+            var beforeItems = _items.Select(Clone).ToList();
+            var beforeDeleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList();
+            _items.Clear();
+            _items.AddRange(snapshot.Items.Select(Clone));
+            _deleted.Clear();
+            _deleted.AddRange(snapshot.Deleted);
+            try { Save(); }
+            catch
+            {
+                _items.Clear(); _items.AddRange(beforeItems);
+                _deleted.Clear(); _deleted.AddRange(beforeDeleted);
+                throw;
+            }
+        }
     }
 
     public IReadOnlyList<Note> GetAll()
@@ -71,6 +106,8 @@ public sealed class NotesStore
             var note = _items.FirstOrDefault(n => n.Id == id);
             if (note == null) return false;
             var entry = TrashStore.Add("note", Label(note), note);
+            var tombstone = new Smoke.Sync.Tombstone { Id = note.Id, Utc = DateTime.UtcNow };
+            _deleted.Add(tombstone);
             try
             {
                 _items.Remove(note);
@@ -79,6 +116,7 @@ public sealed class NotesStore
             catch
             {
                 _items.Add(note);
+                _deleted.Remove(tombstone);
                 TrashStore.Remove(entry.Id);
                 throw;
             }
@@ -86,39 +124,35 @@ public sealed class NotesStore
         }
     }
 
-    /// <summary>Adds a note that came from another PC and keeps its id, so the same note is not added twice. An id already present is left alone.</summary>
-    public void AddWithId(Note input)
-    {
-        lock (_lock)
-        {
-            if (string.IsNullOrEmpty(input.Id)) input.Id = Guid.NewGuid().ToString("N");
-            if (_items.Any(n => n.Id == input.Id)) return;
-            var note = new Note
-            {
-                Id = input.Id,
-                Title = input.Title ?? string.Empty,
-                Body = input.Body ?? string.Empty,
-                Pinned = input.Pinned,
-                Images = input.Images ?? new(),
-                UpdatedUtc = input.UpdatedUtc,
-            };
-            _items.Add(note);
-            try { Save(); }
-            catch { _items.Remove(note); throw; }
-        }
-    }
-
-    /// <summary>Puts a deleted note back. A note whose id is already present is not added twice.</summary>
+    /// <summary>Puts a deleted note back. A note whose id is already present is not added twice. It is marked as edited now, so the restore reaches the other PCs over an earlier deletion.</summary>
     public void Restore(Note note)
     {
         lock (_lock)
         {
             if (_items.Any(n => n.Id == note.Id)) return;
+            var tombstone = _deleted.FirstOrDefault(t => t.Id == note.Id);
+            note.UpdatedUtc = DateTime.UtcNow;
             _items.Add(note);
+            if (tombstone != null) _deleted.Remove(tombstone);
             try { Save(); }
-            catch { _items.Remove(note); throw; }
+            catch
+            {
+                _items.Remove(note);
+                if (tombstone != null) _deleted.Add(tombstone);
+                throw;
+            }
         }
     }
+
+    private static Note Clone(Note n) => new()
+    {
+        Id = n.Id,
+        Title = n.Title ?? string.Empty,
+        Body = n.Body ?? string.Empty,
+        Pinned = n.Pinned,
+        Images = n.Images ?? new(),
+        UpdatedUtc = n.UpdatedUtc,
+    };
 
     private static string Label(Note note)
     {
@@ -132,5 +166,6 @@ public sealed class NotesStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
         JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items));
+        JsonFile.WriteAtomic(DeletedPath, JsonSerializer.Serialize(_deleted));
     }
 }
