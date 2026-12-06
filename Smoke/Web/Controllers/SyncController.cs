@@ -1,11 +1,14 @@
 using System.Net.Http;
 using Microsoft.AspNetCore.Mvc;
+using Smoke.Data;
 using Smoke.Sync;
 
 namespace Smoke.Web.Controllers;
 
 public sealed record SyncSectionsRequest(List<string>? Sections);
 public sealed record SyncConnectRequest(string? Target);
+public sealed record SyncNameRequest(string? Name);
+public sealed record SyncResolveRequest(string? Section, bool UseGitHub);
 
 /// <summary>Keeps chosen data sections in a private GitHub repository, using the GitHub login already on this PC.</summary>
 [ApiController]
@@ -42,6 +45,71 @@ public class SyncController : ControllerBase
     [HttpPost("/api/sync/signin")]
     public Task<IActionResult> SignIn() => Run(DataSync.SignInAsync);
 
+    [HttpPost("/api/sync/resolve")]
+    public Task<IActionResult> Resolve([FromBody] SyncResolveRequest r) =>
+        Run(() => _sync.ResolveAsync(r.Section ?? string.Empty, r.UseGitHub));
+
+    /// <summary>The workspaces of the connected GitHub account, and which of them this PC has loaded.</summary>
+    [HttpGet("/api/sync/workspaces")]
+    public async Task<IActionResult> RemoteWorkspaces()
+    {
+        try
+        {
+            var items = await _sync.ListWorkspacesAsync();
+            var active = DataWorkspaces.ActiveRemoteId;
+            return Ok(new
+            {
+                items = items.Select(w => new
+                {
+                    id = w.Id,
+                    name = w.Name,
+                    active = w.Id == active,
+                    loaded = DataWorkspaces.FindByRemoteId(w.Id) is not null,
+                }),
+            });
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+        catch (HttpRequestException ex) { return StatusCode(502, new { error = new { message = ex.Message } }); }
+    }
+
+    /// <summary>Loads a GitHub workspace on this PC, then restarts Smoke into it.</summary>
+    [HttpPost("/api/sync/workspaces/{id}/load")]
+    public async Task<IActionResult> Load(string id)
+    {
+        var result = await RunThenRestart(() => _sync.LoadAsync(id));
+        return result;
+    }
+
+    /// <summary>Creates an empty GitHub workspace and loads it on this PC.</summary>
+    [HttpPost("/api/sync/workspaces")]
+    public async Task<IActionResult> Create([FromBody] SyncNameRequest r) =>
+        await RunThenRestart(() => _sync.CreateAsync(r.Name ?? string.Empty));
+
+    /// <summary>Publishes this PC's active workspace as a new GitHub workspace.</summary>
+    [HttpPost("/api/sync/workspaces/publish")]
+    public Task<IActionResult> Publish([FromBody] SyncNameRequest r) =>
+        Run(() => _sync.PublishAsync(r.Name ?? string.Empty));
+
+    [HttpPut("/api/sync/workspaces/{id}")]
+    public Task<IActionResult> Rename(string id, [FromBody] SyncNameRequest r) =>
+        Run(() => _sync.RenameAsync(id, r.Name ?? string.Empty));
+
+    [HttpDelete("/api/sync/workspaces/{id}")]
+    public Task<IActionResult> Delete(string id) =>
+        Run(() => _sync.DeleteAsync(id));
+
+    private async Task<IActionResult> RunThenRestart(Func<Task<string>> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
+        catch (HttpRequestException ex) { return StatusCode(502, new { error = new { message = ex.Message } }); }
+        App.RestartSmoke();
+        return Ok(State());
+    }
+
     private async Task<IActionResult> Run(Func<Task> action)
     {
         try
@@ -61,7 +129,8 @@ public class SyncController : ControllerBase
             gitInstalled = DataSync.GitInstalled(),
             connected = !string.IsNullOrEmpty(config.Owner),
             login = config.Owner,
-            config.Repo,
+            repo = DataWorkspaces.SyncRepo,
+            linked = DataWorkspaces.ActiveRemoteId != null,
             config.Sections,
             config.LastSync,
             conflicts = _sync.Conflicts,

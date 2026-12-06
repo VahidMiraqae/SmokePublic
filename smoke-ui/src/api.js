@@ -205,6 +205,17 @@ export const syncApi = {
   connect: (target) => request(backends.smoke, '/api/sync/connect', { method: 'POST', body: JSON.stringify({ target }) }),
   disconnect: () => request(backends.smoke, '/api/sync/disconnect', { method: 'POST' }),
   signIn: () => request(backends.smoke, '/api/sync/signin', { method: 'POST' }),
+  resolve: (section, useGitHub) =>
+    request(backends.smoke, '/api/sync/resolve', { method: 'POST', body: JSON.stringify({ section, useGitHub }) }),
+  workspaces: () => request(backends.smoke, '/api/sync/workspaces'),
+  loadWorkspace: (id) => request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}/load`, { method: 'POST' }),
+  createWorkspace: (name) =>
+    request(backends.smoke, '/api/sync/workspaces', { method: 'POST', body: JSON.stringify({ name }) }),
+  publishWorkspace: (name) =>
+    request(backends.smoke, '/api/sync/workspaces/publish', { method: 'POST', body: JSON.stringify({ name }) }),
+  renameWorkspace: (id, name) =>
+    request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  deleteWorkspace: (id) => request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
 export const notificationsApi = {

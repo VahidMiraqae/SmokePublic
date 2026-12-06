@@ -57,6 +57,6 @@ public class WorkspacesController : ControllerBase
     {
         active = DataWorkspaces.ActiveId,
         activeName = DataWorkspaces.ActiveName,
-        items = DataWorkspaces.All().Select(w => new { id = w.Id, name = w.Name, repo = DataWorkspaces.SyncRepoName(w.Id, w.Name) }),
+        items = DataWorkspaces.All().Select(w => new { id = w.Id, name = w.Name, linked = w.RemoteId != null }),
     };
 }

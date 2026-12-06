@@ -7,6 +7,8 @@ public sealed class DataWorkspace
 {
     public string Id { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    /// <summary>Id of this workspace's folder in the GitHub data repository, or null when it is not linked to one.</summary>
+    public string? RemoteId { get; set; }
 }
 
 /// <summary>
@@ -20,9 +22,13 @@ public static class DataWorkspaces
     private const int MaxNameLength = 50;
     private static readonly object Lock = new();
 
+    /// <summary>The one GitHub repository that holds every workspace of the account.</summary>
+    public const string SyncRepo = "smoke-data";
+
     internal sealed class Registry
     {
         public string Active { get; set; } = DefaultId;
+        public string? DefaultRemoteId { get; set; }
         public List<DataWorkspace> Items { get; set; } = new();
     }
 
@@ -80,16 +86,84 @@ public static class DataWorkspaces
         _activeName = IsDefault(id) ? "Default" : reg.Items.FirstOrDefault(i => i.Id == id)?.Name ?? "Default";
     }
 
-    /// <summary>GitHub repository used by sync for a workspace. The Default workspace keeps smoke-data.</summary>
-    public static string SyncRepoName(string id, string name) =>
-        IsDefault(id) ? "smoke-data" : "smoke-data-" + Slug(name);
-
-    private static string Slug(string name)
+    /// <summary>GitHub id of the active workspace, or null when it is not linked to one yet.</summary>
+    public static string? ActiveRemoteId
     {
-        var chars = name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
-        var slug = new string(chars).Trim('-');
-        while (slug.Contains("--")) slug = slug.Replace("--", "-");
-        return slug.Length == 0 ? "workspace" : slug;
+        get
+        {
+            lock (Lock)
+            {
+                var reg = Load();
+                return IsDefault(ActiveId) ? reg.DefaultRemoteId : reg.Items.FirstOrDefault(i => i.Id == ActiveId)?.RemoteId;
+            }
+        }
+    }
+
+    /// <summary>Links a local workspace to a GitHub workspace folder, or unlinks it when remoteId is null.</summary>
+    public static void SetRemoteId(string id, string? remoteId)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            if (IsDefault(id)) reg.DefaultRemoteId = remoteId;
+            else Find(reg, id).RemoteId = remoteId;
+            Save(reg);
+        }
+    }
+
+    /// <summary>The local workspace linked to a GitHub workspace folder, or null when this PC has not loaded it.</summary>
+    public static DataWorkspace? FindByRemoteId(string remoteId)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            if (reg.DefaultRemoteId == remoteId) return Copy(new DataWorkspace { Id = DefaultId, Name = "Default", RemoteId = remoteId });
+            var item = reg.Items.FirstOrDefault(i => i.RemoteId == remoteId);
+            return item is null ? null : Copy(item);
+        }
+    }
+
+    /// <summary>Adds a local workspace for a GitHub workspace this PC has not loaded before. A name already in use gets a number.</summary>
+    public static DataWorkspace AddLinked(string name, string remoteId)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            var clean = Clean(name);
+            var unique = clean;
+            for (var n = 2; Taken(reg, unique, null); n++) unique = $"{clean} ({n})";
+            var item = new DataWorkspace { Id = Guid.NewGuid().ToString("N"), Name = unique, RemoteId = remoteId };
+            reg.Items.Add(item);
+            Save(reg);
+            return Copy(item);
+        }
+    }
+
+    /// <summary>Shows a new name for the local workspace linked to a GitHub workspace, if this PC has it.</summary>
+    public static void RenameLinked(string remoteId, string name)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            var item = reg.Items.FirstOrDefault(i => i.RemoteId == remoteId);
+            if (item is null) return;
+            var clean = Clean(name);
+            if (Taken(reg, clean, item.Id)) return;
+            item.Name = clean;
+            Save(reg);
+        }
+    }
+
+    /// <summary>Forgets the link for a GitHub workspace on this PC. The local data stays.</summary>
+    public static void UnlinkRemote(string remoteId)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            if (reg.DefaultRemoteId == remoteId) reg.DefaultRemoteId = null;
+            foreach (var item in reg.Items.Where(i => i.RemoteId == remoteId)) item.RemoteId = null;
+            Save(reg);
+        }
     }
 
     public static List<DataWorkspace> All()
@@ -175,16 +249,18 @@ public static class DataWorkspaces
 
     private static void EnsureUniqueName(Registry reg, string name, string? exceptId)
     {
-        var taken = string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase) && exceptId is null
-            || reg.Items.Any(i => i.Id != exceptId && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (taken) throw new ArgumentException($"A workspace named '{name}' already exists.");
+        if (Taken(reg, name, exceptId)) throw new ArgumentException($"A workspace named '{name}' already exists.");
     }
 
+    private static bool Taken(Registry reg, string name, string? exceptId) =>
+        string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase) && exceptId is null
+        || reg.Items.Any(i => i.Id != exceptId && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+
     private static IEnumerable<DataWorkspace> Ordered(Registry reg) =>
-        new[] { new DataWorkspace { Id = DefaultId, Name = "Default" } }
+        new[] { new DataWorkspace { Id = DefaultId, Name = "Default", RemoteId = reg.DefaultRemoteId } }
             .Concat(reg.Items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase));
 
-    private static DataWorkspace Copy(DataWorkspace i) => new() { Id = i.Id, Name = i.Name };
+    private static DataWorkspace Copy(DataWorkspace i) => new() { Id = i.Id, Name = i.Name, RemoteId = i.RemoteId };
 
     private static Registry Load()
     {

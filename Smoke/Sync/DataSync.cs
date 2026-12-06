@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -13,7 +14,23 @@ namespace Smoke.Sync;
 
 public sealed record GitHubAccount(string Login, string Target);
 
-/// <summary>The connected account and the chosen sections. Stored in the KvStore under "sync".</summary>
+/// <summary>A workspace in the shared data repository's workspace list.</summary>
+public sealed class RemoteWorkspace
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>The workspace list, stored as workspaces.json at the root of the data repository.</summary>
+internal sealed class RemoteRegistry
+{
+    public List<RemoteWorkspace> Workspaces { get; set; } = new();
+}
+
+/// <summary>What to do with a section the first time this PC links it. Anything that could lose data is a choice.</summary>
+public enum FirstLinkAction { Nothing, TakeGitHub, PushLocal, Merge, Choose }
+
+/// <summary>The account and the chosen sections of one workspace. Stored in that workspace's KvStore under "sync".</summary>
 public sealed class SyncConfig
 {
     public List<string> Sections { get; set; } = new();
@@ -21,7 +38,8 @@ public sealed class SyncConfig
     public string? Owner { get; set; }
     /// <summary>Credential Manager target that holds the connected account's token.</summary>
     public string? Target { get; set; }
-    public string Repo { get; set; } = DataWorkspaces.SyncRepoName(DataWorkspaces.ActiveId, DataWorkspaces.ActiveName);
+    /// <summary>Only set on a workspace that synced to its own repository before the shared repository. Migration clears it.</summary>
+    public string? Repo { get; set; }
     public string? LastSync { get; set; }
     public Dictionary<string, SectionState> States { get; set; } = new();
 }
@@ -34,16 +52,19 @@ public sealed class SectionState
 }
 
 /// <summary>
-/// Keeps chosen sections in a private GitHub repository, one JSON file per section, in step with this PC.
-/// The token comes from the GitHub login already on this PC (Windows Credential Manager). The Vault is never synced.
+/// Keeps chosen sections in one private GitHub repository. Every workspace of the account is a folder in it,
+/// listed in workspaces.json, and each PC loads one of them. The token comes from the GitHub login already on
+/// this PC (Windows Credential Manager). The Vault is never synced.
 /// </summary>
 public sealed class DataSync
 {
     public const string ConfigKey = "sync";
     private const string Api = "https://api.github.com";
     private const string NoGit = "Git is not installed. Install Git for Windows from https://git-scm.com, then try again.";
+    private const string RegistryFile = "workspaces.json";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly JsonSerializerOptions RegistryOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     private static readonly Dictionary<string, (string Label, string Description)> Labels = new()
     {
@@ -84,7 +105,7 @@ public sealed class DataSync
         _shortcuts = shortcuts;
     }
 
-    /// <summary>Sections changed on both sides in the last run. They are reported and not overwritten.</summary>
+    /// <summary>Sections changed on both sides, or first linked with differing content. They are reported and not overwritten.</summary>
     public List<string> Conflicts { get; private set; } = new();
 
     /// <summary>Why the last run failed, or null.</summary>
@@ -163,10 +184,10 @@ public sealed class DataSync
         try
         {
             var config = LoadConfig();
-            var (status, _) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{config.Repo}");
+            var (status, _) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{DataWorkspaces.SyncRepo}");
             if (status == HttpStatusCode.NotFound)
                 await Call(token, HttpMethod.Post, "/user/repos",
-                    new { name = config.Repo, description = "Smoke data sync", @private = true, auto_init = true });
+                    new { name = DataWorkspaces.SyncRepo, description = "Smoke data sync", @private = true, auto_init = true });
             config.Owner = owner;
             config.Target = target;
             config.States = new();
@@ -211,8 +232,9 @@ public sealed class DataSync
     }
 
     /// <summary>
-    /// Brings every chosen section up to date with its GitHub file. Runs on a timer and after each change to the settings.
-    /// A change on one side is copied to the other. A section changed on both sides is listed in Conflicts and left alone.
+    /// Brings every chosen section of the active workspace up to date with its folder in the data repository.
+    /// Runs on a timer and after each change to the settings. A change on one side is copied to the other.
+    /// A section changed on both sides is listed in Conflicts and left alone until the user picks a side.
     /// </summary>
     public async Task SyncAsync()
     {
@@ -220,25 +242,44 @@ public sealed class DataSync
         try
         {
             var config = LoadConfig();
-            if (string.IsNullOrEmpty(config.Owner) || config.Sections.Count == 0) return;
+            if (string.IsNullOrEmpty(config.Owner)) return;
             if (string.IsNullOrEmpty(config.Target))
             {
                 LastError = "This PC is not linked to a GitHub login. Disconnect, then connect again.";
                 return;
             }
             var token = TokenFor(config.Target);
-            var conflicts = new List<string>();
+            var owner = config.Owner;
+            await MigrateAsync(config, token);
 
+            var remoteId = DataWorkspaces.ActiveRemoteId;
+            if (remoteId is null)
+            {
+                Conflicts = new();
+                LastError = "This workspace is not linked to a GitHub workspace yet. Load one or publish this one in Backup.";
+                return;
+            }
+            var (items, _) = await ReadRegistryAsync(token, owner);
+            if (items.All(i => i.Id != remoteId))
+            {
+                Conflicts = new();
+                LastError = "This workspace was deleted on GitHub. Load another one in Backup.";
+                return;
+            }
+            if (config.Sections.Count == 0) return;
+
+            var conflicts = new List<string>();
             foreach (var section in config.Sections.Where(s => !LocalOnly(s)))
             {
                 var local = Export(section);
                 var localHash = Hash(local);
-                var (status, file) = await Call(token, HttpMethod.Get, ContentsPath(config, section));
+                var path = SectionPath(remoteId, section);
+                var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, path));
                 config.States.TryGetValue(section, out var state);
 
                 if (status == HttpStatusCode.NotFound)
                 {
-                    var sha = await PutFile(token, config, section, local, null);
+                    var sha = await PutFile(token, owner, path, local, null, $"Smoke sync: {section}");
                     Record(config, section, localHash, sha);
                     continue;
                 }
@@ -248,9 +289,13 @@ public sealed class DataSync
 
                 if (state is null)
                 {
-                    // First link on this PC: GitHub's copy is taken unless the two already match.
-                    if (Hash(remoteText) != localHash) Import(section, remoteText);
-                    Record(config, section, Hash(Export(section)), remoteSha);
+                    var action = FirstLink(section, local, remoteText);
+                    if (action == FirstLinkAction.Choose)
+                    {
+                        conflicts.Add(section);
+                        continue;
+                    }
+                    await Adopt(token, owner, config, section, path, action, local, remoteText, remoteSha);
                     continue;
                 }
 
@@ -260,7 +305,7 @@ public sealed class DataSync
 
                 if (!remoteChanged)
                 {
-                    var sha = await PutFile(token, config, section, local, remoteSha);
+                    var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
                     Record(config, section, localHash, sha);
                 }
                 else if (!localChanged)
@@ -282,6 +327,346 @@ public sealed class DataSync
         }
         finally { Gate.Release(); }
     }
+
+    /// <summary>
+    /// Decides a section the first time this PC links it, from the two texts alone. Only the Choose case needs the user.
+    /// A side that is empty never overwrites the other, and notes and shortcuts are merged by id.
+    /// </summary>
+    public static FirstLinkAction FirstLink(string section, string local, string remote)
+    {
+        if (Hash(local) == Hash(remote)) return FirstLinkAction.Nothing;
+        if (IsEmpty(remote)) return FirstLinkAction.PushLocal;
+        if (IsEmpty(local)) return FirstLinkAction.TakeGitHub;
+        return Mergeable(section) ? FirstLinkAction.Merge : FirstLinkAction.Choose;
+    }
+
+    /// <summary>Settles a section that was listed as a conflict: keeps GitHub's copy or this PC's copy.</summary>
+    public async Task ResolveAsync(string section, bool useGitHub)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            var (token, owner) = Account(config);
+            var remoteId = DataWorkspaces.ActiveRemoteId ?? throw new InvalidOperationException("This workspace is not linked to GitHub.");
+            if (!config.Sections.Contains(section)) throw new InvalidOperationException("That section is not synced.");
+
+            var path = SectionPath(remoteId, section);
+            var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, path));
+            var remoteSha = status == HttpStatusCode.NotFound ? null : file.GetProperty("sha").GetString();
+            if (useGitHub && remoteSha != null)
+            {
+                Import(section, Decode(file));
+                Record(config, section, Hash(Export(section)), remoteSha);
+            }
+            else
+            {
+                var local = Export(section);
+                var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
+                Record(config, section, Hash(local), sha);
+            }
+            Conflicts = Conflicts.Where(c => c != section).ToList();
+            LastError = null;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>The GitHub workspaces of the connected account.</summary>
+    public async Task<List<RemoteWorkspace>> ListWorkspacesAsync()
+    {
+        var (token, owner) = Account(LoadConfig());
+        var (items, _) = await ReadRegistryAsync(token, owner);
+        return items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Makes a GitHub workspace the one this PC uses. A workspace already loaded here is opened. Otherwise a local
+    /// workspace is created and its sections are filled from GitHub by the first sync, so nothing is overwritten.
+    /// Returns the local workspace id. The caller restarts Smoke into it.
+    /// </summary>
+    public async Task<string> LoadAsync(string remoteId)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            var (token, owner) = Account(config);
+            var (items, _) = await ReadRegistryAsync(token, owner);
+            var remote = items.FirstOrDefault(i => i.Id == remoteId) ?? throw new InvalidOperationException("That workspace is not on GitHub.");
+
+            var loaded = DataWorkspaces.FindByRemoteId(remoteId);
+            if (loaded is not null)
+            {
+                DataWorkspaces.SetActive(loaded.Id);
+                return loaded.Id;
+            }
+
+            var local = DataWorkspaces.AddLinked(remote.Name, remoteId);
+            var sections = (await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections"))
+                .Select(f => Path.GetFileNameWithoutExtension(f.Name))
+                .Where(s => s.Length > 0 && !LocalOnly(s))
+                .ToList();
+            WriteConfigFor(local.Id, new SyncConfig { Owner = owner, Target = config.Target, Sections = sections });
+            DataWorkspaces.SetActive(local.Id);
+            return local.Id;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Creates an empty GitHub workspace and loads it on this PC.</summary>
+    public async Task<string> CreateAsync(string name)
+    {
+        string id;
+        await Gate.WaitAsync();
+        try
+        {
+            var (token, owner) = Account(LoadConfig());
+            id = await AddRemoteAsync(token, owner, CleanName(name), uniquify: false);
+        }
+        finally { Gate.Release(); }
+        return await LoadAsync(id);
+    }
+
+    /// <summary>Publishes this PC's active workspace as a new GitHub workspace and syncs it.</summary>
+    public async Task PublishAsync(string name)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            var (token, owner) = Account(config);
+            if (DataWorkspaces.ActiveRemoteId is not null) throw new InvalidOperationException("This workspace is already linked to GitHub.");
+            var id = await AddRemoteAsync(token, owner, CleanName(name), uniquify: false);
+            DataWorkspaces.SetRemoteId(DataWorkspaces.ActiveId, id);
+            config.States = new();
+            config.LastSync = null;
+            SaveConfig(config);
+            Conflicts = new();
+            LastError = null;
+        }
+        finally { Gate.Release(); }
+        await SyncAsync();
+    }
+
+    /// <summary>Renames a GitHub workspace, and the local workspace that is linked to it.</summary>
+    public async Task RenameAsync(string remoteId, string name)
+    {
+        var clean = CleanName(name);
+        await Gate.WaitAsync();
+        try
+        {
+            var (token, owner) = Account(LoadConfig());
+            await WriteRegistryAsync(token, owner, items =>
+            {
+                var item = items.FirstOrDefault(i => i.Id == remoteId) ?? throw new InvalidOperationException("That workspace is not on GitHub.");
+                if (items.Any(i => i.Id != remoteId && string.Equals(i.Name, clean, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException($"A workspace named '{clean}' already exists on GitHub.");
+                if (item.Name == clean) return false;
+                item.Name = clean;
+                return true;
+            });
+            DataWorkspaces.RenameLinked(remoteId, clean);
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Removes a GitHub workspace from the list and deletes its files. It disappears for every PC; a PC that has it
+    /// loaded reports that it was deleted. The local data on this PC is kept.
+    /// </summary>
+    public async Task DeleteAsync(string remoteId)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var (token, owner) = Account(LoadConfig());
+            await WriteRegistryAsync(token, owner, items => items.RemoveAll(i => i.Id == remoteId) > 0);
+            foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections"))
+                await DeleteFileAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections/{file.Name}", file.Sha);
+            DataWorkspaces.UnlinkRemote(remoteId);
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Moves 1.6 data into the shared layout. The first upgraded PC creates the workspace list and moves Default's
+    /// sections/ from the repository root into workspaces/default. A workspace that had its own repository
+    /// (smoke-data-&lt;name&gt;) is copied in as a new workspace. Old repositories are not deleted.
+    /// </summary>
+    private static async Task MigrateAsync(SyncConfig config, string token)
+    {
+        if (string.IsNullOrEmpty(config.Repo)) return;
+        var owner = config.Owner!;
+        var (items, _) = await ReadRegistryAsync(token, owner);
+
+        if (config.Repo == DataWorkspaces.SyncRepo)
+        {
+            if (DataWorkspaces.ActiveId == DataWorkspaces.DefaultId && items.Count == 0)
+            {
+                await WriteRegistryAsync(token, owner, list =>
+                {
+                    list.Add(new RemoteWorkspace { Id = DataWorkspaces.DefaultId, Name = "Default" });
+                    return true;
+                });
+                DataWorkspaces.SetRemoteId(DataWorkspaces.DefaultId, DataWorkspaces.DefaultId);
+                foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, "sections"))
+                    await CopyFileAsync(token, owner, DataWorkspaces.SyncRepo, $"sections/{file.Name}",
+                        SectionPath(DataWorkspaces.DefaultId, Path.GetFileNameWithoutExtension(file.Name)), deleteSource: true);
+            }
+        }
+        else
+        {
+            var id = DataWorkspaces.ActiveRemoteId ?? await AddRemoteAsync(token, owner, DataWorkspaces.ActiveName, uniquify: true);
+            DataWorkspaces.SetRemoteId(DataWorkspaces.ActiveId, id);
+            foreach (var file in await ListFilesAsync(token, owner, config.Repo, "sections"))
+                await CopyFileAsync(token, owner, config.Repo, $"sections/{file.Name}",
+                    SectionPath(id, Path.GetFileNameWithoutExtension(file.Name)), deleteSource: false);
+        }
+
+        config.Repo = null;
+        SaveConfig(config);
+    }
+
+    private static string SectionPath(string remoteId, string section) => $"workspaces/{remoteId}/sections/{section}.json";
+
+    private static string Contents(string owner, string repo, string path) => $"/repos/{owner}/{repo}/contents/{path}";
+
+    private static (string Token, string Owner) Account(SyncConfig config)
+    {
+        if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target))
+            throw new InvalidOperationException("Connect a GitHub account first.");
+        return (TokenFor(config.Target), config.Owner);
+    }
+
+    private static string CleanName(string? name)
+    {
+        var clean = (name ?? string.Empty).Trim();
+        if (clean.Length == 0) throw new InvalidOperationException("Name is required.");
+        if (clean.Length > 50) throw new InvalidOperationException("Name must be at most 50 characters.");
+        return clean;
+    }
+
+    private static async Task<(List<RemoteWorkspace> Items, string? Sha)> ReadRegistryAsync(string token, string owner)
+    {
+        var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile));
+        if (status == HttpStatusCode.NotFound) return (new List<RemoteWorkspace>(), null);
+        var registry = JsonSerializer.Deserialize<RemoteRegistry>(Decode(file), RegistryOptions) ?? new RemoteRegistry();
+        var items = registry.Workspaces.Where(w => !string.IsNullOrEmpty(w.Id)).ToList();
+        return (items, file.GetProperty("sha").GetString());
+    }
+
+    /// <summary>
+    /// Changes the workspace list and writes it back, checked against the sha it was read with. If someone else wrote
+    /// first (409), it reads again and applies the change once more. The change returns false when nothing needs writing.
+    /// </summary>
+    private static async Task WriteRegistryAsync(string token, string owner, Func<List<RemoteWorkspace>, bool> change)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (items, sha) = await ReadRegistryAsync(token, owner);
+            if (!change(items)) return;
+            var body = new Dictionary<string, object?>
+            {
+                ["message"] = "Smoke: workspaces",
+                ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new RemoteRegistry { Workspaces = items }, RegistryOptions))),
+            };
+            if (sha != null) body["sha"] = sha;
+            var (status, _) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile), body);
+            if (status != HttpStatusCode.Conflict) return;
+            if (attempt == 3) throw new InvalidOperationException("The workspace list changed on GitHub at the same time. Try again.");
+        }
+    }
+
+    /// <summary>Adds a workspace to the list and returns its id. With uniquify, a name already in use gets a number.</summary>
+    private static async Task<string> AddRemoteAsync(string token, string owner, string name, bool uniquify)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        await WriteRegistryAsync(token, owner, items =>
+        {
+            var unique = name;
+            for (var n = 2; items.Any(i => string.Equals(i.Name, unique, StringComparison.OrdinalIgnoreCase)); n++)
+            {
+                if (!uniquify) throw new InvalidOperationException($"A workspace named '{name}' already exists on GitHub.");
+                unique = $"{name} ({n})";
+            }
+            items.Add(new RemoteWorkspace { Id = id, Name = unique });
+            return true;
+        });
+        return id;
+    }
+
+    /// <summary>The files in a folder of the repository: name and blob sha. A missing folder has none.</summary>
+    private static async Task<List<(string Name, string Sha)>> ListFilesAsync(string token, string owner, string repo, string folder)
+    {
+        var (status, listing) = await Call(token, HttpMethod.Get, Contents(owner, repo, folder));
+        if (status == HttpStatusCode.NotFound || listing.ValueKind != JsonValueKind.Array) return new();
+        return listing.EnumerateArray()
+            .Where(f => f.GetProperty("type").GetString() == "file" && f.GetProperty("name").GetString()!.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .Select(f => (f.GetProperty("name").GetString()!, f.GetProperty("sha").GetString()!))
+            .ToList();
+    }
+
+    /// <summary>Copies one file inside the repository (or from a legacy repository). The target is overwritten when it exists.</summary>
+    private static async Task CopyFileAsync(string token, string owner, string fromRepo, string fromPath, string toPath, bool deleteSource)
+    {
+        var (_, source) = await Call(token, HttpMethod.Get, Contents(owner, fromRepo, fromPath));
+        var text = Decode(source);
+        var sourceSha = source.GetProperty("sha").GetString()!;
+        var (targetStatus, target) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, toPath));
+        var targetSha = targetStatus == HttpStatusCode.NotFound ? null : target.GetProperty("sha").GetString();
+        await PutFile(token, owner, toPath, text, targetSha, $"Smoke: move {fromPath}");
+        if (deleteSource) await DeleteFileAsync(token, owner, fromRepo, fromPath, sourceSha);
+    }
+
+    private static async Task DeleteFileAsync(string token, string owner, string repo, string path, string sha)
+    {
+        await Call(token, HttpMethod.Delete, Contents(owner, repo, path),
+            new Dictionary<string, object?> { ["message"] = "Smoke: remove", ["sha"] = sha });
+    }
+
+    /// <summary>Applies the first-link decision to one section.</summary>
+    private async Task Adopt(string token, string owner, SyncConfig config, string section, string path,
+        FirstLinkAction action, string local, string remoteText, string remoteSha)
+    {
+        switch (action)
+        {
+            case FirstLinkAction.TakeGitHub:
+                Import(section, remoteText);
+                Record(config, section, Hash(Export(section)), remoteSha);
+                break;
+            case FirstLinkAction.Merge:
+            {
+                Import(section, remoteText);
+                var merged = Export(section);
+                var sha = Hash(merged) == Hash(remoteText)
+                    ? remoteSha
+                    : await PutFile(token, owner, path, merged, remoteSha, $"Smoke sync: {section}");
+                Record(config, section, Hash(merged), sha);
+                break;
+            }
+            case FirstLinkAction.PushLocal:
+            {
+                var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
+                Record(config, section, Hash(local), sha);
+                break;
+            }
+            default:
+                Record(config, section, Hash(local), remoteSha);
+                break;
+        }
+    }
+
+    /// <summary>Writes a workspace's sync settings before Smoke switches into it, so the first sync there already knows the account.</summary>
+    private static void WriteConfigFor(string workspaceId, SyncConfig config)
+    {
+        var dir = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data");
+        Directory.CreateDirectory(dir);
+        JsonFile.WriteAtomic(Path.Combine(dir, ConfigKey + ".json"), JsonSerializer.Serialize(config));
+    }
+
+    private static bool Mergeable(string section) => section is "notes" or "shortcuts";
+
+    private static bool IsEmpty(string text) => text.Trim() is "" or "null" or "[]" or "{}";
 
     private static void Record(SyncConfig config, string section, string localHash, string remoteSha)
     {
@@ -305,23 +690,20 @@ public sealed class DataSync
         catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException(NoGit); }
     }
 
-    private static string ContentsPath(SyncConfig config, string section) =>
-        $"/repos/{config.Owner}/{config.Repo}/contents/sections/{section}.json";
-
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string Decode(JsonElement file) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(file.GetProperty("content").GetString()!.Replace("\n", string.Empty)));
 
-    private static async Task<string> PutFile(string token, SyncConfig config, string section, string text, string? sha)
+    private static async Task<string> PutFile(string token, string owner, string path, string text, string? sha, string message)
     {
         var body = new Dictionary<string, object?>
         {
-            ["message"] = $"Smoke sync: {section}",
+            ["message"] = message,
             ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)),
         };
         if (sha != null) body["sha"] = sha;
-        var (_, result) = await Call(token, HttpMethod.Put, ContentsPath(config, section), body);
+        var (_, result) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, path), body);
         return result.GetProperty("content").GetProperty("sha").GetString()!;
     }
 
@@ -363,7 +745,7 @@ public sealed class DataSync
         }
     }
 
-    /// <summary>Calls the GitHub REST API. A 404 is returned to the caller; other failures throw.</summary>
+    /// <summary>Calls the GitHub REST API. A 404 and a 409 (a write that lost a race) are returned to the caller; other failures throw.</summary>
     private static async Task<(HttpStatusCode Status, JsonElement Body)> Call(string token, HttpMethod method, string path, object? body = null)
     {
         using var request = new HttpRequestMessage(method, Api + path);
@@ -374,7 +756,8 @@ public sealed class DataSync
         if (body != null) request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var response = await Http.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
+        if (!response.IsSuccessStatusCode
+            && response.StatusCode is not HttpStatusCode.NotFound and not HttpStatusCode.Conflict)
             throw new InvalidOperationException($"GitHub answered {(int)response.StatusCode}: {(text.Length > 200 ? text[..200] : text)}");
         var json = string.IsNullOrWhiteSpace(text) ? default : JsonSerializer.Deserialize<JsonElement>(text);
         return (response.StatusCode, json);
