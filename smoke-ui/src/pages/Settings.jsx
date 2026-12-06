@@ -114,7 +114,7 @@ function WorkspacesSection() {
       {state.items.map((w) => {
         const key = w.id ?? `remote-${w.remoteId}`
         const isDefault = w.isDefault === true
-        const where = w.github ? (w.local ? 'On GitHub' : 'GitHub only') : 'This PC only'
+        const where = w.github ? (w.local ? 'On GitHub' : 'GitHub only') : state.connected ? 'Not on GitHub' : 'This PC only'
         return (
           <div key={key} className="flex gap-8 items-center">
             {editing === key ? (
@@ -132,10 +132,10 @@ function WorkspacesSection() {
                 {w.local && !w.github && state.connected && (
                   <>
                     <select value={linkTo[key] ?? ''} onChange={(e) => setLinkTo({ ...linkTo, [key]: e.target.value })} disabled={busy} aria-label="GitHub workspace">
-                      <option value="">New GitHub workspace</option>
+                      <option value="">Save as a new GitHub workspace</option>
                       {targets.map((r) => <option key={r.remoteId} value={r.remoteId}>Merge into {r.name}</option>)}
                     </select>
-                    <button className="btn btn-ghost btn-sm" onClick={() => { const id = linkTo[key] || null; link(w, id, targets.find((r) => r.remoteId === id)) }} disabled={busy}>Connect</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => { const id = linkTo[key] || null; link(w, id, targets.find((r) => r.remoteId === id)) }} disabled={busy}>Save to GitHub</button>
                   </>
                 )}
                 {!isDefault && !w.active && (
