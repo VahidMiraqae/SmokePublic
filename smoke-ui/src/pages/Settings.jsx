@@ -3,7 +3,7 @@ import { NavLink, useOutletContext } from 'react-router-dom'
 import { Bug, GitBranch } from 'lucide-react'
 import { homeLink, navGroups, topbarSections } from '../sections.js'
 import UpdatesSection from '../updates/UpdatesSection.jsx'
-import { startupApi, smokeApi, syncApi, workspacesApi } from '../api.js'
+import { startupApi, smokeApi, workspacesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { sectionKey } from '../lib/lanNav.js'
 import PageShell from '../components/PageShell.jsx'
@@ -26,92 +26,8 @@ function ClaudeCodeSetup() {
   )
 }
 
-// Workspaces in the GitHub repository of the connected account. Load and create restart Smoke into the one chosen.
-function GitHubWorkspaces({ onChange }) {
-  const toast = useToast()
-  const [sync, setSync] = useState(null)
-  const [remote, setRemote] = useState(null)
-  const [newName, setNewName] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const refreshRemote = () => syncApi.workspaces().then((r) => setRemote(r.items)).catch((e) => toast(e.message, 'error'))
-
-  useEffect(() => {
-    syncApi.status().then(setSync).catch((e) => toast(e.message, 'error'))
-  }, [])
-
-  useEffect(() => {
-    if (sync?.connected) refreshRemote()
-  }, [sync?.connected])
-
-  // A change that does not restart Smoke: refresh this list, the sync status and the local list.
-  const afterAction = (promise, done) => {
-    setBusy(true)
-    promise
-      .then(async () => {
-        setSync(await syncApi.status())
-        await refreshRemote()
-        onChange()
-        if (done) toast(done, 'success')
-      })
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => setBusy(false))
-  }
-
-  // Loading or creating a workspace restarts Smoke into it.
-  const restartInto = (promise, message) => {
-    setBusy(true)
-    promise.then(() => toast(message, 'success')).catch((e) => { setBusy(false); toast(e.message, 'error') })
-  }
-
-  const loadWs = (w) => restartInto(syncApi.loadWorkspace(w.id), `Restarting Smoke for "${w.name}"…`)
-  const createWs = () => restartInto(syncApi.createWorkspace(newName.trim()), `Restarting Smoke for "${newName.trim()}"…`)
-  const publishWs = () => afterAction(
-    syncApi.publishWorkspace(newName.trim()).then(() => setNewName('')),
-    'Published this workspace to GitHub.',
-  )
-  const renameWs = (w) => {
-    const name = window.prompt('New name for this workspace on GitHub', w.name)
-    if (!name || name.trim() === w.name) return
-    afterAction(syncApi.renameWorkspace(w.id, name.trim()), 'Renamed.')
-  }
-  const deleteWs = (w) => {
-    if (!window.confirm(`Delete "${w.name}" from GitHub? It disappears for every PC, and its data on this PC is deleted too.`)) return
-    afterAction(syncApi.deleteWorkspace(w.id), 'Deleted from GitHub and this PC.')
-  }
-
-  if (!sync?.connected) return null
-
-  return (
-    <section className="settings-section">
-      <h2>Workspaces on GitHub</h2>
-      <div className="hint">
-        Shared by every PC connected to {sync.repo}. Load one to use it on this PC.
-        {!sync.linked && ' This workspace is not linked yet: load one, or publish this one as a new workspace.'}
-      </div>
-
-      {remote && remote.map((w) => (
-        <div key={w.id} className="flex gap-8 items-center">
-          <span style={{ minWidth: 160 }}>{w.name}{w.active ? ' (used on this PC)' : ''}</span>
-          {!w.active && <button className="btn btn-sm" onClick={() => loadWs(w)} disabled={busy}>{w.loaded ? 'Open' : 'Load'}</button>}
-          <button className="btn btn-ghost btn-sm" onClick={() => renameWs(w)} disabled={busy}>Rename</button>
-          {!w.active && <button className="btn btn-ghost btn-sm" onClick={() => deleteWs(w)} disabled={busy}>Delete</button>}
-        </div>
-      ))}
-      {remote && remote.length === 0 && <div className="hint">No workspaces on GitHub yet.</div>}
-
-      <form className="flex gap-8 items-center" onSubmit={(e) => { e.preventDefault(); createWs() }}>
-        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Workspace name" maxLength={50} aria-label="GitHub workspace name" />
-        <button className="btn btn-sm" type="submit" disabled={busy || !newName.trim()}>Create and load</button>
-        {!sync.linked && (
-          <button className="btn btn-sm" type="button" disabled={busy || !newName.trim()} onClick={publishWs}>Publish this workspace</button>
-        )}
-      </form>
-    </section>
-  )
-}
-
-// Data workspaces: separate sets of Smoke data. Switching saves the choice and restarts Smoke.
+// Data workspaces: one list. Each is local data on this PC and, when linked, the same workspace on GitHub.
+// Using a workspace switches to it and restarts Smoke. A workspace that exists only on GitHub is loaded first.
 function WorkspacesSection() {
   const toast = useToast()
   const [state, setState] = useState(null)
@@ -120,18 +36,16 @@ function WorkspacesSection() {
   const [editName, setEditName] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const reload = () => workspacesApi.list().then(setState).catch((e) => toast(e.message, 'error'))
-
   useEffect(() => {
-    reload()
+    workspacesApi.list().then(setState).catch((e) => toast(e.message, 'error'))
   }, [])
 
+  // Every action returns the whole list, so the page shows what the server now has.
   async function run(action, done) {
     if (busy) return
     setBusy(true)
     try {
-      const r = await action()
-      if (r) setState(r)
+      setState(await action())
       if (done) done()
     } catch (e) {
       toast(e.message, 'error')
@@ -145,50 +59,75 @@ function WorkspacesSection() {
     run(() => workspacesApi.create(newName), () => setNewName(''))
   }
 
-  function saveRename(id) {
-    run(() => workspacesApi.rename(id, editName), () => setEditing(null))
+  function saveRename(w) {
+    run(() => workspacesApi.rename(w, editName), () => setEditing(null))
   }
 
   function remove(w) {
-    if (!window.confirm(`Delete the workspace "${w.name}" and all its data on this PC? This cannot be undone.`)) return
-    run(() => workspacesApi.remove(w.id))
+    const text = w.local && w.github
+      ? `Delete "${w.name}" from GitHub and from this PC? Its data on this PC is deleted too.`
+      : w.github
+        ? `Delete "${w.name}" from GitHub? It disappears for every PC.`
+        : `Delete "${w.name}" and its data on this PC? This cannot be undone.`
+    if (!window.confirm(text)) return
+    run(() => workspacesApi.remove(w))
   }
 
+  function publish(w) {
+    run(() => workspacesApi.publish(w), () => toast(`Published "${w.name}" to GitHub.`, 'success'))
+  }
+
+  // Switching restarts Smoke, so the list is not refreshed afterwards.
   function use(w) {
-    if (!window.confirm(`Switch to "${w.name}"? Smoke will restart to load its data.`)) return
-    run(() => workspacesApi.activate(w.id), () => toast(`Restarting Smoke for "${w.name}"…`))
+    const text = w.local
+      ? `Switch to "${w.name}"? Smoke will restart to load its data.`
+      : `Load "${w.name}" on this PC? Smoke will restart to load it.`
+    if (!window.confirm(text)) return
+    setBusy(true)
+    workspacesApi.use(w)
+      .then(() => toast(`Restarting Smoke for "${w.name}"…`, 'success'))
+      .catch((e) => { setBusy(false); toast(e.message, 'error') })
   }
 
   if (!state) return <Loading label="workspaces" />
 
+  const status = state.connected
+    ? `Connected to GitHub as ${state.login}. Workspaces linked to GitHub are shared by every PC on this account.`
+    : 'Not connected to GitHub. Connect on the Backup page to keep workspaces on GitHub.'
+
   return (
-    <>
     <section className="settings-section">
       <h2>Data workspaces</h2>
       <div className="hint">
         Each workspace keeps its own notes, shortcuts, todos, vault, and sync connection. Use one for home and another for work.
-        Active now: <strong>{state.activeName}</strong>.
+        Active now: <strong>{state.activeName}</strong>. {status}
       </div>
+      {state.githubError && <div className="hint">GitHub: {state.githubError}</div>}
 
       {state.items.map((w) => {
-        const active = w.id === state.active
+        const key = w.id ?? `remote-${w.remoteId}`
         const isDefault = w.id === 'default'
+        const where = w.github ? (w.local ? 'On GitHub' : 'GitHub only') : 'This PC only'
         return (
-          <div key={w.id} className="flex gap-8 items-center">
-            {editing === w.id ? (
-              <form className="flex gap-8 items-center" onSubmit={(e) => { e.preventDefault(); saveRename(w.id) }}>
+          <div key={key} className="flex gap-8 items-center">
+            {editing === key ? (
+              <form className="flex gap-8 items-center" onSubmit={(e) => { e.preventDefault(); saveRename(w) }}>
                 <input value={editName} onChange={(e) => setEditName(e.target.value)} maxLength={50} autoFocus aria-label="Workspace name" />
                 <button className="btn btn-sm" type="submit" disabled={busy}>Save</button>
                 <button className="btn btn-ghost btn-sm" type="button" onClick={() => setEditing(null)}>Cancel</button>
               </form>
             ) : (
               <>
-                <span style={{ minWidth: 160 }}>{w.name}{active ? ' (active)' : ''}</span>
-                {!active && <button className="btn btn-sm" onClick={() => use(w)} disabled={busy}>Use</button>}
+                <span style={{ minWidth: 160 }}>{w.name}</span>
+                <span className="text-secondary">{w.active ? `Active · ${where}` : where}</span>
+                {!w.active && <button className="btn btn-sm" onClick={() => use(w)} disabled={busy}>{w.local ? 'Use' : 'Load'}</button>}
                 {!isDefault && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(w.id); setEditName(w.name) }} disabled={busy}>Rename</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(key); setEditName(w.name) }} disabled={busy}>Rename</button>
                 )}
-                {!isDefault && !active && (
+                {w.local && !w.github && state.connected && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => publish(w)} disabled={busy}>Publish</button>
+                )}
+                {!isDefault && !w.active && (
                   <button className="btn btn-ghost btn-sm" onClick={() => remove(w)} disabled={busy}>Delete</button>
                 )}
               </>
@@ -202,8 +141,6 @@ function WorkspacesSection() {
         <button className="btn btn-sm" type="submit" disabled={busy || !newName.trim()}>Create</button>
       </form>
     </section>
-    <GitHubWorkspaces onChange={reload} />
-    </>
   )
 }
 

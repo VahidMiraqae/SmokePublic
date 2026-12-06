@@ -1,62 +1,151 @@
+using System.Net.Http;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Smoke.Data;
+using Smoke.Sync;
 
 namespace Smoke.Web.Controllers;
 
 public sealed record WorkspaceNameRequest(string? Name);
 
-/// <summary>Data workspaces: separate sets of Smoke data (for example Home and Work). Switching restarts Smoke.</summary>
+/// <summary>A workspace named by its local id, its GitHub id, or both. A row with no local id exists only on GitHub.</summary>
+public sealed record WorkspaceRequest(string? Id, string? RemoteId, string? Name);
+
+/// <summary>
+/// Data workspaces: one list for this PC and, when connected, the GitHub account. A workspace is a local set of Smoke
+/// data and, when linked, the same workspace in the GitHub repository. Switching restarts Smoke.
+/// </summary>
 [ApiController]
 public class WorkspacesController : ControllerBase
 {
+    private readonly DataSync _sync;
+
+    public WorkspacesController(DataSync sync) => _sync = sync;
+
     [HttpGet("/api/workspaces")]
-    public IActionResult List() => Ok(State());
+    public async Task<IActionResult> List() => Ok(await StateAsync());
 
+    /// <summary>Creates a workspace. Connected to GitHub, it is created there too. It is not switched to.</summary>
     [HttpPost("/api/workspaces")]
-    public IActionResult Create([FromBody] WorkspaceNameRequest r) =>
-        Run(() => DataWorkspaces.Create(r.Name ?? string.Empty));
+    public Task<IActionResult> Create([FromBody] WorkspaceNameRequest r) =>
+        Run(async () =>
+        {
+            if (DataSync.LoadConfig().Owner is null) DataWorkspaces.Create(r.Name ?? string.Empty);
+            else await _sync.CreateAsync(r.Name ?? string.Empty);
+        });
 
-    [HttpPut("/api/workspaces/{id}")]
-    public IActionResult Rename(string id, [FromBody] WorkspaceNameRequest r) =>
-        Run(() => DataWorkspaces.Rename(id, r.Name ?? string.Empty));
+    /// <summary>Switches to a workspace. A GitHub workspace that is not on this PC yet is loaded first. Restarts Smoke.</summary>
+    [HttpPost("/api/workspaces/use")]
+    public Task<IActionResult> Use([FromBody] WorkspaceRequest r) =>
+        RunThenRestart(async () =>
+        {
+            if (r.Id is not null) DataWorkspaces.SetActive(r.Id);
+            else await _sync.LoadAsync(r.RemoteId ?? string.Empty);
+        });
 
-    [HttpDelete("/api/workspaces/{id}")]
-    public IActionResult Delete(string id) =>
-        Run(() => DataWorkspaces.Delete(id));
+    [HttpPost("/api/workspaces/rename")]
+    public Task<IActionResult> Rename([FromBody] WorkspaceRequest r) =>
+        Run(async () =>
+        {
+            if (r.RemoteId is not null) await _sync.RenameAsync(r.RemoteId, r.Name ?? string.Empty);
+            else DataWorkspaces.Rename(r.Id ?? string.Empty, r.Name ?? string.Empty);
+        });
 
-    /// <summary>Saves the choice, then restarts Smoke so every store opens the new workspace's data.</summary>
-    [HttpPost("/api/workspaces/{id}/activate")]
-    public IActionResult Activate(string id)
+    /// <summary>Deletes a workspace from GitHub and this PC when it is linked, otherwise only from this PC.</summary>
+    [HttpPost("/api/workspaces/delete")]
+    public Task<IActionResult> Delete([FromBody] WorkspaceRequest r) =>
+        Run(async () =>
+        {
+            if (r.RemoteId is not null) await _sync.DeleteAsync(r.RemoteId);
+            else DataWorkspaces.Delete(r.Id ?? string.Empty);
+        });
+
+    /// <summary>Puts a local workspace on GitHub as a new GitHub workspace.</summary>
+    [HttpPost("/api/workspaces/publish")]
+    public Task<IActionResult> Publish([FromBody] WorkspaceRequest r) =>
+        Run(() => _sync.PublishAsync(r.Id ?? string.Empty));
+
+    /// <summary>Every local workspace, then the GitHub workspaces this PC has no local copy of.</summary>
+    private async Task<object> StateAsync()
+    {
+        var config = DataSync.LoadConfig();
+        var connected = !string.IsNullOrEmpty(config.Owner);
+        var remote = new List<RemoteWorkspace>();
+        string? githubError = null;
+        if (connected)
+        {
+            try { remote = await _sync.ListWorkspacesAsync(); }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or JsonException or TaskCanceledException)
+            {
+                githubError = ex.Message;
+            }
+        }
+
+        var local = DataWorkspaces.All();
+        var onGitHub = remote.Select(r => r.Id).ToHashSet();
+        var rows = new List<object>();
+        foreach (var w in local)
+        {
+            var linked = w.RemoteId is not null && onGitHub.Contains(w.RemoteId);
+            rows.Add(new
+            {
+                id = w.Id,
+                remoteId = linked ? w.RemoteId : null,
+                name = w.Name,
+                active = w.Id == DataWorkspaces.ActiveId,
+                local = true,
+                github = linked,
+            });
+        }
+        var linkedIds = local.Where(w => w.RemoteId is not null).Select(w => w.RemoteId).ToHashSet();
+        foreach (var r in remote.Where(r => !linkedIds.Contains(r.Id)))
+        {
+            rows.Add(new { id = (string?)null, remoteId = r.Id, name = r.Name, active = false, local = false, github = true });
+        }
+
+        return new
+        {
+            active = DataWorkspaces.ActiveId,
+            activeName = DataWorkspaces.ActiveName,
+            connected,
+            login = config.Owner,
+            githubError,
+            items = rows,
+        };
+    }
+
+    private async Task<IActionResult> Run(Func<Task> action)
     {
         try
         {
-            DataWorkspaces.SetActive(id);
+            await action();
+            return Ok(await StateAsync());
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (IsKnown(ex)) { return Failure(ex); }
+    }
+
+    /// <summary>Runs the action, then restarts Smoke so every store opens the chosen workspace's data.</summary>
+    private async Task<IActionResult> RunThenRestart(Func<Task> action)
+    {
+        try
         {
-            return BadRequest(new { error = new { message = ex.Message } });
+            await action();
         }
+        catch (Exception ex) when (IsKnown(ex)) { return Failure(ex); }
         App.RestartSmoke();
-        return Ok(State());
+        return Ok(new { restarting = true });
     }
 
-    private IActionResult Run(Action action)
-    {
-        try
-        {
-            action();
-            return Ok(State());
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            return BadRequest(new { error = new { message = ex.Message } });
-        }
-    }
+    private static bool IsKnown(Exception ex) =>
+        ex is ArgumentException or InvalidOperationException or HttpRequestException or JsonException or TaskCanceledException;
 
-    private static object State() => new
+    private IActionResult Failure(Exception ex) => ex switch
     {
-        active = DataWorkspaces.ActiveId,
-        activeName = DataWorkspaces.ActiveName,
-        items = DataWorkspaces.All().Select(w => new { id = w.Id, name = w.Name, linked = w.RemoteId != null }),
+        TaskCanceledException => StatusCode(502, Error("GitHub did not answer in time. Try again.")),
+        JsonException => StatusCode(502, Error("GitHub returned data Smoke cannot read: " + ex.Message)),
+        HttpRequestException => StatusCode(502, Error(ex.Message)),
+        _ => BadRequest(Error(ex.Message)),
     };
+
+    private static object Error(string message) => new { error = new { message } };
 }

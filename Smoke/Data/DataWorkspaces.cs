@@ -29,6 +29,9 @@ public static class DataWorkspaces
     {
         public string Active { get; set; } = DefaultId;
         public string? DefaultRemoteId { get; set; }
+        /// <summary>The GitHub account this PC is connected to. It is per PC, so every workspace can use it.</summary>
+        public string? GitHubOwner { get; set; }
+        public string? GitHubTarget { get; set; }
         public List<DataWorkspace> Items { get; set; } = new();
     }
 
@@ -215,6 +218,27 @@ public static class DataWorkspaces
             Save(reg);
             var folder = Path.Combine(LocalBase, "workspaces", id);
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>The GitHub account this PC is connected to: owner and token target. Both are null when not connected.</summary>
+    public static (string? Owner, string? Target) GitHubAccount()
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            return (reg.GitHubOwner, reg.GitHubTarget);
+        }
+    }
+
+    public static void SetGitHubAccount(string? owner, string? target)
+    {
+        lock (Lock)
+        {
+            var reg = Load();
+            reg.GitHubOwner = owner;
+            reg.GitHubTarget = target;
+            Save(reg);
         }
     }
 

@@ -137,14 +137,16 @@ export const turnsApi = {
     request(backends.smoke, `/api/turns/rotations/${id}/history?skip=${skip}&count=${count}`),
 }
 
-// --- Data workspaces (switching restarts Smoke) ---
+// --- Data workspaces: one list for this PC and its GitHub account (switching restarts Smoke) ---
+// A row is { id, remoteId }: id is the local workspace (null when it exists only on GitHub), remoteId its GitHub copy.
+const workspaceBody = (w, extra = {}) => JSON.stringify({ id: w.id, remoteId: w.remoteId, ...extra })
 export const workspacesApi = {
   list: () => request(backends.smoke, '/api/workspaces'),
   create: (name) => request(backends.smoke, '/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) }),
-  rename: (id, name) =>
-    request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) }),
-  remove: (id) => request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  activate: (id) => request(backends.smoke, `/api/workspaces/${encodeURIComponent(id)}/activate`, { method: 'POST' }),
+  use: (w) => request(backends.smoke, '/api/workspaces/use', { method: 'POST', body: workspaceBody(w) }),
+  rename: (w, name) => request(backends.smoke, '/api/workspaces/rename', { method: 'POST', body: workspaceBody(w, { name }) }),
+  remove: (w) => request(backends.smoke, '/api/workspaces/delete', { method: 'POST', body: workspaceBody(w) }),
+  publish: (w) => request(backends.smoke, '/api/workspaces/publish', { method: 'POST', body: workspaceBody(w) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---
@@ -205,15 +207,6 @@ export const syncApi = {
   signIn: () => request(backends.smoke, '/api/sync/signin', { method: 'POST' }),
   resolve: (section, useGitHub) =>
     request(backends.smoke, '/api/sync/resolve', { method: 'POST', body: JSON.stringify({ section, useGitHub }) }),
-  workspaces: () => request(backends.smoke, '/api/sync/workspaces'),
-  loadWorkspace: (id) => request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}/load`, { method: 'POST' }),
-  createWorkspace: (name) =>
-    request(backends.smoke, '/api/sync/workspaces', { method: 'POST', body: JSON.stringify({ name }) }),
-  publishWorkspace: (name) =>
-    request(backends.smoke, '/api/sync/workspaces/publish', { method: 'POST', body: JSON.stringify({ name }) }),
-  renameWorkspace: (id, name) =>
-    request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) }),
-  deleteWorkspace: (id) => request(backends.smoke, `/api/sync/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
 export const notificationsApi = {

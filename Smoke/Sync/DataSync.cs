@@ -111,14 +111,30 @@ public sealed class DataSync
     /// <summary>Why the last run failed, or null.</summary>
     public string? LastError { get; private set; }
 
+    /// <summary>The sync settings of the active workspace, with the PC's GitHub account.</summary>
     public static SyncConfig LoadConfig()
     {
         var (value, _) = KvStore.Get(ConfigKey);
-        return JsonSerializer.Deserialize<SyncConfig>(value.GetRawText()) ?? new SyncConfig();
+        var config = JsonSerializer.Deserialize<SyncConfig>(value.GetRawText()) ?? new SyncConfig();
+        (config.Owner, config.Target) = DataWorkspaces.GitHubAccount();
+        return config;
     }
 
-    public static void SaveConfig(SyncConfig config) =>
-        KvStore.Put(ConfigKey, JsonSerializer.SerializeToElement(config));
+    /// <summary>Saves the active workspace's settings. The GitHub account is saved for the PC, not the workspace.</summary>
+    public static void SaveConfig(SyncConfig config)
+    {
+        DataWorkspaces.SetGitHubAccount(config.Owner, config.Target);
+        KvStore.Put(ConfigKey, JsonSerializer.SerializeToElement(Stored(config)));
+    }
+
+    /// <summary>The part of the settings that belongs to one workspace: its sections and sync state, never the account.</summary>
+    private static SyncConfig Stored(SyncConfig config) => new()
+    {
+        Sections = config.Sections,
+        States = config.States,
+        LastSync = config.LastSync,
+        Repo = config.Repo,
+    };
 
     /// <summary>Every section that can be synced: notes, shortcuts and each stored data key except the sync settings.</summary>
     public static List<string> AvailableSections() =>
@@ -190,9 +206,8 @@ public sealed class DataSync
                     new { name = DataWorkspaces.SyncRepo, description = "Smoke data sync", @private = true, auto_init = true });
             config.Owner = owner;
             config.Target = target;
-            config.States = new();
-            config.LastSync = null;
             SaveConfig(config);
+            ResetAllSyncState();
             Conflicts = new();
             LastError = null;
         }
@@ -208,9 +223,8 @@ public sealed class DataSync
             var config = LoadConfig();
             config.Owner = null;
             config.Target = null;
-            config.States = new();
-            config.LastSync = null;
             SaveConfig(config);
+            ResetAllSyncState();
             Conflicts = new();
             LastError = null;
         }
@@ -413,39 +427,47 @@ public sealed class DataSync
         finally { Gate.Release(); }
     }
 
-    /// <summary>Creates an empty GitHub workspace and loads it on this PC.</summary>
-    public async Task<string> CreateAsync(string name)
-    {
-        string id;
-        await Gate.WaitAsync();
-        try
-        {
-            var (token, owner) = Account(LoadConfig());
-            id = await AddRemoteAsync(token, owner, CleanName(name), uniquify: false);
-        }
-        finally { Gate.Release(); }
-        return await LoadAsync(id);
-    }
-
-    /// <summary>Publishes this PC's active workspace as a new GitHub workspace and syncs it.</summary>
-    public async Task PublishAsync(string name)
+    /// <summary>
+    /// Creates a workspace on GitHub and a local workspace linked to it. The new workspace takes the active workspace's
+    /// sections and is not switched to; its data goes up the first time it is used on this PC.
+    /// </summary>
+    public async Task CreateAsync(string name)
     {
         await Gate.WaitAsync();
         try
         {
             var config = LoadConfig();
             var (token, owner) = Account(config);
-            if (DataWorkspaces.ActiveRemoteId is not null) throw new InvalidOperationException("This workspace is already linked to GitHub.");
             var id = await AddRemoteAsync(token, owner, CleanName(name), uniquify: false);
-            DataWorkspaces.SetRemoteId(DataWorkspaces.ActiveId, id);
-            config.States = new();
-            config.LastSync = null;
-            SaveConfig(config);
+            var local = DataWorkspaces.AddLinked(CleanName(name), id);
+            WriteConfigFor(local.Id, new SyncConfig { Sections = config.Sections.ToList() });
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Publishes a local workspace as a new GitHub workspace and links it. Its data goes up on the next sync, which
+    /// runs now when it is the active workspace and otherwise when it is used on this PC.
+    /// </summary>
+    public async Task PublishAsync(string localId)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var (token, owner) = Account(LoadConfig());
+            var local = DataWorkspaces.All().FirstOrDefault(w => w.Id == localId)
+                ?? throw new InvalidOperationException("That workspace does not exist.");
+            var (items, _) = await ReadRegistryAsync(token, owner);
+            if (local.RemoteId is not null && items.Any(i => i.Id == local.RemoteId))
+                throw new InvalidOperationException("This workspace is already on GitHub.");
+            var id = await AddRemoteAsync(token, owner, CleanName(local.Name), uniquify: false);
+            DataWorkspaces.SetRemoteId(localId, id);
+            ResetSyncState(localId);
             Conflicts = new();
             LastError = null;
         }
         finally { Gate.Release(); }
-        await SyncAsync();
+        if (localId == DataWorkspaces.ActiveId) await SyncAsync();
     }
 
     /// <summary>Renames a GitHub workspace, and the local workspace that is linked to it.</summary>
@@ -688,7 +710,30 @@ public sealed class DataSync
     {
         var dir = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data");
         Directory.CreateDirectory(dir);
-        JsonFile.WriteAtomic(Path.Combine(dir, ConfigKey + ".json"), JsonSerializer.Serialize(config));
+        JsonFile.WriteAtomic(Path.Combine(dir, ConfigKey + ".json"), JsonSerializer.Serialize(Stored(config)));
+    }
+
+    /// <summary>Clears what was last seen on each side for one workspace, so its next sync starts fresh. Its sections stay.</summary>
+    private static void ResetSyncState(string workspaceId)
+    {
+        if (workspaceId == DataWorkspaces.ActiveId)
+        {
+            var active = LoadConfig();
+            active.States = new();
+            active.LastSync = null;
+            SaveConfig(active);
+            return;
+        }
+        var path = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data", ConfigKey + ".json");
+        var stored = File.Exists(path) ? JsonSerializer.Deserialize<SyncConfig>(File.ReadAllText(path)) ?? new SyncConfig() : new SyncConfig();
+        stored.States = new();
+        stored.LastSync = null;
+        WriteConfigFor(workspaceId, stored);
+    }
+
+    private static void ResetAllSyncState()
+    {
+        foreach (var w in DataWorkspaces.All()) ResetSyncState(w.Id);
     }
 
     private static bool Mergeable(string section) => section is "notes" or "shortcuts";
