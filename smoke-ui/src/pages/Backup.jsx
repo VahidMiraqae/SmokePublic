@@ -50,7 +50,7 @@ export default function Backup() {
     if (!on && sync.available.find(s => s.key === key)?.sensitive
       && !window.confirm('This section holds passwords or card details. They are stored in plain text in your private GitHub repository. Sync it anyway?')) return
     const next = on ? sync.sections.filter(s => s !== key) : [...sync.sections, key]
-    runSync(() => syncApi.saveSections(next))
+    runSync(() => syncApi.saveSections(next, on ? [] : [key]))
   }
 
   const connect = (target, login) => runSync(() => syncApi.connect(target), `Connected as ${login}`)

@@ -6,7 +6,7 @@ using Smoke.Sync;
 
 namespace Smoke.Web.Controllers;
 
-public sealed record SyncSectionsRequest(List<string>? Sections);
+public sealed record SyncSectionsRequest(List<string>? Sections, List<string>? Confirmed);
 public sealed record SyncConnectRequest(string? Target);
 public sealed record SyncNameRequest(string? Name);
 public sealed record SyncResolveRequest(string? Section, bool UseGitHub);
@@ -34,7 +34,7 @@ public class SyncController : ControllerBase
 
     [HttpPut("/api/sync/sections")]
     public Task<IActionResult> SaveSections([FromBody] SyncSectionsRequest r) =>
-        Run(() => _sync.SetSectionsAsync(r.Sections ?? new List<string>()));
+        Run(() => _sync.SetSectionsAsync(r.Sections ?? new List<string>(), r.Confirmed ?? new List<string>()));
 
     [HttpPost("/api/sync/connect")]
     public Task<IActionResult> Connect([FromBody] SyncConnectRequest r) =>

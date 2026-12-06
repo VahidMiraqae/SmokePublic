@@ -9,6 +9,12 @@ public sealed class Tombstone
     public DateTime Utc { get; set; }
 }
 
+/// <summary>A normal, temporary miss (data or GitHub changed mid-sync). The next sync retries; it is not shown as an error.</summary>
+public sealed class SyncRetryException : InvalidOperationException
+{
+    public SyncRetryException(string message) : base(message) { }
+}
+
 /// <summary>What a mergeable section holds: its live items and the deletions made.</summary>
 public sealed class Snapshot<T>
 {

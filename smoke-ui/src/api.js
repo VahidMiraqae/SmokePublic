@@ -202,7 +202,7 @@ export const dataApi = {
 export const syncApi = {
   status: () => request(backends.smoke, '/api/sync'),
   accounts: () => request(backends.smoke, '/api/sync/accounts'),
-  saveSections: (sections) => request(backends.smoke, '/api/sync/sections', { method: 'PUT', body: JSON.stringify({ sections }) }),
+  saveSections: (sections, confirmed = []) => request(backends.smoke, '/api/sync/sections', { method: 'PUT', body: JSON.stringify({ sections, confirmed }) }),
   connect: (target) => request(backends.smoke, '/api/sync/connect', { method: 'POST', body: JSON.stringify({ target }) }),
   disconnect: () => request(backends.smoke, '/api/sync/disconnect', { method: 'POST' }),
   signIn: () => request(backends.smoke, '/api/sync/signin', { method: 'POST' }),

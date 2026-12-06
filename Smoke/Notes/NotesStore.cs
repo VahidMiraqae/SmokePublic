@@ -53,7 +53,7 @@ public sealed class NotesStore
         lock (_lock)
         {
             if (JsonSerializer.Serialize(Current()) != expected)
-                throw new InvalidOperationException("The notes changed while syncing. Smoke tries again on the next sync.");
+                throw new Smoke.Sync.SyncRetryException("The notes changed while syncing. Smoke tries again on the next sync.");
             var before = Current();
             _items.Clear();
             _items.AddRange(snapshot.Items.Select(Clone));

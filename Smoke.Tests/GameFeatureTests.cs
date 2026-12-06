@@ -72,11 +72,11 @@ public sealed class GameFeatureTests
     }
 
     [Fact]
-    public async Task Start_needs_at_least_one_joined_player()
+    public async Task Start_with_no_joined_player_is_allowed_for_a_solo_race()
     {
         var host = NewGame("Alice");
         host.Create("easy");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartNowAsync());
+        await host.StartNowAsync();
     }
 
     [Fact]

@@ -73,7 +73,7 @@ public sealed class ShortcutStore
         lock (_lock)
         {
             if (JsonSerializer.Serialize(Current()) != expected)
-                throw new InvalidOperationException("The shortcuts changed while syncing. Smoke tries again on the next sync.");
+                throw new Smoke.Sync.SyncRetryException("The shortcuts changed while syncing. Smoke tries again on the next sync.");
             var before = Current();
             _items.Clear();
             _items.AddRange(snapshot.Items.Select(Clone));

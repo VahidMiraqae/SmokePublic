@@ -239,13 +239,17 @@ public sealed class DataSync
         finally { Gate.Release(); }
     }
 
-    public async Task SetSectionsAsync(List<string> sections)
+    /// <summary>Sets the synced sections. A sensitive section that is newly turned on must be listed in <paramref name="confirmed"/>.</summary>
+    public async Task SetSectionsAsync(List<string> sections, List<string> confirmed)
     {
         await Gate.WaitAsync();
         try
         {
             var available = AvailableSections();
             var config = LoadConfig();
+            var unconfirmed = sections.FirstOrDefault(s => Sensitive(s) && !config.Sections.Contains(s) && !confirmed.Contains(s));
+            if (unconfirmed is not null)
+                throw new InvalidOperationException($"{Describe(unconfirmed).Label} holds passwords or card details and needs your confirmation before it is synced.");
             config.Sections = sections.Where(s => available.Contains(s) && !LocalOnly(s)).Distinct().ToList();
             SaveConfig(config);
         }
@@ -346,6 +350,7 @@ public sealed class DataSync
             config.LastSync = DateTime.UtcNow.ToString("o");
             SaveConfig(config);
         }
+        catch (SyncRetryException) { /* changed mid-sync: the next run picks it up */ }
         catch (Exception ex)
         {
             LastError = ex.Message;
@@ -833,7 +838,7 @@ public sealed class DataSync
         if (sha != null) body["sha"] = sha;
         var (status, result) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, path), body);
         if (status == HttpStatusCode.Conflict)
-            throw new InvalidOperationException("GitHub changed this file while Smoke was saving it. Smoke tries again on the next sync.");
+            throw new SyncRetryException("GitHub changed this file while Smoke was saving it. Smoke tries again on the next sync.");
         if (status is not HttpStatusCode.OK and not HttpStatusCode.Created)
             throw new InvalidOperationException($"GitHub did not save {path} (answer {(int)status}).");
         return result.GetProperty("content").GetProperty("sha").GetString()!;
@@ -864,7 +869,7 @@ public sealed class DataSync
                 KvStore.Update(section, current =>
                 {
                     var stored = current is null ? "null" : JsonSerializer.Deserialize<JsonElement>(current).GetRawText();
-                    if (stored != expected) throw new InvalidOperationException("This data changed while syncing. Smoke tries again on the next sync.");
+                    if (stored != expected) throw new SyncRetryException("This data changed while syncing. Smoke tries again on the next sync.");
                     return value.GetRawText();
                 });
                 return value.GetRawText();
