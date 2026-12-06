@@ -6,12 +6,13 @@ import ResizablePage from './ResizablePage.jsx'
 // `actions` is the top-level menu for the current section; pass a different one per section.
 // `width` is 'full' (fills the window) or { storageKey, defaultWidth } (the user resizes it with the grip).
 // The content goes in `children`. `fill` makes the content take the rest of the window height (for pages with their own scrolling panes).
-export default function PageShell({ title, subtitle, sections, activeSection, onSectionChange, actions, width = 'full', fill = false, children }) {
+// `largeTitle` shows the title bigger.
+export default function PageShell({ title, subtitle, sections, activeSection, onSectionChange, actions, width = 'full', fill = false, largeTitle = false, children }) {
   const page = (
     <div className={`page-shell${fill ? ' fill' : ''}`}>
       <header className="page-shell-header">
         <div className="page-shell-title">
-          <h1>{title}</h1>
+          <h1 className={largeTitle ? 'large' : undefined}>{title}</h1>
           {subtitle && <div className="subtitle">{subtitle}</div>}
         </div>
         {sections && (
