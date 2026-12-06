@@ -82,6 +82,18 @@ public sealed class ShortcutStore
         }
     }
 
+    /// <summary>Adds a shortcut that came from another PC and keeps its id, so the same shortcut is not added twice. An id already present is left alone.</summary>
+    public void AddWithId(Shortcut input)
+    {
+        Validate(input);
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(input.Id)) input.Id = Guid.NewGuid().ToString("N");
+            if (_items.Any(s => s.Id == input.Id)) return;
+            Change(() => _items.Add(input));
+        }
+    }
+
     /// <summary>Puts a deleted shortcut back. A shortcut whose id is already present is not added twice.</summary>
     public void Restore(Shortcut item)
     {

@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Smoke.Data;
 using Smoke.Sync;
@@ -70,6 +71,8 @@ public class SyncController : ControllerBase
         }
         catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
         catch (HttpRequestException ex) { return StatusCode(502, new { error = new { message = ex.Message } }); }
+        catch (JsonException ex) { return StatusCode(502, new { error = new { message = "GitHub returned data Smoke cannot read: " + ex.Message } }); }
+        catch (TaskCanceledException) { return StatusCode(502, new { error = new { message = "GitHub did not answer in time. Try again." } }); }
     }
 
     /// <summary>Loads a GitHub workspace on this PC, then restarts Smoke into it.</summary>
@@ -106,6 +109,8 @@ public class SyncController : ControllerBase
         }
         catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
         catch (HttpRequestException ex) { return StatusCode(502, new { error = new { message = ex.Message } }); }
+        catch (JsonException ex) { return StatusCode(502, new { error = new { message = "GitHub returned data Smoke cannot read: " + ex.Message } }); }
+        catch (TaskCanceledException) { return StatusCode(502, new { error = new { message = "GitHub did not answer in time. Try again." } }); }
         App.RestartSmoke();
         return Ok(State());
     }
@@ -119,6 +124,8 @@ public class SyncController : ControllerBase
         }
         catch (InvalidOperationException ex) { return BadRequest(new { error = new { message = ex.Message } }); }
         catch (HttpRequestException ex) { return StatusCode(502, new { error = new { message = ex.Message } }); }
+        catch (JsonException ex) { return StatusCode(502, new { error = new { message = "GitHub returned data Smoke cannot read: " + ex.Message } }); }
+        catch (TaskCanceledException) { return StatusCode(502, new { error = new { message = "GitHub did not answer in time. Try again." } }); }
     }
 
     private object State()

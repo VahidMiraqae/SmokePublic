@@ -86,6 +86,28 @@ public sealed class NotesStore
         }
     }
 
+    /// <summary>Adds a note that came from another PC and keeps its id, so the same note is not added twice. An id already present is left alone.</summary>
+    public void AddWithId(Note input)
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(input.Id)) input.Id = Guid.NewGuid().ToString("N");
+            if (_items.Any(n => n.Id == input.Id)) return;
+            var note = new Note
+            {
+                Id = input.Id,
+                Title = input.Title ?? string.Empty,
+                Body = input.Body ?? string.Empty,
+                Pinned = input.Pinned,
+                Images = input.Images ?? new(),
+                UpdatedUtc = input.UpdatedUtc,
+            };
+            _items.Add(note);
+            try { Save(); }
+            catch { _items.Remove(note); throw; }
+        }
+    }
+
     /// <summary>Puts a deleted note back. A note whose id is already present is not added twice.</summary>
     public void Restore(Note note)
     {

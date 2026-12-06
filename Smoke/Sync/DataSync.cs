@@ -452,6 +452,7 @@ public sealed class DataSync
     public async Task RenameAsync(string remoteId, string name)
     {
         var clean = CleanName(name);
+        if (remoteId == DataWorkspaces.DefaultId) throw new InvalidOperationException("The Default workspace keeps its name.");
         await Gate.WaitAsync();
         try
         {
@@ -480,51 +481,73 @@ public sealed class DataSync
         try
         {
             var (token, owner) = Account(LoadConfig());
-            await WriteRegistryAsync(token, owner, items => items.RemoveAll(i => i.Id == remoteId) > 0);
+            var (items, _) = await ReadRegistryAsync(token, owner);
+            if (items.All(i => i.Id != remoteId)) throw new InvalidOperationException("That workspace is not on GitHub.");
+            // Files first, then the list entry: if a file fails, the workspace stays listed and can be deleted again.
             foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections"))
                 await DeleteFileAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections/{file.Name}", file.Sha);
+            await WriteRegistryAsync(token, owner, list => list.RemoveAll(i => i.Id == remoteId) > 0);
             DataWorkspaces.UnlinkRemote(remoteId);
         }
         finally { Gate.Release(); }
     }
 
     /// <summary>
-    /// Moves 1.6 data into the shared layout. The first upgraded PC creates the workspace list and moves Default's
-    /// sections/ from the repository root into workspaces/default. A workspace that had its own repository
-    /// (smoke-data-&lt;name&gt;) is copied in as a new workspace. Old repositories are not deleted.
+    /// Moves 1.6 data into the shared layout, once per PC. Every step can be repeated: a file already in the target is
+    /// never overwritten, and the link to the GitHub workspace is saved before the files are moved, so an interrupted
+    /// run finishes on the next sync. Default's sections/ move from the repository root into workspaces/default. A
+    /// workspace with its own repository (smoke-data-&lt;name&gt;) links to the GitHub workspace of the same name, or a
+    /// new one, and its sections are copied in. Old repositories are not deleted.
     /// </summary>
     private static async Task MigrateAsync(SyncConfig config, string token)
     {
         if (string.IsNullOrEmpty(config.Repo)) return;
         var owner = config.Owner!;
-        var (items, _) = await ReadRegistryAsync(token, owner);
 
         if (config.Repo == DataWorkspaces.SyncRepo)
         {
-            if (DataWorkspaces.ActiveId == DataWorkspaces.DefaultId && items.Count == 0)
+            if (DataWorkspaces.ActiveId == DataWorkspaces.DefaultId)
             {
+                foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, "sections"))
+                    await MoveFileAsync(token, owner, DataWorkspaces.SyncRepo, $"sections/{file.Name}",
+                        SectionPath(DataWorkspaces.DefaultId, Path.GetFileNameWithoutExtension(file.Name)), deleteSource: true);
                 await WriteRegistryAsync(token, owner, list =>
                 {
-                    list.Add(new RemoteWorkspace { Id = DataWorkspaces.DefaultId, Name = "Default" });
+                    if (list.Any(i => i.Id == DataWorkspaces.DefaultId)) return false;
+                    list.Add(new RemoteWorkspace { Id = DataWorkspaces.DefaultId, Name = UniqueName(list, "Default") });
                     return true;
                 });
                 DataWorkspaces.SetRemoteId(DataWorkspaces.DefaultId, DataWorkspaces.DefaultId);
-                foreach (var file in await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, "sections"))
-                    await CopyFileAsync(token, owner, DataWorkspaces.SyncRepo, $"sections/{file.Name}",
-                        SectionPath(DataWorkspaces.DefaultId, Path.GetFileNameWithoutExtension(file.Name)), deleteSource: true);
             }
         }
         else
         {
-            var id = DataWorkspaces.ActiveRemoteId ?? await AddRemoteAsync(token, owner, DataWorkspaces.ActiveName, uniquify: true);
+            var id = DataWorkspaces.ActiveRemoteId ?? await FindOrAddRemoteAsync(token, owner, DataWorkspaces.ActiveName);
             DataWorkspaces.SetRemoteId(DataWorkspaces.ActiveId, id);
             foreach (var file in await ListFilesAsync(token, owner, config.Repo, "sections"))
-                await CopyFileAsync(token, owner, config.Repo, $"sections/{file.Name}",
+                await MoveFileAsync(token, owner, config.Repo, $"sections/{file.Name}",
                     SectionPath(id, Path.GetFileNameWithoutExtension(file.Name)), deleteSource: false);
         }
 
+        // The sections are linked by content, so the first sync compares each one with what is on GitHub.
         config.Repo = null;
+        config.States = new();
         SaveConfig(config);
+    }
+
+    /// <summary>The GitHub workspace with this name, or a new one. Linking to an existing one keeps what it holds.</summary>
+    private static async Task<string> FindOrAddRemoteAsync(string token, string owner, string name)
+    {
+        var (items, _) = await ReadRegistryAsync(token, owner);
+        var existing = items.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+        return existing?.Id ?? await AddRemoteAsync(token, owner, CleanName(name), uniquify: false);
+    }
+
+    private static string UniqueName(List<RemoteWorkspace> items, string name)
+    {
+        var unique = name;
+        for (var n = 2; items.Any(i => string.Equals(i.Name, unique, StringComparison.OrdinalIgnoreCase)); n++) unique = $"{name} ({n})";
+        return unique;
     }
 
     private static string SectionPath(string remoteId, string section) => $"workspaces/{remoteId}/sections/{section}.json";
@@ -607,15 +630,14 @@ public sealed class DataSync
     }
 
     /// <summary>Copies one file inside the repository (or from a legacy repository). The target is overwritten when it exists.</summary>
-    private static async Task CopyFileAsync(string token, string owner, string fromRepo, string fromPath, string toPath, bool deleteSource)
+    /// <summary>Moves one legacy file into the shared layout. A target that already exists is kept as it is; the source is deleted only after this run wrote the copy.</summary>
+    private static async Task MoveFileAsync(string token, string owner, string fromRepo, string fromPath, string toPath, bool deleteSource)
     {
+        var (targetStatus, _) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, toPath));
+        if (targetStatus != HttpStatusCode.NotFound) return;
         var (_, source) = await Call(token, HttpMethod.Get, Contents(owner, fromRepo, fromPath));
-        var text = Decode(source);
-        var sourceSha = source.GetProperty("sha").GetString()!;
-        var (targetStatus, target) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, toPath));
-        var targetSha = targetStatus == HttpStatusCode.NotFound ? null : target.GetProperty("sha").GetString();
-        await PutFile(token, owner, toPath, text, targetSha, $"Smoke: move {fromPath}");
-        if (deleteSource) await DeleteFileAsync(token, owner, fromRepo, fromPath, sourceSha);
+        await PutFile(token, owner, toPath, Decode(source), null, $"Smoke: move {fromPath}");
+        if (deleteSource) await DeleteFileAsync(token, owner, fromRepo, fromPath, source.GetProperty("sha").GetString()!);
     }
 
     private static async Task DeleteFileAsync(string token, string owner, string repo, string path, string sha)
@@ -722,7 +744,11 @@ public sealed class DataSync
             {
                 var notes = JsonSerializer.Deserialize<List<Note>>(text) ?? new List<Note>();
                 var have = _notes.GetAll().Select(n => n.Id).ToHashSet();
-                foreach (var n in notes) _notes.Upsert(have.Contains(n.Id) ? n.Id : null, n);
+                foreach (var n in notes)
+                {
+                    if (have.Contains(n.Id)) _notes.Upsert(n.Id, n);
+                    else _notes.AddWithId(n);
+                }
                 break;
             }
             case "shortcuts":
@@ -733,7 +759,7 @@ public sealed class DataSync
                 {
                     try
                     {
-                        if (have.Contains(s.Id)) _shortcuts.Update(s.Id, s); else _shortcuts.Add(s);
+                        if (have.Contains(s.Id)) _shortcuts.Update(s.Id, s); else _shortcuts.AddWithId(s);
                     }
                     catch { /* skip shortcuts that no longer validate */ }
                 }
