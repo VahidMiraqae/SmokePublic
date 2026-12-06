@@ -25,7 +25,7 @@ export function absoluteUrl(backend, path) {
   return `${backend.base}${path}`
 }
 
-async function request(backend, url, options = {}) {
+export async function request(backend, url, options = {}) {
   const { withTag, ...init } = options
   const headers = {
     // Only advertise a JSON body when there is one. Sending this header on a
@@ -85,8 +85,6 @@ export const managerApi = {
 export const smokeApi = {
   ping: () => request(backends.smoke, '/api/ping'),
   getInfo: () => request(backends.smoke, '/api/info'),
-  getUpdate: (force = false) => request(backends.smoke, `/api/update${force ? '?force=true' : ''}`),
-  installUpdate: () => request(backends.smoke, '/api/update/install', { method: 'POST' }),
   showToast: (title, body) =>
     request(backends.smoke, '/toast', { method: 'POST', body: JSON.stringify({ title, body }) }),
   getToastMessage: (messageId) => request(backends.smoke, `/api/toast/messages/${messageId}`),

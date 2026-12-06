@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, useOutletContext } from 'react-router-dom'
 import { Bug, GitBranch } from 'lucide-react'
 import { homeLink, navGroups, topbarSections } from '../sections.js'
+import UpdatesSection from '../updates/UpdatesSection.jsx'
 import { startupApi, smokeApi, workspacesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { sectionKey } from '../lib/lanNav.js'
@@ -163,7 +164,7 @@ function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarN
 }
 
 export default function Settings() {
-  const { update, setUpdate, hiddenNav, toggleNavShown } = useOutletContext()
+  const { hiddenNav, toggleNavShown } = useOutletContext()
   const [tab, setTab] = useState('general')
   const [loading, setLoading] = useState(true)
   const [startup, setStartup] = useState(false)
@@ -171,9 +172,6 @@ export default function Settings() {
   const [topbarMuted, setTopbarMuted] = useState([])
   const topbarBusyRef = useRef(false)
   const [topbarBusy, setTopbarBusy] = useState(false)
-  const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [installingUpdate, setInstallingUpdate] = useState(false)
-  const [updateNote, setUpdateNote] = useState('')
   const toast = useToast()
 
   useEffect(() => {
@@ -217,31 +215,6 @@ export default function Settings() {
     }
   }
 
-  async function checkForUpdate() {
-    setCheckingUpdate(true)
-    setUpdateNote('')
-    try {
-      setUpdate(await smokeApi.getUpdate(true))
-    } catch (e) {
-      setUpdateNote(e.message)
-    } finally {
-      setCheckingUpdate(false)
-    }
-  }
-
-  async function installUpdate() {
-    if (installingUpdate) return
-    setInstallingUpdate(true)
-    setUpdateNote('')
-    try {
-      const r = await smokeApi.installUpdate()
-      setUpdateNote(`Smoke ${r.version} is installed and Smoke is restarting. If this page does not reconnect, reload it.`)
-    } catch (e) {
-      setUpdateNote(e.message)
-      setInstallingUpdate(false)
-    }
-  }
-
   return (
     <PageShell
       title="Settings"
@@ -276,27 +249,6 @@ export default function Settings() {
             </div>
           </section>
 
-          <section className="settings-section">
-            <h2>Updates</h2>
-            <div className="flex gap-8 items-center">
-              <span>
-                {update?.available
-                  ? `Smoke ${update.latest} is available (you have ${update.current}).`
-                  : update?.failed ? 'Could not read update status.'
-                  : update ? `Smoke ${update.current} is up to date.` : 'Checking for updates…'}
-              </span>
-              {update?.available ? (
-                <button className="btn btn-primary btn-sm" onClick={installUpdate} disabled={installingUpdate}>
-                  {installingUpdate ? 'Installing…' : `Update to ${update.latest}`}
-                </button>
-              ) : (
-                <button className="btn btn-secondary btn-sm" onClick={checkForUpdate} disabled={checkingUpdate}>
-                  {checkingUpdate ? 'Checking…' : 'Check for updates'}
-                </button>
-              )}
-            </div>
-            {updateNote && <div className="hint">{updateNote}</div>}
-          </section>
 
           <SectionsSection
             hiddenNav={hiddenNav}
@@ -309,6 +261,8 @@ export default function Settings() {
 
         </>
       )}
+
+      {tab === 'general' && <UpdatesSection />}
 
       {tab === 'workspaces' && <WorkspacesSection />}
 

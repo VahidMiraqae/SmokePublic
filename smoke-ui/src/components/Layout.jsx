@@ -2,8 +2,8 @@ import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { Sun, Moon, Settings, Star } from 'lucide-react'
 import { homeLink, navGroups } from '../sections.js'
+import { useUpdate } from '../updates/useUpdate.js'
 import { getTheme, applyTheme } from '../theme.js'
-import { smokeApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import TopBar from './TopBar.jsx'
@@ -29,12 +29,12 @@ function initialHiddenNav() {
 
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
-  const [update, setUpdate] = useState(null)
   const [hiddenNav, setHiddenNav] = useState(initialHiddenNav)
   const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
   // The left panel's edit mode, and the right-click menu that opens it.
   const [editing, setEditing] = useState(false)
   const [menu, setMenu] = useState(null)
+  const { update } = useUpdate()
   const allowed = useLanNav()
   const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
   const favoriteLinks = navGroups.flatMap((g) => g.links).filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
@@ -52,17 +52,13 @@ export default function Layout() {
   // A page shown inside a Multitask pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
   // Settings reads and changes the same state as the left panel.
-  const outletContext = { update, setUpdate, hiddenNav, toggleNavShown }
+  const outletContext = { hiddenNav, toggleNavShown }
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
     applyTheme(next)
   }
-
-  useEffect(() => {
-    smokeApi.getUpdate().then(setUpdate).catch(() => setUpdate({ failed: true }))
-  }, [])
 
   function toggleNavShown(key, shown) {
     const next = shown ? hiddenNav.filter((k) => k !== key) : [...hiddenNav, key]
