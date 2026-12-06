@@ -187,7 +187,7 @@ export default function Notes() {
 
   return (
     <ResizablePage storageKey="pages.width.notes" defaultWidth={800}>
-      <PageShell title="Notes" largeTitle
+      <PageShell title="Notes"
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
