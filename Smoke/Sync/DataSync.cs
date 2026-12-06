@@ -656,7 +656,6 @@ public sealed class DataSync
             .ToList();
     }
 
-    /// <summary>Copies one file inside the repository (or from a legacy repository). The target is overwritten when it exists.</summary>
     /// <summary>Moves one legacy file into the shared layout. A target that already exists is kept as it is; the source is deleted only after this run wrote the copy.</summary>
     private static async Task MoveFileAsync(string token, string owner, string fromRepo, string fromPath, string toPath, bool deleteSource)
     {
