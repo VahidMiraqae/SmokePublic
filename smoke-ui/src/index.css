@@ -157,8 +157,8 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .settings-section svg { width: 14px; height: 14px; flex: 0 0 auto; }
 .section-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 .section-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
-.section-card-icon { width: 44px; height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 6px; }
-.section-card-icon svg { width: 20px; height: 20px; }
+.section-card-icon { width: 56px; height: 56px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+.section-card-icon svg { width: 32px; height: 32px; }
 .section-card-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .section-card-name { font-weight: 500; color: var(--text); text-decoration: none; }
 .section-card-toggles { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); }
