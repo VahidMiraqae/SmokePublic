@@ -78,6 +78,10 @@ function drawBoard(canvas, board, cfg) {
 
 const panel = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 
+const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 >> 3) ^ 1 && n % 10 < 4 ? n % 10 : 0]}`
+// Hits as filled/empty dots, one per hit the player may take.
+const hitPips = (hits) => Array.from({ length: RACE_MAX_HITS }, (_, i) => (i < hits ? '●' : '○')).join(' ')
+
 function useNowTick(ms) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(id) }, [ms])
@@ -172,9 +176,9 @@ function RaceBoard({ race }) {
   return (
     <div>
       <div className="flex gap-12 items-center" style={{ marginBottom: 8, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
-        <span>Time {fmtTime(elapsed)}</span>
-        <span>Hits {board.hits}/{RACE_MAX_HITS}</span>
-        <span>Score {board.safeRevealed ? fmtTime(score(board, elapsed)) : '–'}</span>
+        <span style={{ fontSize: 20, fontWeight: 700 }}>{fmtTime(elapsed)}</span>
+        <span title="Mine hits (a hit past the limit puts you out)">Hits {hitPips(board.hits)}</span>
+        <span title="Projected finish time">Projected {board.safeRevealed ? fmtTime(score(board, elapsed)) : '–'}</span>
       </div>
       <canvas
         ref={canvasRef}
@@ -195,10 +199,10 @@ function RaceView({ race, selfId, onLeave }) {
     return scoreOf(a) - scoreOf(b)
   })
 
-  const self = race.players.find((p) => p.id === selfId)
-  const selfActive = !!self && !self.progress?.finished && !self.progress?.failed
-  const selfScore = self?.progress?.score
   const winner = ranked.find((p) => p.progress?.finished)
+  const selfRank = ranked.findIndex((p) => p.id === selfId) + 1
+  const selfOut = !!ranked[selfRank - 1]?.progress?.failed
+  const leaderScore = scoreOf(ranked[0])
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
@@ -206,36 +210,47 @@ function RaceView({ race, selfId, onLeave }) {
         <RaceBoard key={race.lobbyId} race={race} />
       </div>
       <div style={{ flex: '1 1 280px', minWidth: 260, display: 'grid', gap: 12, alignContent: 'start' }}>
-        <div style={{ fontSize: 13, opacity: 0.7 }}>{race.difficulty} · host {race.hostName}</div>
-        {race.ended && (
-          <div style={{ fontWeight: 600 }}>
-            {winner ? `${winner.name}${winner.id === selfId ? ' (you)' : ''} wins.` : 'Nobody finished.'}
+        <div style={{ ...panel, padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)' }}>
+            <div style={{ fontSize: 12, opacity: 0.6, textTransform: 'capitalize' }}>{race.difficulty} · host {race.hostName}</div>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2 }}>
+              {race.ended
+                ? (winner ? `${winner.id === selfId ? 'You win' : `${winner.name} wins`}` : 'Nobody finished')
+                : selfOut ? 'You are out'
+                : selfRank ? `${ordinal(selfRank)} of ${ranked.length}` : 'Spectating'}
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.6 }}>Ranked by projected finish time, lower is better</div>
           </div>
-        )}
-        <div style={{ display: 'grid', gap: 10 }}>
-          {ranked.map((p, i) => {
-            const pr = p.progress
-            const isSelf = p.id === selfId
-            const out = !!pr?.failed
-            const done = !!pr?.finished
-            let relation = null
-            if (selfActive && !isSelf && !out && pr && selfScore < NO_SCORE && pr.score < NO_SCORE) {
-              const diff = pr.score - selfScore
-              if (diff < 0) relation = { text: `ahead ${fmtTime(-diff)}`, color: '#16a34a' }
-              else if (diff > 0) relation = { text: `behind ${fmtTime(diff)}`, color: '#dc2626' }
-              else relation = { text: 'level', color: 'inherit' }
-            }
-            return (
-              <div key={p.id} className="flex gap-8 items-center" style={{ justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums', opacity: out ? 0.5 : 1 }}>
-                <span style={{ fontWeight: isSelf ? 600 : 400 }}>{i + 1}. {p.name}{isSelf ? ' (you)' : ''}</span>
-                <span className="flex gap-8 items-center">
-                  {relation && <span style={{ color: relation.color, fontSize: 12 }}>{relation.text}</span>}
-                  <span>{out ? 'out' : pr && pr.score < NO_SCORE ? fmtTime(pr.score) : '–'}</span>
-                  {done && <span style={{ fontSize: 12, opacity: 0.7 }}>done</span>}
-                </span>
-              </div>
-            )
-          })}
+          <div>
+            {ranked.map((p, i) => {
+              const pr = p.progress
+              const isSelf = p.id === selfId
+              const out = !!pr?.failed
+              const done = !!pr?.finished
+              const pct = pr && pr.safe ? Math.round((pr.revealed / pr.safe) * 100) : 0
+              const hasScore = !!pr && pr.score < NO_SCORE
+              const gap = hasScore && leaderScore < NO_SCORE && i > 0 && !out ? pr.score - leaderScore : 0
+              const barColor = out ? '#9ca3af' : done ? '#16a34a' : 'var(--accent, #2563eb)'
+              return (
+                <div key={p.id} style={{ padding: '10px 14px', borderTop: i ? '1px solid var(--border)' : 'none', background: isSelf ? 'rgba(127,127,127,0.12)' : 'transparent', opacity: out ? 0.55 : 1, fontVariantNumeric: 'tabular-nums' }}>
+                  <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between' }}>
+                    <span className="flex gap-8 items-center" style={{ minWidth: 0 }}>
+                      <span style={{ width: 22, textAlign: 'center', fontWeight: 700, opacity: out ? 0.5 : 1 }}>{out ? '–' : i + 1}</span>
+                      <span style={{ fontWeight: isSelf ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{isSelf ? ' (you)' : ''}</span>
+                    </span>
+                    <span style={{ fontWeight: 700, fontSize: 16 }}>{out ? 'Out' : hasScore ? fmtTime(pr.score) : '–'}</span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 3, background: 'rgba(127,127,127,0.2)', margin: '8px 0 6px 30px', overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: barColor, transition: 'width 0.4s' }} />
+                  </div>
+                  <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between', marginLeft: 30, fontSize: 12, opacity: 0.75 }}>
+                    <span>{pct}% · {hitPips(pr?.hits ?? 0)}</span>
+                    <span>{done ? 'Finished' : out ? 'Hit too many mines' : !hasScore ? 'Not started' : i === 0 ? 'Leading' : `+${fmtTime(gap)}`}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
         <button className="btn btn-secondary" onClick={onLeave} style={{ justifySelf: 'start' }}>Leave race</button>
       </div>
