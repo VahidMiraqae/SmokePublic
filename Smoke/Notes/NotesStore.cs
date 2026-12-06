@@ -35,21 +35,26 @@ public sealed class NotesStore
     /// <summary>The notes and the deletions made, for the sync.</summary>
     public Smoke.Sync.Snapshot<Note> Snapshot()
     {
-        lock (_lock)
-            return new Smoke.Sync.Snapshot<Note>
-            {
-                Items = _items.Select(Clone).ToList(),
-                Deleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList(),
-            };
+        lock (_lock) return Current();
     }
 
-    /// <summary>Replaces the notes and deletions with the merged copy from the sync.</summary>
-    public void ReplaceFromSync(Smoke.Sync.Snapshot<Note> snapshot)
+    private Smoke.Sync.Snapshot<Note> Current() => new()
+    {
+        Items = _items.Select(Clone).ToList(),
+        Deleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList(),
+    };
+
+    /// <summary>
+    /// Replaces the notes and deletions with the merged copy from the sync, but only if they still read as
+    /// <paramref name="expected"/> (the text the merge was based on). Returns the stored text.
+    /// </summary>
+    public string ReplaceFromSync(Smoke.Sync.Snapshot<Note> snapshot, string expected)
     {
         lock (_lock)
         {
-            var beforeItems = _items.Select(Clone).ToList();
-            var beforeDeleted = _deleted.Select(t => new Smoke.Sync.Tombstone { Id = t.Id, Utc = t.Utc }).ToList();
+            if (JsonSerializer.Serialize(Current()) != expected)
+                throw new InvalidOperationException("The notes changed while syncing. Smoke tries again on the next sync.");
+            var before = Current();
             _items.Clear();
             _items.AddRange(snapshot.Items.Select(Clone));
             _deleted.Clear();
@@ -57,10 +62,11 @@ public sealed class NotesStore
             try { Save(); }
             catch
             {
-                _items.Clear(); _items.AddRange(beforeItems);
-                _deleted.Clear(); _deleted.AddRange(beforeDeleted);
+                _items.Clear(); _items.AddRange(before.Items);
+                _deleted.Clear(); _deleted.AddRange(before.Deleted);
                 throw;
             }
+            return JsonSerializer.Serialize(Current());
         }
     }
 

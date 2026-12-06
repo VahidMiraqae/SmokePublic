@@ -144,6 +144,9 @@ public sealed class DataSync
     /// <summary>The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is never synced.</summary>
     public static bool LocalOnly(string section) => section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
+    public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";
+
     public static (string Label, string Description) Describe(string section) =>
         Labels.TryGetValue(section, out var d) ? d : (section, "Stored data.");
 
@@ -154,8 +157,11 @@ public sealed class DataSync
         {
             using var git = StartGit("--version");
             git.StandardInput.Close();
-            git.StandardOutput.ReadToEnd();
-            git.WaitForExit();
+            if (!git.WaitForExit(5000))
+            {
+                git.Kill();
+                return false;
+            }
             return git.ExitCode == 0;
         }
         catch (InvalidOperationException) { return false; }
@@ -200,6 +206,7 @@ public sealed class DataSync
         try
         {
             var config = LoadConfig();
+            var previous = config.Owner;
             var (status, _) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{DataWorkspaces.SyncRepo}");
             if (status == HttpStatusCode.NotFound)
                 await Call(token, HttpMethod.Post, "/user/repos",
@@ -207,7 +214,8 @@ public sealed class DataSync
             config.Owner = owner;
             config.Target = target;
             SaveConfig(config);
-            ResetAllSyncState();
+            // Reconnecting the same account keeps what each workspace last synced, so nothing is compared again.
+            if (!string.Equals(previous, owner, StringComparison.OrdinalIgnoreCase)) ResetAllSyncState();
             Conflicts = new();
             LastError = null;
         }
@@ -301,7 +309,7 @@ public sealed class DataSync
                 }
 
                 var remoteSha = file.GetProperty("sha").GetString()!;
-                var remoteText = Decode(file);
+                var remoteText = await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file);
 
                 if (state is null)
                 {
@@ -326,8 +334,8 @@ public sealed class DataSync
                 }
                 else if (!localChanged)
                 {
-                    Import(section, remoteText);
-                    Record(config, section, Hash(Export(section)), remoteSha);
+                    var stored = Import(section, remoteText, local);
+                    Record(config, section, Hash(stored), remoteSha);
                 }
                 else if (Mergeable(section)) await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
                 else conflicts.Add(section);
@@ -373,8 +381,8 @@ public sealed class DataSync
             var remoteSha = status == HttpStatusCode.NotFound ? null : file.GetProperty("sha").GetString();
             if (useGitHub && remoteSha != null)
             {
-                Import(section, Decode(file));
-                Record(config, section, Hash(Export(section)), remoteSha);
+                var stored = Import(section, await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file), Export(section));
+                Record(config, section, Hash(stored), remoteSha);
             }
             else
             {
@@ -614,7 +622,7 @@ public sealed class DataSync
     {
         var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile));
         if (status == HttpStatusCode.NotFound) return (new List<RemoteWorkspace>(), null);
-        var registry = JsonSerializer.Deserialize<RemoteRegistry>(Decode(file), RegistryOptions) ?? new RemoteRegistry();
+        var registry = JsonSerializer.Deserialize<RemoteRegistry>(await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file), RegistryOptions) ?? new RemoteRegistry();
         var items = registry.Workspaces.Where(w => !string.IsNullOrEmpty(w.Id)).ToList();
         return (items, file.GetProperty("sha").GetString());
     }
@@ -676,7 +684,7 @@ public sealed class DataSync
         var (targetStatus, _) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, toPath));
         if (targetStatus != HttpStatusCode.NotFound) return;
         var (_, source) = await Call(token, HttpMethod.Get, Contents(owner, fromRepo, fromPath));
-        await PutFile(token, owner, toPath, Decode(source), null, $"Smoke: move {fromPath}");
+        await PutFile(token, owner, toPath, await ReadTextAsync(token, owner, fromRepo, source), null, $"Smoke: move {fromPath}");
         if (deleteSource) await DeleteFileAsync(token, owner, fromRepo, fromPath, source.GetProperty("sha").GetString()!);
     }
 
@@ -693,9 +701,11 @@ public sealed class DataSync
         switch (action)
         {
             case FirstLinkAction.TakeGitHub:
-                Import(section, remoteText);
-                Record(config, section, Hash(Export(section)), remoteSha);
+            {
+                var stored = Import(section, remoteText, local);
+                Record(config, section, Hash(stored), remoteSha);
                 break;
+            }
             case FirstLinkAction.Merge:
                 await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
                 break;
@@ -715,8 +725,7 @@ public sealed class DataSync
     private async Task MergeSection(string token, string owner, SyncConfig config, string section, string path,
         string local, string remoteText, string remoteSha)
     {
-        Import(section, MergeText(section, local, remoteText));
-        var merged = Export(section);
+        var merged = Import(section, MergeText(section, local, remoteText), local);
         var sha = Hash(merged) == Hash(remoteText)
             ? remoteSha
             : await PutFile(token, owner, path, merged, remoteSha, $"Smoke sync: {section}");
@@ -804,6 +813,16 @@ public sealed class DataSync
     private static string Decode(JsonElement file) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(file.GetProperty("content").GetString()!.Replace("\n", string.Empty)));
 
+    /// <summary>The text of a file. GitHub's contents API leaves the content out of files over 1 MB, so those are read from their blob.</summary>
+    private static async Task<string> ReadTextAsync(string token, string owner, string repo, JsonElement file)
+    {
+        if (file.TryGetProperty("encoding", out var encoding) && encoding.GetString() == "base64")
+            return Decode(file);
+        var sha = file.GetProperty("sha").GetString()!;
+        var (_, blob) = await Call(token, HttpMethod.Get, $"/repos/{owner}/{repo}/git/blobs/{sha}");
+        return Decode(blob);
+    }
+
     private static async Task<string> PutFile(string token, string owner, string path, string text, string? sha, string message)
     {
         var body = new Dictionary<string, object?>
@@ -827,19 +846,29 @@ public sealed class DataSync
         _ => KvStore.Get(section).Value.GetRawText(),
     };
 
-    private void Import(string section, string text)
+    /// <summary>
+    /// Writes a pulled or merged copy into this PC's data, only if the local data still reads as <paramref name="expected"/>
+    /// (the text the decision was based on), so an edit made meanwhile is never overwritten. Returns the stored text.
+    /// </summary>
+    private string Import(string section, string text, string expected)
     {
         switch (section)
         {
             case "notes":
-                _notes.ReplaceFromSync(SyncMerge.Parse<Note>(text));
-                break;
+                return _notes.ReplaceFromSync(SyncMerge.Parse<Note>(text), expected);
             case "shortcuts":
-                _shortcuts.ReplaceFromSync(SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(text));
-                break;
+                return _shortcuts.ReplaceFromSync(SyncMerge.Parse<Smoke.Shortcuts.Shortcut>(text), expected);
             default:
-                KvStore.Put(section, JsonSerializer.Deserialize<JsonElement>(text));
-                break;
+            {
+                var value = JsonSerializer.Deserialize<JsonElement>(text);
+                KvStore.Update(section, current =>
+                {
+                    var stored = current is null ? "null" : JsonSerializer.Deserialize<JsonElement>(current).GetRawText();
+                    if (stored != expected) throw new InvalidOperationException("This data changed while syncing. Smoke tries again on the next sync.");
+                    return value.GetRawText();
+                });
+                return value.GetRawText();
+            }
         }
     }
 

@@ -46,7 +46,10 @@ export default function Backup() {
   }
 
   const toggleSection = (key) => {
-    const next = sync.sections.includes(key) ? sync.sections.filter(s => s !== key) : [...sync.sections, key]
+    const on = sync.sections.includes(key)
+    if (!on && sync.available.find(s => s.key === key)?.sensitive
+      && !window.confirm('This section holds passwords or card details. They are stored in plain text in your private GitHub repository. Sync it anyway?')) return
+    const next = on ? sync.sections.filter(s => s !== key) : [...sync.sections, key]
     runSync(() => syncApi.saveSections(next))
   }
 

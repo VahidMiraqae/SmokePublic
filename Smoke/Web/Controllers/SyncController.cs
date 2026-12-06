@@ -77,7 +77,7 @@ public class SyncController : ControllerBase
             conflicts = _sync.Conflicts,
             lastError = _sync.LastError,
             available = DataSync.AvailableSections()
-                .Select(k => new { key = k, label = DataSync.Describe(k).Label, description = DataSync.Describe(k).Description })
+                .Select(k => new { key = k, label = DataSync.Describe(k).Label, description = DataSync.Describe(k).Description, sensitive = DataSync.Sensitive(k) })
                 .OrderBy(s => s.label, StringComparer.OrdinalIgnoreCase),
         };
     }
