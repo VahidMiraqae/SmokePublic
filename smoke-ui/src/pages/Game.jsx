@@ -3,7 +3,7 @@ import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import { gameApi, messagingApi } from '../api.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
-import { DIFFICULTIES, createBoard, revealCell, toggleFlag, minesLeft, progress, score } from '../lib/minesweeper.js'
+import { DIFFICULTIES, RACE_MAX_HITS, NO_SCORE, createBoard, revealCell, toggleFlag, minesLeft, progress, score } from '../lib/minesweeper.js'
 
 // Cell size in px, so the board fills the page more on small boards.
 const cellSize = (cfg) => (cfg.cols <= 9 ? 40 : cfg.cols <= 16 ? 32 : 26)
@@ -87,7 +87,8 @@ function useNowTick(ms) {
 // The race board. Every player gets the same board from the race seed, so only progress goes over the network.
 function RaceBoard({ race }) {
   const cfg = DIFFICULTIES[race.difficulty]
-  const [board, setBoard] = useState(() => createBoard(cfg, race.seed))
+  // The hit after RACE_MAX_HITS puts the player out.
+  const [board, setBoard] = useState(() => createBoard(cfg, race.seed, -1, { maxHits: RACE_MAX_HITS + 1 }))
   const [startedAt] = useState(() => Date.now())
   const [now, setNow] = useState(() => Date.now())
   const [finishedAt, setFinishedAt] = useState(0)
@@ -125,17 +126,25 @@ function RaceBoard({ race }) {
       safe: b.safeTotal,
       hits: b.hits,
       finished: b.status === 'won',
+      failed: b.status === 'lost',
       elapsedMs,
       score: score(b, elapsedMs),
     }).catch(() => {})
   }
 
-  // Progress goes out at most about once a second; the final result goes out at once.
+  // Progress goes out at most about once a second; the final result (finished or out) goes out at once.
   useEffect(() => {
-    const wait = board.status === 'won' ? 0 : Math.max(0, lastSent.current + 1000 - Date.now())
+    const wait = board.status !== 'playing' ? 0 : Math.max(0, lastSent.current + 1000 - Date.now())
     clearTimeout(timer.current)
     timer.current = setTimeout(report, wait)
   }, [board.safeRevealed, board.hits, board.status])
+
+  // The score grows with time, so the others see it move: re-send the state every second while playing.
+  useEffect(() => {
+    if (board.status !== 'playing' || race.ended) return
+    const id = setInterval(report, 1000)
+    return () => clearInterval(id)
+  }, [board.status, race.ended])
 
   useEffect(() => () => clearTimeout(timer.current), [])
 
@@ -152,7 +161,7 @@ function RaceBoard({ race }) {
       return
     }
     if (e.button !== 0 || revealCell(board, idx) === 'noop') return
-    if (board.status === 'won') {
+    if (board.status !== 'playing') {
       finishRef.current = Date.now()
       setFinishedAt(finishRef.current)
     }
@@ -163,72 +172,73 @@ function RaceBoard({ race }) {
   return (
     <div>
       <div className="flex gap-12 items-center" style={{ marginBottom: 8, fontVariantNumeric: 'tabular-nums', flexWrap: 'wrap' }}>
-        <span>Mines {minesLeft(board)}</span>
         <span>Time {fmtTime(elapsed)}</span>
-        <span>Hits {board.hits}</span>
-        <span>Progress {Math.round(progress(board) * 100)}%</span>
+        <span>Hits {board.hits}/{RACE_MAX_HITS}</span>
+        <span>Score {board.safeRevealed ? fmtTime(score(board, elapsed)) : '–'}</span>
       </div>
       <canvas
         ref={canvasRef}
         onMouseDown={onMouseDown}
         onContextMenu={(e) => e.preventDefault()}
-        style={{ display: 'block', margin: '0 auto', borderRadius: 6, cursor: 'pointer' }}
+        style={{ display: 'block', borderRadius: 6, cursor: 'pointer' }}
       />
-      {board.status === 'won' && (
-        <div style={{ marginTop: 8 }}>
-          Cleared in {fmtTime(elapsed)} with {board.hits} mine {board.hits === 1 ? 'hit' : 'hits'}. Score {fmtTime(score(board, elapsed))}.
-        </div>
-      )}
     </div>
   )
 }
 
 // The race in progress or finished: the shared board, then every player's progress, best first.
 function RaceView({ race, selfId, onLeave }) {
-  const cfg = DIFFICULTIES[race.difficulty]
-  const safeTotal = cfg.rows * cfg.cols - cfg.mines
+  // Lower score is better, so the players ahead are listed first. Players who are out go last.
+  const scoreOf = (p) => p.progress?.score ?? NO_SCORE
   const ranked = [...race.players].sort((a, b) => {
-    const pa = a.progress
-    const pb = b.progress
-    if (pa?.finished && pb?.finished) return pa.score - pb.score
-    if (pa?.finished) return -1
-    if (pb?.finished) return 1
-    return (pb?.revealed ?? 0) - (pa?.revealed ?? 0)
+    if (!!a.progress?.failed !== !!b.progress?.failed) return a.progress?.failed ? 1 : -1
+    return scoreOf(a) - scoreOf(b)
   })
 
+  const self = race.players.find((p) => p.id === selfId)
+  const selfActive = !!self && !self.progress?.finished && !self.progress?.failed
+  const selfScore = self?.progress?.score
   const winner = ranked.find((p) => p.progress?.finished)
 
   return (
-    <div>
-      <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 8 }}>
-        {race.difficulty} race, hosted by {race.hostName}, {race.players.length} {race.players.length === 1 ? 'player' : 'players'}.
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
+      <div style={{ flex: '0 1 auto', minWidth: 0 }}>
+        <RaceBoard key={race.lobbyId} race={race} />
       </div>
-      {race.ended && (
-        <div style={{ fontWeight: 600, marginBottom: 8 }}>
-          Race over.{winner ? ` ${winner.name}${winner.id === selfId ? ' (you)' : ''} finished first.` : ''}
-        </div>
-      )}
-      <RaceBoard key={race.lobbyId} race={race} />
-      <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
-        {ranked.map((p, i) => {
-          const pr = p.progress
-          const pct = pr ? Math.round((pr.revealed / safeTotal) * 100) : 0
-          return (
-            <div key={p.id}>
-              <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums' }}>
-                <span>{i + 1}. {p.name}{p.id === selfId ? ' (you)' : ''}</span>
-                <span>
-                  {pr?.finished ? `Done, score ${fmtTime(pr.score)}` : `${race.ended ? 'Not finished, ' : ''}${pct}%`}{pr?.hits ? ` · ${pr.hits} ${pr.hits === 1 ? 'hit' : 'hits'}` : ''}
+      <div style={{ flex: '1 1 280px', minWidth: 260, display: 'grid', gap: 12, alignContent: 'start' }}>
+        <div style={{ fontSize: 13, opacity: 0.7 }}>{race.difficulty} · host {race.hostName}</div>
+        {race.ended && (
+          <div style={{ fontWeight: 600 }}>
+            {winner ? `${winner.name}${winner.id === selfId ? ' (you)' : ''} wins.` : 'Nobody finished.'}
+          </div>
+        )}
+        <div style={{ display: 'grid', gap: 10 }}>
+          {ranked.map((p, i) => {
+            const pr = p.progress
+            const isSelf = p.id === selfId
+            const out = !!pr?.failed
+            const done = !!pr?.finished
+            let relation = null
+            if (selfActive && !isSelf && !out && pr && selfScore < NO_SCORE && pr.score < NO_SCORE) {
+              const diff = pr.score - selfScore
+              if (diff < 0) relation = { text: `ahead ${fmtTime(-diff)}`, color: '#16a34a' }
+              else if (diff > 0) relation = { text: `behind ${fmtTime(diff)}`, color: '#dc2626' }
+              else relation = { text: 'level', color: 'inherit' }
+            }
+            return (
+              <div key={p.id} className="flex gap-8 items-center" style={{ justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums', opacity: out ? 0.5 : 1 }}>
+                <span style={{ fontWeight: isSelf ? 600 : 400 }}>{i + 1}. {p.name}{isSelf ? ' (you)' : ''}</span>
+                <span className="flex gap-8 items-center">
+                  {relation && <span style={{ color: relation.color, fontSize: 12 }}>{relation.text}</span>}
+                  <span>{out ? 'out' : pr && pr.score < NO_SCORE ? fmtTime(pr.score) : '–'}</span>
+                  {done && <span style={{ fontSize: 12, opacity: 0.7 }}>done</span>}
                 </span>
               </div>
-              <div style={{ height: 6, borderRadius: 3, background: 'rgba(127, 127, 127, 0.2)', overflow: 'hidden', marginTop: 4 }}>
-                <div style={{ height: '100%', width: `${pct}%`, background: 'var(--accent, #2563eb)' }} />
-              </div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
+        <button className="btn btn-secondary" onClick={onLeave} style={{ justifySelf: 'start' }}>Leave race</button>
       </div>
-      <button className="btn btn-secondary" style={{ marginTop: 12 }} onClick={onLeave}>Leave race</button>
     </div>
   )
 }
@@ -284,7 +294,7 @@ function RaceLobby() {
           })}
         </div>
         <div className="flex gap-8 items-center" style={{ marginTop: 10 }}>
-          <button className="btn btn-primary" disabled={!hosting.players.length} onClick={() => act(gameApi.startRace)}>
+          <button className="btn btn-primary" onClick={() => act(gameApi.startRace)}>
             Start now
           </button>
           <button className="btn btn-secondary" onClick={() => act(gameApi.cancelRace)}>Cancel race</button>

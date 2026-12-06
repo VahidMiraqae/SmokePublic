@@ -98,6 +98,19 @@ public class GitManager
         }
     }
 
+    /// <summary>Moves a repo tab to <paramref name="index"/> in the tab strip and keeps that order after restart.</summary>
+    public void MoveRepo(string id, int index)
+    {
+        lock (_lock)
+        {
+            var from = _order.IndexOf(id);
+            if (from < 0) return;
+            _order.RemoveAt(from);
+            _order.Insert(Math.Clamp(index, 0, _order.Count), id);
+            Persist();
+        }
+    }
+
     /// <summary>Opens a linked worktree of repo <paramref name="parentId"/> as a state without a tab.
     /// The main worktree maps to the parent itself. Reuses the state on later calls.</summary>
     public object OpenWorktree(string parentId, string path)

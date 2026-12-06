@@ -68,7 +68,7 @@ const STYLE = `
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
   .tbs-more { margin-left: 4px; font-size: 11px; }
-  .tbs-value { font-weight: 700; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; }
+  .tbs-value { font-weight: 700; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tbs-grip { display: flex; margin-right: 4px; opacity: 0.6; }
   .tbs-row.tbs-vertical { flex-direction: column; height: auto; }
   .tbs-vertical .tbs-icon { margin: 4px 0; }
@@ -116,7 +116,8 @@ function Icon({ item, vertical }) {
   const title = [item.label, item.detail, hasProgress ? `${progress}%` : null].filter(Boolean).join('\n')
 
   return (
-    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: hasProgress ? 27 : undefined, padding: vertical && item.value ? '4px 0' : undefined }}
+    // A text value (such as a turn name) takes the width its text needs; icons keep their fixed box.
+    <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: item.value ? 'auto' : hasProgress ? 27 : undefined, padding: item.value ? (vertical ? '4px 0' : '0 4px') : undefined }}
       onClick={() => post({ type: 'icon', key: item.key })}>
       {item.value ? (
         <span className="tbs-value" style={{ color }}>{vertical && item.initials ? item.initials : item.value}</span>

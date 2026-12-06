@@ -10,6 +10,7 @@ public class GitRepoRequest { public string Directory { get; set; } = string.Emp
 public class GitSetDirectoryRequest { public string Id { get; set; } = string.Empty; public string Directory { get; set; } = string.Empty; }
 
 public class GitRenameRequest { public string Id { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; }
+public class GitMoveRepoRequest { public string Id { get; set; } = string.Empty; public int Index { get; set; } }
 public class GitFilterRequest { public string Id { get; set; } = string.Empty; public string Filter { get; set; } = string.Empty; }
 public class GitExpandedRequest { public string Id { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; public bool Expanded { get; set; } }
 public class GitBranchRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; }
@@ -95,6 +96,13 @@ public class GitController : ControllerBase
         return Ok(_git.GetState());
     }
 
+
+    [HttpPost("/api/git/repo/move")]
+    public IActionResult MoveRepo([FromBody] GitMoveRepoRequest r)
+    {
+        _git.MoveRepo(r.Id, r.Index);
+        return Ok(_git.GetState());
+    }
 
     [HttpPut("/api/git/repo/name")]
     public IActionResult Rename([FromBody] GitRenameRequest r)

@@ -2,7 +2,8 @@
 // game, in race mode and in tests. Cells are indexed as r * cols + c.
 //
 // A mine hit is revealed and counted in `hits`. Solo boards end on the first hit
-// (status 'lost'). Race boards add a time penalty to the score and keep going.
+// (status 'lost'). Race boards add a time penalty to the score and keep going until
+// a hit goes past RACE_MAX_HITS, then the player is out of the race (status 'lost').
 
 export const DIFFICULTIES = {
   easy: { rows: 9, cols: 9, mines: 10 },
@@ -10,8 +11,14 @@ export const DIFFICULTIES = {
   hard: { rows: 16, cols: 30, mines: 99 },
 }
 
-// Added to the final score for every mine hit. Lower score wins.
+// Added to the score for every mine hit.
 export const MINE_PENALTY_MS = 10000
+
+// A race player may hit this many mines. The hit after that puts the player out of the race.
+export const RACE_MAX_HITS = 3
+
+// Score of a player who has not cleared any cell yet. Sorts after every real score.
+export const NO_SCORE = Number.MAX_SAFE_INTEGER
 
 // Small seeded PRNG (mulberry32), so every player gets the same board from one seed.
 export function makeRng(seed) {
@@ -43,7 +50,8 @@ export function neighbors(rows, cols, index) {
 // Places mines from the seed. With safeIndex >= 0 the clicked cell and its
 // neighbours never get a mine (solo first-click safety). Race boards pass -1,
 // so every player gets the same layout. endOnMine ends the game on the first hit (solo).
-export function createBoard({ rows, cols, mines }, seed, safeIndex = -1, { endOnMine = false } = {}) {
+// maxHits ends the game on that many hits (race: RACE_MAX_HITS).
+export function createBoard({ rows, cols, mines }, seed, safeIndex = -1, { endOnMine = false, maxHits = Infinity } = {}) {
   const total = rows * cols
   const excluded = new Set(safeIndex >= 0 ? [safeIndex, ...neighbors(rows, cols, safeIndex)] : [])
   const candidates = []
@@ -80,20 +88,21 @@ export function createBoard({ rows, cols, mines }, seed, safeIndex = -1, { endOn
     safeRevealed: 0,
     hits: 0,
     endOnMine,
+    maxHits: endOnMine ? 1 : maxHits,
     status: 'playing', // 'playing' | 'won' | 'lost'
   }
 }
 
 // Reveals a cell and flood-fills through zero-count cells.
 // Returns 'hit' (a mine), 'safe' (something new was revealed) or 'noop'.
-// On a solo board (endOnMine) a hit ends the game and shows every mine.
+// When the hit limit is reached (solo: the first hit; race: RACE_MAX_HITS) the game ends and shows every mine.
 export function revealCell(board, index) {
   if (board.status !== 'playing' || board.revealed[index] || board.flagged[index]) return 'noop'
 
   if (board.isMine[index]) {
     board.revealed[index] = 1
     board.hits++
-    if (board.endOnMine) {
+    if (board.hits >= board.maxHits) {
       for (let i = 0; i < board.isMine.length; i++) if (board.isMine[i]) board.revealed[i] = 1
       board.status = 'lost'
     }
@@ -135,7 +144,11 @@ export function progress(board) {
   return board.safeTotal ? board.safeRevealed / board.safeTotal : 0
 }
 
-// Lower is better: elapsed time plus a fixed penalty per mine hit.
+// Lower is better. Projected finish time: the time spent divided by the share of the board cleared,
+// plus a fixed penalty per mine hit. Someone who cleared half the board in 1 minute projects 2 minutes.
+// A finished board has progress 1, so its score is its time plus the penalties.
 export function score(board, elapsedMs) {
-  return elapsedMs + board.hits * MINE_PENALTY_MS
+  const p = progress(board)
+  if (p <= 0) return NO_SCORE
+  return Math.round(elapsedMs / p + board.hits * MINE_PENALTY_MS)
 }

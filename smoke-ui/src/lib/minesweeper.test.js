@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   DIFFICULTIES,
   MINE_PENALTY_MS,
+  NO_SCORE,
   createBoard,
   neighbors,
   revealCell,
@@ -66,7 +67,28 @@ test('mine hit is counted, adds a penalty and the game goes on', () => {
   assert.equal(b.hits, 1)
   assert.equal(b.status, 'playing')
   assert.equal(revealCell(b, mine), 'noop', 'a revealed mine cannot be hit again')
-  assert.equal(score(b, 1000), 1000 + MINE_PENALTY_MS)
+  assert.equal(score(b, 1000), NO_SCORE, 'nothing cleared yet, so no score')
+})
+
+test('score is the time divided by the share cleared, plus the hit penalties', () => {
+  const b = createBoard(easy, 3)
+  revealCell(b, b.isMine.indexOf(1))
+  revealCell(b, b.isMine.indexOf(0))
+  assert.equal(score(b, 1000), Math.round(1000 / progress(b) + MINE_PENALTY_MS))
+  assert.ok(score(b, 1000) > score(b, 500), 'more time, worse score')
+})
+
+test('race board: the player is out after maxHits mine hits', () => {
+  const b = createBoard(easy, 3, -1, { maxHits: 3 })
+  const mines = []
+  for (let i = 0; i < b.isMine.length; i++) if (b.isMine[i]) mines.push(i)
+  assert.equal(revealCell(b, mines[0]), 'hit')
+  assert.equal(revealCell(b, mines[1]), 'hit')
+  assert.equal(b.status, 'playing')
+  assert.equal(revealCell(b, mines[2]), 'hit')
+  assert.equal(b.hits, 3)
+  assert.equal(b.status, 'lost')
+  assert.equal(revealCell(b, b.isMine.indexOf(0)), 'noop', 'an eliminated player cannot move')
 })
 
 test('solo board: a mine hit ends the game and reveals every mine', () => {

@@ -22,7 +22,8 @@ public sealed class GameFeature : IPeerFeature
 
     public sealed record Player(string Id, string Name);
     public sealed record OpenRace(string Id, string HostId, string HostName, string Difficulty, DateTime JoinUntilUtc);
-    public sealed record PlayerProgress(int Revealed, int Safe, int Hits, bool Finished, long ElapsedMs, long Score);
+    // Failed: the player hit too many mines and is out of the race.
+    public sealed record PlayerProgress(int Revealed, int Safe, int Hits, bool Finished, long ElapsedMs, long Score, bool Failed = false);
 
     // The race this Smoke plays, as host or as a joined peer. Progress holds what each player last reported.
     public sealed class Race
@@ -175,10 +176,9 @@ public sealed class GameFeature : IPeerFeature
         lock (_lock)
         {
             if (_hosting is null) throw new InvalidOperationException("You have no race open.");
-            if (_hosting.Joined.Count == 0) throw new InvalidOperationException("Wait for at least one player to join.");
             id = _hosting.Id;
         }
-        await LaunchAsync(id);
+        await LaunchAsync(id, manual: true);
     }
 
     /// <summary>The host withdraws its open race before it starts. Peers that joined see it close.</summary>
@@ -237,11 +237,11 @@ public sealed class GameFeature : IPeerFeature
         }
 
         if (empty) await SendToAsync(hosting.Invited.ToList(), CloseKind, new { lobbyId = hosting.Id });
-        else await LaunchAsync(hosting.Id);
+        else await LaunchAsync(hosting.Id, manual: false);
     }
 
     // Host side: sends the seed to every joined peer that answers, then the race is on.
-    private async Task LaunchAsync(string lobbyId)
+    private async Task LaunchAsync(string lobbyId, bool manual)
     {
         Hosting hosting;
         int seed = Random.Shared.Next();
@@ -266,6 +266,13 @@ public sealed class GameFeature : IPeerFeature
                 players = new List<Player> { new(_identity.Id, _identity.Name) }.Concat(hosting.Joined).ToList(),
             }));
             if (error is null) reachable.Add(player);
+        }
+
+        // The join window ended and nobody could be reached: withdraw the race. A host who presses Start now may race alone.
+        if (!manual && reachable.Count == 0)
+        {
+            await SendToAsync(hosting.Invited.ToList(), CloseKind, new { lobbyId });
+            return;
         }
 
         lock (_lock)
@@ -350,7 +357,7 @@ public sealed class GameFeature : IPeerFeature
             if (_race is null) throw new InvalidOperationException("You are not in a race.");
             race = _race;
             race.Progress[_identity.Id] = report;
-            if (report.Finished) race.Ended = true;
+            UpdateEnded(race);
             others = race.Players.Where(p => p.Id != _identity.Id).ToList();
         }
 
@@ -367,8 +374,15 @@ public sealed class GameFeature : IPeerFeature
                 finished = report.Finished,
                 elapsedMs = report.ElapsedMs,
                 score = report.Score,
+                failed = report.Failed,
             }));
         }
+    }
+
+    // The race is over when every player has finished or is out. Until then, a finished player waits for the others.
+    private static void UpdateEnded(Race race)
+    {
+        race.Ended = race.Players.All(p => race.Progress.TryGetValue(p.Id, out var pr) && (pr.Finished || pr.Failed));
     }
 
     /// <summary>Leaves the current race so another one can be opened or joined.</summary>
@@ -389,9 +403,10 @@ public sealed class GameFeature : IPeerFeature
             p.GetProperty("hits").GetInt32(),
             p.GetProperty("finished").GetBoolean(),
             p.GetProperty("elapsedMs").GetInt64(),
-            p.GetProperty("score").GetInt64());
+            p.GetProperty("score").GetInt64(),
+            p.TryGetProperty("failed", out var failed) && failed.GetBoolean());
         _race.Progress[e.From] = report;
-        if (report.Finished) _race.Ended = true;
+        UpdateEnded(_race);
     }
 
     private async Task SendToAsync(IEnumerable<string> peerIds, string kind, object payload)

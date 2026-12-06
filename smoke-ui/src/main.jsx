@@ -9,6 +9,9 @@ import { initStore } from './lib/serverStore.js'
 import Home from './pages/Home.jsx'
 import Settings from './pages/Settings.jsx'
 
+// Smoke-only routes come from extras/registry.jsx (none in SmokePublic).
+const { extraRoutes = [] } = Object.values(import.meta.glob('./extras/registry.jsx', { eager: true }))[0] ?? {}
+
 // Routes are code-split so the initial bundle only carries the shell plus the
 // landing page. Git alone is ~34 kB built; most sessions never open it.
 // The Suspense boundary lives inside Layout, so the shell stays put while a
@@ -122,6 +125,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="shortcuts" element={<Shortcuts />} />
             <Route path="json" element={<JsonViewer />} />
             <Route path="smtp" element={<Smtp />} />
+            {extraRoutes}
 
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />

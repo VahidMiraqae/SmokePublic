@@ -443,6 +443,7 @@ export const gitApi = {
   initRepo: (directory) => gitPost('/api/git/repo/init', { directory }),
   cloneRepo: (url, parentDirectory, name) => gitPost('/api/git/repo/clone', { url, parentDirectory, name }),
   closeRepo: (id) => gitPost('/api/git/repo/close', { id }),
+  moveRepo: (id, index) => gitPost('/api/git/repo/move', { id, index }),
   setDirectory: (id, directory) => gitPut('/api/git/repo/directory', { id, directory }),
   renameRepo: (id, name) => gitPut('/api/git/repo/name', { id, name }),
 

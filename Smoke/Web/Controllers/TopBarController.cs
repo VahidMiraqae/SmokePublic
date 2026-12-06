@@ -51,6 +51,7 @@ public class TopBarIndicatorRequest
 /// <summary>
 /// Top bar API. Indicators are written by registered apps only: register a name with POST /api/topbar/owners,
 /// then send its token in the X-Topbar-Token header. An app can only change keys that start with its own name and a dot.
+/// See docs/topbar-api.md.
 /// </summary>
 [ApiController]
 public class TopBarController : ControllerBase

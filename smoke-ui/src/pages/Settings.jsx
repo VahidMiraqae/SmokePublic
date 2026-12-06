@@ -249,7 +249,6 @@ export default function Settings() {
             </div>
           </section>
 
-
           <SectionsSection
             hiddenNav={hiddenNav}
             toggleNavShown={toggleNavShown}

@@ -8,20 +8,19 @@ namespace Smoke.Web;
 /// Which sections the Smoke port (5253) shares on the LAN. The user picks the allowlist on the LAN access page.
 /// LAN visitors need no token; they can only reach what this allowlist covers.
 /// </summary>
-public static class LanAccess
+public static partial class LanAccess
 {
     public const string StoreKey = "smoke.lan";
 
-    /// <summary>Every section that can be shared.</summary>
-    public static readonly string[] Sections =
-    {
-        "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
-        "hoster", "git", "jira", "gitlab", "turns", "http", "json", "tools", "vault",
-        "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast",
-    };
+    /// <summary>Every section that can be shared. Built in the static constructor.</summary>
+    public static readonly string[] Sections;
 
-    // API route prefixes per section. Sections without an entry (home, todos, snippets, clocks, usage, tools,
-    // tools) use only the generic /api/data keys or no API at all.
+    // Smoke-only sections and keys are added by AddSmokeOnlySections (LanAccess.SmokeOnly.cs). SmokePublic
+    // has no implementation, so the call is removed there.
+    static partial void AddSmokeOnlySections(List<string> sections, List<(string Key, string Section)> dataKeys);
+
+    // API route prefixes per section. Sections without an entry (home, todos, snippets, clocks, usage, tools)
+    // use only the generic /api/data keys or no API at all.
     private static readonly (string Prefix, string Section)[] ApiPrefixes =
     {
         ("/api/timetracker", "timetracker"),
@@ -48,18 +47,32 @@ public static class LanAccess
     };
 
     // /api/data/{key} keys per section. A key ending in "." matches any key starting with it.
-    private static readonly (string Key, string Section)[] DataKeys =
+    private static readonly (string Key, string Section)[] DataKeys;
+
+    static LanAccess()
     {
-        ("smoke.usage", "usage"),
-        ("smoke.todos", "todos"),
-        ("smoke.snippets", "snippets"),
-        ("smoke.timers", "timetracker"),
-        ("smoke.topbar.shortcuts", "shortcuts"),
-        ("smoke.http.", "http"),
-        ("smoke.smtp.", "smtp"),
-        ("smoke.clocks.", "clocks"),
-        ("smoke.stopwatches", "clocks"),
-    };
+        var sections = new List<string>
+        {
+            "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
+            "hoster", "git", "jira", "gitlab", "turns", "http", "json", "tools", "vault",
+            "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast",
+        };
+        var dataKeys = new List<(string Key, string Section)>
+        {
+            ("smoke.usage", "usage"),
+            ("smoke.todos", "todos"),
+            ("smoke.snippets", "snippets"),
+            ("smoke.timers", "timetracker"),
+            ("smoke.topbar.shortcuts", "shortcuts"),
+            ("smoke.http.", "http"),
+            ("smoke.smtp.", "smtp"),
+            ("smoke.clocks.", "clocks"),
+            ("smoke.stopwatches", "clocks"),
+        };
+        AddSmokeOnlySections(sections, dataKeys);
+        Sections = sections.ToArray();
+        DataKeys = dataKeys.ToArray();
+    }
 
     /// <summary>The sections the user has shared. Unknown saved keys are ignored; a missing value shares nothing.</summary>
     public static IReadOnlyList<string> Allowed()

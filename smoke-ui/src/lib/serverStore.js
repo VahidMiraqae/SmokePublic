@@ -23,12 +23,16 @@ let reloadAsked = false
 // Rejects when the backend cannot be reached; main.jsx then shows an offline message instead of the app.
 // Keys a LAN visitor may read. The full key list is denied to them, so these are fetched one by one.
 // [key, section] pairs. A LAN visitor reads only the keys of sections the user shared.
-const LAN_KEYS = [
+const BASE_LAN_KEYS = [
   ['smoke.usage', 'usage'], ['smoke.todos', 'todos'], ['smoke.snippets', 'snippets'], ['smoke.timers', 'timetracker'],
   ['smoke.topbar.shortcuts', 'shortcuts'], ['smoke.stopwatches', 'clocks'], ['smoke.clocks.zones', 'clocks'],
   ['smoke.clocks.format', 'clocks'], ['smoke.clocks.tab', 'clocks'], ['smoke.http.saved', 'http'],
   ['smoke.smtp.form', 'smtp'], ['smoke.smtp.profiles', 'smtp'], ['smoke.smtp.active', 'smtp'],
 ]
+
+// Smoke-only keys come from extras/registry.jsx (none in SmokePublic).
+const extra = Object.values(import.meta.glob('../extras/registry.jsx', { eager: true }))[0] ?? {}
+const LAN_KEYS = [...BASE_LAN_KEYS, ...(extra.extraLanKeys ?? [])]
 
 export async function initStore() {
   if (!['localhost', '127.0.0.1'].includes(location.hostname)) {

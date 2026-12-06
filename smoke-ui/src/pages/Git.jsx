@@ -234,8 +234,11 @@ export default function Git() {
       {state.repos.length > 0 && (
         <>
           <div className="tabs">
-            {state.repos.map((r) => (
-              <button key={r.id} className={`tab${r.id === activeId ? ' active' : ''}`}
+            {state.repos.map((r, index) => (
+              <button key={r.id} className={`tab${r.id === activeId ? ' active' : ''}`} draggable
+                      onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => { e.preventDefault(); const from = e.dataTransfer.getData('text/plain'); if (from && from !== r.id) run(() => gitApi.moveRepo(from, index)) }}
                       onClick={() => { activeIdRef.current = r.id; setActiveRepo(null); setActiveId(r.id) }}>
                 {r.name || 'Untitled'}
                 <span className="tab-close" title="Close"
