@@ -11,6 +11,7 @@ export default function Backup() {
   const input = useRef(null)
   const [busy, setBusy] = useState(false)
   const [sync, setSync] = useState(null)
+  const [passphrase, setPassphrase] = useState('')
   const [accounts, setAccounts] = useState(null)
 
   useEffect(() => {
@@ -50,8 +51,21 @@ export default function Backup() {
     if (!on && sync.available.find(s => s.key === key)?.sensitive
       && !window.confirm('This section holds passwords or card details. They are stored in plain text in your private GitHub repository. Sync it anyway?')) return
     const next = on ? sync.sections.filter(s => s !== key) : [...sync.sections, key]
-    runSync(() => syncApi.saveSections(next, on ? [] : [key]))
+    // Show the choice at once and keep the other boxes usable; the server answers after saving the choice.
+    setSync({ ...sync, sections: next })
+    syncApi.saveSections(next, on ? [] : [key])
+      .then(setSync)
+      .catch(async (err) => { toast(err.message, 'error'); setSync(await syncApi.status()) })
   }
+
+  const syncNow = () => runSync(syncApi.syncNow, 'Synced')
+
+  // Unlocks this PC, or turns encryption on for a repository that has none yet.
+  const unlock = () => runSync(async () => {
+    await syncApi.setPassphrase(passphrase)
+    setPassphrase('')
+    return syncApi.status()
+  }, 'Passphrase saved')
 
   const connect = (target, login) => runSync(() => syncApi.connect(target), `Connected as ${login}`)
 
@@ -128,11 +142,26 @@ export default function Backup() {
                 <button className="btn btn-secondary btn-sm" disabled={busy} onClick={disconnect}>Disconnect</button>
               </div>
 
+              {sync.encryption === 'Locked' && (
+                <div className="flex gap-8" style={{ marginBottom: 12 }}>
+                  <input type="password" placeholder="Passphrase" value={passphrase} onChange={e => setPassphrase(e.target.value)} />
+                  <button className="btn btn-primary btn-sm" disabled={busy || !passphrase} onClick={unlock}>Unlock sync</button>
+                </div>
+              )}
+              {sync.encryption === 'Off' && (
+                <div style={{ marginBottom: 12 }}>
+                  <p className="text-secondary" style={{ marginBottom: 8 }}>Encrypt the synced data with a passphrase. Remember it: without it the GitHub copy cannot be read.</p>
+                  <div className="flex gap-8">
+                    <input type="password" placeholder="Passphrase" value={passphrase} onChange={e => setPassphrase(e.target.value)} />
+                    <button className="btn btn-secondary btn-sm" disabled={busy || !passphrase} onClick={unlock}>Encrypt sync</button>
+                  </div>
+                </div>
+              )}
               <p className="text-secondary" style={{ marginBottom: 8, marginTop: 12 }}>Choose what to keep in sync. Changes sync automatically. The vault is never synced.</p>
               <div className="check-list">
                 {sync.available.map(s => (
                   <label key={s.key}>
-                    <input type="checkbox" disabled={busy} checked={sync.sections.includes(s.key)} onChange={() => toggleSection(s.key)} />
+                    <input type="checkbox" checked={sync.sections.includes(s.key)} onChange={() => toggleSection(s.key)} />
                     <span>
                       {s.label}
                       <span className="check-hint">{s.description}</span>
@@ -141,7 +170,10 @@ export default function Backup() {
                 ))}
               </div>
 
-              <p className="text-secondary" style={{ marginTop: 12 }}>Last synced: {when(sync.lastSync)}</p>
+              <div className="flex-between" style={{ marginTop: 12 }}>
+                <span className="text-secondary">Last synced: {when(sync.lastSync)}</span>
+                <button className="btn btn-secondary btn-sm" disabled={busy} onClick={syncNow}>Sync now</button>
+              </div>
               {sync.lastError && <p className="text-secondary">Sync problem: {sync.lastError}</p>}
               {sync.conflicts.length > 0 && (
                 <div style={{ marginTop: 8 }}>

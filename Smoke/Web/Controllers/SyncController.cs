@@ -10,6 +10,7 @@ public sealed record SyncSectionsRequest(List<string>? Sections, List<string>? C
 public sealed record SyncConnectRequest(string? Target);
 public sealed record SyncNameRequest(string? Name);
 public sealed record SyncResolveRequest(string? Section, bool UseGitHub);
+public sealed record SyncPassphraseRequest(string? Passphrase);
 
 /// <summary>Keeps chosen data sections in a private GitHub repository, using the GitHub login already on this PC.</summary>
 [ApiController]
@@ -20,7 +21,17 @@ public class SyncController : ControllerBase
     public SyncController(DataSync sync) => _sync = sync;
 
     [HttpGet("/api/sync")]
-    public IActionResult Status() => Ok(State());
+    public async Task<IActionResult> Status()
+    {
+        // Refresh the encryption mode first, so a locked PC shows the passphrase prompt. A failed refresh keeps the last known mode.
+        try { await _sync.RefreshEncryptionAsync(); }
+        catch (Exception) { }
+        return Ok(State());
+    }
+
+    [HttpPost("/api/sync/passphrase")]
+    public Task<IActionResult> SetPassphrase([FromBody] SyncPassphraseRequest r) =>
+        Run(() => _sync.SetPassphraseAsync(r.Passphrase ?? string.Empty));
 
     [HttpGet("/api/sync/accounts")]
     public async Task<IActionResult> Accounts()
@@ -45,6 +56,9 @@ public class SyncController : ControllerBase
 
     [HttpPost("/api/sync/signin")]
     public Task<IActionResult> SignIn() => Run(DataSync.SignInAsync);
+
+    [HttpPost("/api/sync/now")]
+    public Task<IActionResult> SyncNow() => Run(() => _sync.SyncAsync());
 
     [HttpPost("/api/sync/resolve")]
     public Task<IActionResult> Resolve([FromBody] SyncResolveRequest r) =>
@@ -76,6 +90,7 @@ public class SyncController : ControllerBase
             config.LastSync,
             conflicts = _sync.Conflicts,
             lastError = _sync.LastError,
+            encryption = SyncCrypto.Current.ToString(),
             available = DataSync.AvailableSections()
                 .Select(k => new { key = k, label = DataSync.Describe(k).Label, description = DataSync.Describe(k).Description, sensitive = DataSync.Sensitive(k) })
                 .OrderBy(s => s.label, StringComparer.OrdinalIgnoreCase),

@@ -4,7 +4,7 @@ import { Sun, Moon, Settings, Star } from 'lucide-react'
 import { homeLink, navGroups } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
 import { getTheme, applyTheme } from '../theme.js'
-import { smokeApi } from '../api.js'
+import { smokeApi, workspacesApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import TopBar from './TopBar.jsx'
@@ -36,6 +36,7 @@ export default function Layout() {
   const [editing, setEditing] = useState(false)
   const [menu, setMenu] = useState(null)
   const { update } = useUpdate()
+  const [workspaceName, setWorkspaceName] = useState('')
   const allowed = useLanNav()
   const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
   const favoriteLinks = navGroups.flatMap((g) => g.links).filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
@@ -43,6 +44,11 @@ export default function Layout() {
   const visibleGroups = navGroups
     .map((g) => ({ ...g, links: g.links.filter((l) => isVisible(l) && !favorites.includes(sectionKey(l.to))) }))
     .filter((g) => g.links.length > 0)
+
+  // The current data workspace, shown under the brand so the user knows which data is open.
+  useEffect(() => {
+    workspacesApi.list().then((r) => setWorkspaceName(r.activeName ?? '')).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (!menu) return
@@ -94,7 +100,10 @@ export default function Layout() {
       <div className="app">
       <aside className="sidebar" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
         <div className="brand-row">
-          <span className="brand"><img src="/favicon.svg" alt="" className="brand-mark" /></span>
+          <span className="brand">
+            <img src="/favicon.svg" alt="" className="brand-mark" />
+            {workspaceName && <span className="brand-workspace" title="Current data workspace">{workspaceName}</span>}
+          </span>
           <div className="flex gap-6">
             <NavLink
               to="/settings"

@@ -254,7 +254,51 @@ public sealed class DataSync
             SaveConfig(config);
         }
         finally { Gate.Release(); }
-        await SyncAsync();
+        // The choice is saved. The sync runs in the background so the settings page does not wait for GitHub.
+        _ = SyncAsync();
+    }
+
+    /// <summary>Refreshes the encryption mode from the repository, so the settings page shows whether this PC is unlocked.</summary>
+    public async Task RefreshEncryptionAsync()
+    {
+        var config = LoadConfig();
+        if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target)) return;
+        await RefreshCryptoAsync(TokenFor(config.Target), config.Owner);
+    }
+
+    /// <summary>
+    /// Unlocks this PC with the passphrase. If the repository has no encryption yet, creates it with this passphrase
+    /// (the data is then encrypted at the next sync).
+    /// </summary>
+    public async Task SetPassphraseAsync(string passphrase)
+    {
+        if (string.IsNullOrEmpty(passphrase)) throw new InvalidOperationException("Enter a passphrase.");
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            if (string.IsNullOrEmpty(config.Owner)) throw new InvalidOperationException("Connect a GitHub account first.");
+            var token = TokenFor(config.Target);
+            var owner = config.Owner;
+            var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile));
+            if (status == HttpStatusCode.NotFound)
+            {
+                var record = SyncCrypto.CreateRecord(passphrase);
+                var body = new Dictionary<string, object?>
+                {
+                    ["message"] = "Smoke: encryption",
+                    ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(record)),
+                };
+                var (saved, _) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile), body);
+                if (saved is not HttpStatusCode.OK and not HttpStatusCode.Created)
+                    throw new InvalidOperationException("GitHub did not save the encryption record. Try again.");
+                return;
+            }
+            var stored = await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file);
+            if (!SyncCrypto.Unlock(passphrase, stored))
+                throw new InvalidOperationException("That passphrase does not open the data on GitHub.");
+        }
+        finally { Gate.Release(); }
     }
 
     /// <summary>
@@ -276,6 +320,12 @@ public sealed class DataSync
             }
             var token = TokenFor(config.Target);
             var owner = config.Owner;
+            await RefreshCryptoAsync(token, owner);
+            if (SyncCrypto.Current == SyncCrypto.Mode.Locked)
+            {
+                LastError = "Enter your passphrase in Backup to unlock sync.";
+                return;
+            }
             await MigrateAsync(config, token);
 
             var remoteId = DataWorkspaces.ActiveRemoteId;
@@ -313,7 +363,8 @@ public sealed class DataSync
                 }
 
                 var remoteSha = file.GetProperty("sha").GetString()!;
-                var remoteText = await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file);
+                var storedText = await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file);
+                var remoteText = SyncCrypto.Open(storedText);
 
                 if (state is null)
                 {
@@ -329,7 +380,13 @@ public sealed class DataSync
 
                 var remoteChanged = remoteSha != state.RemoteSha;
                 var localChanged = localHash != state.LocalHash;
-                if (!remoteChanged && !localChanged) continue;
+                if (!remoteChanged && !localChanged)
+                {
+                    // Once encryption is on, a file still stored as plain text is rewritten encrypted.
+                    if (SyncCrypto.Current == SyncCrypto.Mode.Unlocked && !SyncCrypto.IsSealed(storedText))
+                        Record(config, section, localHash, await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}"));
+                    continue;
+                }
 
                 if (!remoteChanged)
                 {
@@ -625,6 +682,8 @@ public sealed class DataSync
 
     private static async Task<(List<RemoteWorkspace> Items, string? Sha)> ReadRegistryAsync(string token, string owner)
     {
+        await RefreshCryptoAsync(token, owner);
+        if (SyncCrypto.Current == SyncCrypto.Mode.Locked) throw new InvalidOperationException("Enter your passphrase in Backup to unlock sync.");
         var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile));
         if (status == HttpStatusCode.NotFound) return (new List<RemoteWorkspace>(), null);
         var registry = JsonSerializer.Deserialize<RemoteRegistry>(await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file), RegistryOptions) ?? new RemoteRegistry();
@@ -645,7 +704,7 @@ public sealed class DataSync
             var body = new Dictionary<string, object?>
             {
                 ["message"] = "Smoke: workspaces",
-                ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new RemoteRegistry { Workspaces = items }, RegistryOptions))),
+                ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(SyncCrypto.Wrap(JsonSerializer.Serialize(new RemoteRegistry { Workspaces = items }, RegistryOptions)))),
             };
             if (sha != null) body["sha"] = sha;
             var (status, _) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile), body);
@@ -819,7 +878,11 @@ public sealed class DataSync
         Encoding.UTF8.GetString(Convert.FromBase64String(file.GetProperty("content").GetString()!.Replace("\n", string.Empty)));
 
     /// <summary>The text of a file. GitHub's contents API leaves the content out of files over 1 MB, so those are read from their blob.</summary>
-    private static async Task<string> ReadTextAsync(string token, string owner, string repo, JsonElement file)
+    private static async Task<string> ReadTextAsync(string token, string owner, string repo, JsonElement file) =>
+        SyncCrypto.Open(await ReadStoredAsync(token, owner, repo, file));
+
+    /// <summary>The text as stored in the repository (encrypted when encryption is on).</summary>
+    private static async Task<string> ReadStoredAsync(string token, string owner, string repo, JsonElement file)
     {
         if (file.TryGetProperty("encoding", out var encoding) && encoding.GetString() == "base64")
             return Decode(file);
@@ -828,12 +891,19 @@ public sealed class DataSync
         return Decode(blob);
     }
 
+    /// <summary>Reads the repository's encryption record and sets the mode from it. Locked means this PC cannot read or write the data yet.</summary>
+    private static async Task RefreshCryptoAsync(string token, string owner)
+    {
+        var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile));
+        SyncCrypto.Use(status == HttpStatusCode.NotFound ? null : await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file));
+    }
+
     private static async Task<string> PutFile(string token, string owner, string path, string text, string? sha, string message)
     {
         var body = new Dictionary<string, object?>
         {
             ["message"] = message,
-            ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)),
+            ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(SyncCrypto.Wrap(text))),
         };
         if (sha != null) body["sha"] = sha;
         var (status, result) = await Call(token, HttpMethod.Put, Contents(owner, DataWorkspaces.SyncRepo, path), body);
