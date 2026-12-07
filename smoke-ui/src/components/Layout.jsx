@@ -48,6 +48,9 @@ export default function Layout() {
   // The current data workspace, shown under the brand so the user knows which data is open.
   useEffect(() => {
     workspacesApi.list().then((r) => setWorkspaceName(r.activeName ?? '')).catch(() => {})
+    const onChanged = (e) => setWorkspaceName(e.detail ?? '')
+    window.addEventListener('workspaces-changed', onChanged)
+    return () => window.removeEventListener('workspaces-changed', onChanged)
   }, [])
 
   useEffect(() => {

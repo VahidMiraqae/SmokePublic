@@ -207,6 +207,7 @@ export const syncApi = {
   disconnect: () => request(backends.smoke, '/api/sync/disconnect', { method: 'POST' }),
   signIn: () => request(backends.smoke, '/api/sync/signin', { method: 'POST' }),
   syncNow: () => request(backends.smoke, '/api/sync/now', { method: 'POST' }),
+  forgetEncryption: () => request(backends.smoke, '/api/sync/forget-encryption', { method: 'POST' }),
   setPassphrase: (passphrase) => request(backends.smoke, '/api/sync/passphrase', { method: 'POST', body: JSON.stringify({ passphrase }) }),
   resolve: (section, useGitHub) =>
     request(backends.smoke, '/api/sync/resolve', { method: 'POST', body: JSON.stringify({ section, useGitHub }) }),

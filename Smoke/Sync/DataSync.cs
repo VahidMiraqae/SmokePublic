@@ -86,7 +86,7 @@ public sealed class DataSync
         ["smoke.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
         ["smoke.smtp.active"] = ("Active SMTP profile", "The SMTP profile selected last."),
         ["smoke.gear.params"] = ("Gear studio parameters", "Parameters used in the Gear studio."),
-        ["smoke.bankCards"] = ("Bank cards", "Bank card details, stored in plain text in your private repository."),
+        ["smoke.bankCards"] = ("Bank cards", "Bank card details, stored in your private repository."),
         ["smoke.prayer.cards"] = ("Prayer times", "Prayer time locations."),
         ["smoke.lan"] = ("LAN access", "Which sections are shared on the local network. Often differs between PCs."),
         ["gitlab.mrs"] = ("GitLab merge requests", "Last loaded merge request list."),
@@ -215,7 +215,7 @@ public sealed class DataSync
             config.Target = target;
             SaveConfig(config);
             // Reconnecting the same account keeps what each workspace last synced, so nothing is compared again.
-            if (!string.Equals(previous, owner, StringComparison.OrdinalIgnoreCase)) ResetAllSyncState();
+            if (!string.Equals(previous, owner, StringComparison.OrdinalIgnoreCase)) { ResetAllSyncState(); SyncCrypto.Unknown(); }
             Conflicts = new();
             LastError = null;
         }
@@ -233,6 +233,7 @@ public sealed class DataSync
             config.Target = null;
             SaveConfig(config);
             ResetAllSyncState();
+            SyncCrypto.Unknown();
             Conflicts = new();
             LastError = null;
         }
@@ -258,14 +259,6 @@ public sealed class DataSync
         _ = SyncAsync();
     }
 
-    /// <summary>Refreshes the encryption mode from the repository, so the settings page shows whether this PC is unlocked.</summary>
-    public async Task RefreshEncryptionAsync()
-    {
-        var config = LoadConfig();
-        if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target)) return;
-        await RefreshCryptoAsync(TokenFor(config.Target), config.Owner);
-    }
-
     /// <summary>
     /// Unlocks this PC with the passphrase. If the repository has no encryption yet, creates it with this passphrase
     /// (the data is then encrypted at the next sync).
@@ -280,9 +273,13 @@ public sealed class DataSync
             if (string.IsNullOrEmpty(config.Owner)) throw new InvalidOperationException("Connect a GitHub account first.");
             var token = TokenFor(config.Target);
             var owner = config.Owner;
+            var repoKey = $"{owner}/{DataWorkspaces.SyncRepo}";
             var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile));
             if (status == HttpStatusCode.NotFound)
             {
+                // A new passphrase cannot open data that was encrypted with a record which has since vanished, so refuse.
+                if (SyncCrypto.WasSeen(repoKey))
+                    throw new InvalidOperationException("The encryption record is missing on GitHub. Restore crypto.json in smoke-data before unlocking; a new passphrase cannot open the existing data.");
                 var record = SyncCrypto.CreateRecord(passphrase);
                 var body = new Dictionary<string, object?>
                 {
@@ -323,7 +320,7 @@ public sealed class DataSync
             await RefreshCryptoAsync(token, owner);
             if (SyncCrypto.Current == SyncCrypto.Mode.Locked)
             {
-                LastError = "Enter your passphrase in Backup to unlock sync.";
+                LastError = SyncCrypto.LockedMessage;
                 return;
             }
             await MigrateAsync(config, token);
@@ -683,7 +680,7 @@ public sealed class DataSync
     private static async Task<(List<RemoteWorkspace> Items, string? Sha)> ReadRegistryAsync(string token, string owner)
     {
         await RefreshCryptoAsync(token, owner);
-        if (SyncCrypto.Current == SyncCrypto.Mode.Locked) throw new InvalidOperationException("Enter your passphrase in Backup to unlock sync.");
+        if (SyncCrypto.Current == SyncCrypto.Mode.Locked) throw new InvalidOperationException(SyncCrypto.LockedMessage);
         var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, RegistryFile));
         if (status == HttpStatusCode.NotFound) return (new List<RemoteWorkspace>(), null);
         var registry = JsonSerializer.Deserialize<RemoteRegistry>(await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file), RegistryOptions) ?? new RemoteRegistry();
@@ -895,7 +892,41 @@ public sealed class DataSync
     private static async Task RefreshCryptoAsync(string token, string owner)
     {
         var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile));
-        SyncCrypto.Use(status == HttpStatusCode.NotFound ? null : await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file));
+        SyncCrypto.Use($"{owner}/{DataWorkspaces.SyncRepo}", status == HttpStatusCode.NotFound ? null : await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file));
+    }
+
+    /// <summary>Reads the encryption record under the sync gate, so the status page never races a running sync.</summary>
+    public async Task RefreshEncryptionAsync()
+    {
+        // A running sync holds the gate for a long time; the status page must not hang on it. It shows Unknown and the sync sets the mode itself.
+        if (!await Gate.WaitAsync(TimeSpan.FromSeconds(2))) return;
+        try
+        {
+            var config = LoadConfig();
+            if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target)) return;
+            await RefreshCryptoAsync(TokenFor(config.Target), config.Owner);
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Resets encryption on this PC, but only when GitHub has no encryption record. Otherwise it would hide a live encrypted copy.</summary>
+    public async Task ForgetEncryptionAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var config = LoadConfig();
+            if (string.IsNullOrEmpty(config.Owner) || string.IsNullOrEmpty(config.Target))
+                throw new InvalidOperationException("Connect to GitHub first.");
+            var (status, _) = await Call(TokenFor(config.Target), HttpMethod.Get, Contents(config.Owner, DataWorkspaces.SyncRepo, SyncCrypto.RecordFile));
+            if (status == HttpStatusCode.OK)
+                throw new InvalidOperationException("The encryption record is still on GitHub, so there is nothing to reset.");
+            if (status != HttpStatusCode.NotFound)
+                throw new InvalidOperationException($"Could not check GitHub for the encryption record (answer {(int)status}). Try again.");
+            SyncCrypto.Forget($"{config.Owner}/{DataWorkspaces.SyncRepo}");
+            LastError = null;
+        }
+        finally { Gate.Release(); }
     }
 
     private static async Task<string> PutFile(string token, string owner, string path, string text, string? sha, string message)

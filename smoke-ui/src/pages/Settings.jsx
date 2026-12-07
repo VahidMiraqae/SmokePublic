@@ -46,7 +46,10 @@ function WorkspacesSection() {
     if (busy) return
     setBusy(true)
     try {
-      setState(await action())
+      const next = await action()
+      setState(next)
+      // Tells the sidebar, which shows the active workspace name, that the list changed (rename, delete).
+      window.dispatchEvent(new CustomEvent('workspaces-changed', { detail: next?.activeName ?? '' }))
       if (done) done()
     } catch (e) {
       toast(e.message, 'error')

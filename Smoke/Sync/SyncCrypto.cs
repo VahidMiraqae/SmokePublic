@@ -23,9 +23,26 @@ public static class SyncCrypto
     private const int Iterations = 600_000;
     private static readonly object Lock = new();
     private static byte[]? _key;
+    // The record that failed to open with the stored passphrase. Not retried until the record or the passphrase changes.
+    private static string? _failedRecord;
 
     /// <summary>Off: the repository has no record, data is plain. Locked: encrypted, but this PC has no working passphrase. Unlocked: data is encrypted.</summary>
     public static Mode Current { get; private set; } = Mode.Off;
+
+    /// <summary>False until this PC has read the repository's encryption record at least once.</summary>
+    public static bool Known { get { lock (Lock) return _known; } }
+    private static bool _known;
+
+    /// <summary>True when this PC has seen the record before and GitHub no longer has it. Sync stays locked until the user resets.</summary>
+    public static bool RecordMissing { get; private set; }
+
+    /// <summary>What to tell the user while sync is locked.</summary>
+    public static string LockedMessage => RecordMissing
+        ? "The encryption record is missing on GitHub. If you recreated the repository, reset encryption in Backup."
+        : "Enter your passphrase in Backup to unlock sync.";
+
+    /// <summary>The folder on this PC that holds the passphrase and the seen markers. Tests point it at a temporary folder.</summary>
+    public static string StateFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
 
     private sealed record Envelope(
         [property: JsonPropertyName(Marker)] int Version,
@@ -38,19 +55,24 @@ public static class SyncCrypto
         [property: JsonPropertyName("check")] Envelope Check);
 
     /// <summary>The file on this PC that holds the passphrase, protected for this Windows user. It is not inside any workspace, so it is not synced.</summary>
-    private static string PassphraseFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "sync-passphrase.bin");
+    private static string PassphraseFile => Path.Combine(StateFolder, "sync-passphrase.bin");
 
-    /// <summary>Sets the mode from the repository's record (null when the repository has none). Keeps the key if it still opens the record.</summary>
-    public static void Use(string? recordJson)
+    /// <summary>Sets the mode for a repository from its record (null when GitHub has none). Keeps the key if it still opens the record.</summary>
+    public static void Use(string repoKey, string? recordJson)
     {
         lock (Lock)
         {
+            _known = true;
             if (recordJson is null)
             {
                 _key = null;
-                Current = Mode.Off;
+                // A record this PC has seen is gone: stay locked rather than write plain data over the encrypted copy.
+                RecordMissing = WasSeen(repoKey);
+                Current = RecordMissing ? Mode.Locked : Mode.Off;
                 return;
             }
+            RecordMissing = false;
+            MarkSeen(repoKey);
             if (_key is not null && Opens(_key, recordJson))
             {
                 Current = Mode.Unlocked;
@@ -58,13 +80,56 @@ public static class SyncCrypto
             }
             _key = null;
             Current = Mode.Locked;
+            if (recordJson == _failedRecord) return;
             var stored = ReadStoredPassphrase();
             if (stored is not null && TryDerive(stored, recordJson, out var key))
             {
                 _key = key;
+                _failedRecord = null;
                 Current = Mode.Unlocked;
             }
+            else _failedRecord = recordJson;
         }
+    }
+
+    /// <summary>Forgets the mode read from GitHub (account changed or disconnected). The next read sets it again.</summary>
+    public static void Unknown()
+    {
+        lock (Lock)
+        {
+            _known = false;
+            _key = null;
+            _failedRecord = null;
+            RecordMissing = false;
+            Current = Mode.Off;
+        }
+    }
+
+    /// <summary>Clears the record marker for a repository after the user resets encryption on this PC. Only for a record that GitHub no longer has.</summary>
+    public static void Forget(string repoKey)
+    {
+        lock (Lock)
+        {
+            if (File.Exists(SeenFile))
+                File.WriteAllLines(SeenFile, File.ReadAllLines(SeenFile).Where(l => l != repoKey));
+            _key = null;
+            _failedRecord = null;
+            RecordMissing = false;
+            Current = Mode.Off;
+        }
+    }
+
+    /// <summary>True when this PC has seen the repository's encryption record before. One line per repository.</summary>
+    public static bool WasSeen(string repoKey) =>
+        File.Exists(SeenFile) && File.ReadAllLines(SeenFile).Contains(repoKey);
+
+    private static string SeenFile => Path.Combine(StateFolder, "sync-encryption-seen.txt");
+
+    private static void MarkSeen(string repoKey)
+    {
+        if (WasSeen(repoKey)) return;
+        Directory.CreateDirectory(StateFolder);
+        File.AppendAllText(SeenFile, repoKey + Environment.NewLine);
     }
 
     /// <summary>Creates the record for a repository that has none, using this passphrase. The data is encrypted from then on.</summary>
@@ -76,6 +141,7 @@ public static class SyncCrypto
         lock (Lock)
         {
             _key = key;
+            _failedRecord = null;
             Current = Mode.Unlocked;
         }
         Remember(passphrase);
@@ -89,6 +155,7 @@ public static class SyncCrypto
         lock (Lock)
         {
             _key = key;
+            _failedRecord = null;
             Current = Mode.Unlocked;
         }
         Remember(passphrase);
@@ -112,7 +179,7 @@ public static class SyncCrypto
         lock (Lock)
         {
             if (Current == Mode.Off) return text;
-            if (_key is null) throw new InvalidOperationException("Enter your passphrase in Backup to unlock sync.");
+            if (_key is null) throw new InvalidOperationException(LockedMessage);
             return JsonSerializer.Serialize(SealWith(_key, text));
         }
     }
@@ -123,7 +190,7 @@ public static class SyncCrypto
         if (!IsSealed(stored)) return stored;
         byte[]? key;
         lock (Lock) key = _key;
-        if (key is null) throw new InvalidOperationException("Enter your passphrase in Backup to unlock sync.");
+        if (key is null) throw new InvalidOperationException(LockedMessage);
         try
         {
             return OpenWith(key, JsonSerializer.Deserialize<Envelope>(stored)!);

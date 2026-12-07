@@ -23,11 +23,17 @@ public class SyncController : ControllerBase
     [HttpGet("/api/sync")]
     public async Task<IActionResult> Status()
     {
-        // Refresh the encryption mode first, so a locked PC shows the passphrase prompt. A failed refresh keeps the last known mode.
-        try { await _sync.RefreshEncryptionAsync(); }
-        catch (Exception) { }
+        // The mode is only read under the sync gate; until it is known the page shows neither unlock nor encrypt.
+        if (!SyncCrypto.Known)
+        {
+            try { await _sync.RefreshEncryptionAsync(); }
+            catch (Exception) { /* offline or not connected: the page shows Unknown */ }
+        }
         return Ok(State());
     }
+
+    [HttpPost("/api/sync/forget-encryption")]
+    public Task<IActionResult> ForgetEncryption() => Run(() => _sync.ForgetEncryptionAsync());
 
     [HttpPost("/api/sync/passphrase")]
     public Task<IActionResult> SetPassphrase([FromBody] SyncPassphraseRequest r) =>
@@ -90,7 +96,8 @@ public class SyncController : ControllerBase
             config.LastSync,
             conflicts = _sync.Conflicts,
             lastError = _sync.LastError,
-            encryption = SyncCrypto.Current.ToString(),
+            encryption = SyncCrypto.Known ? SyncCrypto.Current.ToString() : "Unknown",
+            recordMissing = SyncCrypto.RecordMissing,
             available = DataSync.AvailableSections()
                 .Select(k => new { key = k, label = DataSync.Describe(k).Label, description = DataSync.Describe(k).Description, sensitive = DataSync.Sensitive(k) })
                 .OrderBy(s => s.label, StringComparer.OrdinalIgnoreCase),

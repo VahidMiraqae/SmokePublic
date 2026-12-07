@@ -46,16 +46,30 @@ export default function Backup() {
     } finally { setBusy(false) }
   }
 
+  // The list the last toggle asked for, until the server confirms it. Saves run one after another, so an older answer
+  // can never overwrite a newer choice, and a click made while a save is running builds on the latest list.
+  const wanted = useRef(null)
+  const saves = useRef(Promise.resolve())
+
   const toggleSection = (key) => {
-    const on = sync.sections.includes(key)
+    const current = wanted.current ?? sync.sections
+    const on = current.includes(key)
     if (!on && sync.available.find(s => s.key === key)?.sensitive
-      && !window.confirm('This section holds passwords or card details. They are stored in plain text in your private GitHub repository. Sync it anyway?')) return
-    const next = on ? sync.sections.filter(s => s !== key) : [...sync.sections, key]
+      && !window.confirm('This section holds passwords or card details. They are stored in your private GitHub repository, encrypted only if you set a passphrase. Sync it anyway?')) return
+    const next = on ? current.filter(s => s !== key) : [...current, key]
+    wanted.current = next
     // Show the choice at once and keep the other boxes usable; the server answers after saving the choice.
-    setSync({ ...sync, sections: next })
-    syncApi.saveSections(next, on ? [] : [key])
-      .then(setSync)
-      .catch(async (err) => { toast(err.message, 'error'); setSync(await syncApi.status()) })
+    setSync(s => ({ ...s, sections: next }))
+    const confirmed = on ? [] : [key]
+    saves.current = saves.current.then(async () => {
+      try {
+        const status = await syncApi.saveSections(next, confirmed)
+        if (wanted.current === next) { wanted.current = null; setSync(status) }
+      } catch (err) {
+        toast(err.message, 'error')
+        if (wanted.current === next) { wanted.current = null; setSync(await syncApi.status()) }
+      }
+    })
   }
 
   const syncNow = () => runSync(syncApi.syncNow, 'Synced')
@@ -66,6 +80,11 @@ export default function Backup() {
     setPassphrase('')
     return syncApi.status()
   }, 'Passphrase saved')
+
+  const resetEncryption = () => {
+    if (!window.confirm('Reset encryption on this PC? Synced data is written as plain text from now on, unless you set a passphrase again.')) return
+    runSync(syncApi.forgetEncryption, 'Encryption reset')
+  }
 
   const connect = (target, login) => runSync(() => syncApi.connect(target), `Connected as ${login}`)
 
@@ -142,7 +161,13 @@ export default function Backup() {
                 <button className="btn btn-secondary btn-sm" disabled={busy} onClick={disconnect}>Disconnect</button>
               </div>
 
-              {sync.encryption === 'Locked' && (
+              {sync.recordMissing && (
+                <div style={{ marginBottom: 12 }}>
+                  <p className="text-secondary" style={{ marginBottom: 8 }}>The encryption record is missing on GitHub, so synced data cannot be read or written. If you deleted or recreated the repository, reset encryption on this PC to start again.</p>
+                  <button className="btn btn-secondary btn-sm" disabled={busy} onClick={resetEncryption}>Reset encryption on this PC</button>
+                </div>
+              )}
+              {sync.encryption === 'Locked' && !sync.recordMissing && (
                 <div className="flex gap-8" style={{ marginBottom: 12 }}>
                   <input type="password" placeholder="Passphrase" value={passphrase} onChange={e => setPassphrase(e.target.value)} />
                   <button className="btn btn-primary btn-sm" disabled={busy || !passphrase} onClick={unlock}>Unlock sync</button>
