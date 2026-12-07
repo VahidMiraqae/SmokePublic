@@ -11,7 +11,8 @@ import { mutateTodos } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
 
 const SNIPPETS_KEY = 'smoke.snippets' // the key the Snippets page saves to
-const KIND = { note: 'Note', shortcut: 'Shortcut', secret: 'Secret', snippet: 'Snippet', todo: 'Todo' }
+const BANK_CARDS_KEY = 'smoke.bankCards' // the key the Bank cards page saves to
+const KIND = { note: 'Note', shortcut: 'Shortcut', secret: 'Secret', snippet: 'Snippet', todo: 'Todo', bankCard: 'Bank card' }
 
 export default function Trash() {
   const toast = useToast()
@@ -20,12 +21,17 @@ export default function Trash() {
 
   useEffect(() => { trashApi.list().then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error')) }, [toast])
 
-  // Notes, shortcuts and secrets are restored by the server. Snippets and todos live in the page data, so they are
+  // Notes, shortcuts and secrets are restored by the server. Snippets, todos and bank cards live in the page data, so they are
   // put back here first, and only then removed from the trash. Both steps repeat safely: an item already there is not added twice.
   async function restore(entry) {
     if (entry.kind === 'snippet') {
       const list = kvGet(SNIPPETS_KEY, [])
       if (!list.some((s) => s.id === entry.item.id)) kvSet(SNIPPETS_KEY, [...list, entry.item])
+      return trashApi.remove(entry.id)
+    }
+    if (entry.kind === 'bankCard') {
+      const list = kvGet(BANK_CARDS_KEY, [])
+      if (!list.some((c) => c.id === entry.item.id)) kvSet(BANK_CARDS_KEY, [...list, entry.item])
       return trashApi.remove(entry.id)
     }
     if (entry.kind === 'todo') {

@@ -93,7 +93,7 @@ body {
   letter-spacing: 0.01em;
 }
 .brand-mark { width: 40px; height: 40px; }
-.brand-workspace { color: var(--text-secondary); font-weight: 500; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-workspace { margin: -10px 4px 18px 10px; color: var(--text-secondary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The mark is light grey: darken it on the light theme so it stays visible. */
 html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 

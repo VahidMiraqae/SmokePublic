@@ -11,7 +11,7 @@ public sealed record TrashAddRequest(List<TrashAddItem>? Entries);
 
 /// <summary>
 /// The Trash. Notes, shortcuts and secrets are moved here by their own stores and restored here. Snippets and todos
-/// live in the page data, so their pages send them here, and their pages restore them.
+/// live in the page data, so their pages send them here, and their pages restore them. Bank cards do the same.
 /// </summary>
 [ApiController]
 public class TrashController : ControllerBase
@@ -35,7 +35,7 @@ public class TrashController : ControllerBase
         if (entries.Count == 0) throw new InvalidOperationException("Nothing to move to the trash.");
         foreach (var e in entries)
         {
-            if (e.Kind is not ("snippet" or "todo")) throw new InvalidOperationException("Only snippets and todos are sent to the trash from their pages.");
+            if (e.Kind is not ("snippet" or "todo" or "bankCard")) throw new InvalidOperationException("Only snippets, todos and bank cards are sent to the trash from their pages.");
             if (e.Item.ValueKind == JsonValueKind.Undefined) throw new InvalidOperationException("Item is required.");
         }
         TrashStore.AddMany(entries.Select(e => (e.Kind!, e.Label ?? string.Empty, e.Item)));

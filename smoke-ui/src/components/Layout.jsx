@@ -105,7 +105,6 @@ export default function Layout() {
         <div className="brand-row">
           <span className="brand">
             <img src="/favicon.svg" alt="" className="brand-mark" />
-            {workspaceName && <span className="brand-workspace" title="Current data workspace">{workspaceName}</span>}
           </span>
           <div className="flex gap-6">
             <NavLink
@@ -125,6 +124,7 @@ export default function Layout() {
             </button>
           </div>
         </div>
+        {workspaceName && <div className="brand-workspace" title="Current data workspace">{workspaceName}</div>}
         {menu && (
           <div style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 1000, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 4 }}>
             <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(true); setMenu(null) }}>Edit menu</button>
