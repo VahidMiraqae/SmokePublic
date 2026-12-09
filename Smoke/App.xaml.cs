@@ -53,6 +53,7 @@ public partial class App : System.Windows.Application
 
         // First instance: start the embedded web host.
         _ = System.Threading.Tasks.Task.Run(Smoke.Services.ToastStore.Cleanup);
+        _ = System.Threading.Tasks.Task.Run(Smoke.Services.ExtractionCleanup.Run);
 
         _webHost = new WebHost();
         try
