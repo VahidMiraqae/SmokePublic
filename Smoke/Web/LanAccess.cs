@@ -15,36 +15,16 @@ public static partial class LanAccess
     /// <summary>Every section that can be shared. Built in the static constructor.</summary>
     public static readonly string[] Sections;
 
-    // Smoke-only sections and keys are added by AddSmokeOnlySections (LanAccess.SmokeOnly.cs). SmokePublic
-    // has no implementation, so the call is removed there.
-    static partial void AddSmokeOnlySections(List<string> sections, List<(string Key, string Section)> dataKeys);
+    // Smoke-only sections, keys and API prefixes are added by AddSmokeOnlySections (LanAccess.SmokeOnly.cs).
+    // SmokePublic has no implementation, so the call is removed there.
+    static partial void AddSmokeOnlySections(
+        List<string> sections,
+        List<(string Key, string Section)> dataKeys,
+        List<(string Prefix, string Section)> apiPrefixes);
 
     // API route prefixes per section. Sections without an entry (home, todos, snippets, clocks, usage, tools)
-    // use only the generic /api/data keys or no API at all.
-    private static readonly (string Prefix, string Section)[] ApiPrefixes =
-    {
-        ("/api/timetracker", "timetracker"),
-        ("/api/notes", "notes"),
-        ("/api/clipboard", "clipboard"),
-        ("/api/shortcuts", "shortcuts"),
-        ("/api/hoster", "hoster"),
-        ("/api/git", "git"),
-        ("/api/jira", "jira"),
-        ("/api/gitlab", "gitlab"),
-        ("/api/turns", "turns"),
-        ("/api/http", "http"),
-        ("/api/json", "json"),
-        ("/api/vault", "vault"),
-        ("/api/env", "env"),
-        ("/api/ports", "ports"),
-        ("/api/processes", "ports"),
-        ("/api/notifications", "notifications"),
-        ("/api/backup", "backup"),
-        ("/api/share", "share"),
-        ("/api/trash", "trash"),
-        ("/api/smtp", "smtp"),
-        ("/api/toast", "toast"),
-    };
+    // use only the generic /api/data keys or no API at all. Built in the static constructor.
+    private static readonly (string Prefix, string Section)[] ApiPrefixes;
 
     // /api/data/{key} keys per section. A key ending in "." matches any key starting with it.
     private static readonly (string Key, string Section)[] DataKeys;
@@ -69,9 +49,34 @@ public static partial class LanAccess
             ("smoke.clocks.", "clocks"),
             ("smoke.stopwatches", "clocks"),
         };
-        AddSmokeOnlySections(sections, dataKeys);
+        var apiPrefixes = new List<(string Prefix, string Section)>
+        {
+            ("/api/timetracker", "timetracker"),
+            ("/api/notes", "notes"),
+            ("/api/clipboard", "clipboard"),
+            ("/api/shortcuts", "shortcuts"),
+            ("/api/hoster", "hoster"),
+            ("/api/git", "git"),
+            ("/api/jira", "jira"),
+            ("/api/gitlab", "gitlab"),
+            ("/api/turns", "turns"),
+            ("/api/http", "http"),
+            ("/api/json", "json"),
+            ("/api/vault", "vault"),
+            ("/api/env", "env"),
+            ("/api/ports", "ports"),
+            ("/api/processes", "ports"),
+            ("/api/notifications", "notifications"),
+            ("/api/backup", "backup"),
+            ("/api/share", "share"),
+            ("/api/trash", "trash"),
+            ("/api/smtp", "smtp"),
+            ("/api/toast", "toast"),
+        };
+        AddSmokeOnlySections(sections, dataKeys, apiPrefixes);
         Sections = sections.ToArray();
         DataKeys = dataKeys.ToArray();
+        ApiPrefixes = apiPrefixes.ToArray();
     }
 
     /// <summary>The sections the user has shared. Unknown saved keys are ignored; a missing value shares nothing.</summary>
