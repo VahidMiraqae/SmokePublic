@@ -399,6 +399,9 @@ public static partial class DiskUsage
                 if (string.Equals(name, "Layers", StringComparison.OrdinalIgnoreCase)) continue;
                 removed += DeleteContents(child, out var each);
                 files += each;
+                // The folder itself is kept by the container service while it runs; removing it is best effort.
+                try { Directory.Delete(child, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine($"Kept {child}: {ex.Message}"); }
             }
             return new DiskCleanupResult(key, before, before - removed, files,
                 "The Layers folder is left in place: it is hardlinks into C:\\Windows.");
@@ -421,22 +424,17 @@ public static partial class DiskUsage
 
         foreach (var entry in Directory.EnumerateFileSystemEntries(path))
         {
+            // Measured before the delete: a folder whose contents go but whose own removal fails still freed that much.
+            var size = Measure(entry, DateTime.UtcNow.AddSeconds(20));
             try
             {
                 if (Directory.Exists(entry) && (File.GetAttributes(entry) & FileAttributes.ReparsePoint) == 0)
-                {
-                    var size = MeasureSize(entry, out var count);
                     Directory.Delete(entry, recursive: true);
-                    bytes += size;
-                    files += count;
-                }
                 else
-                {
-                    var size = new FileInfo(entry).Length;
                     File.Delete(entry);
-                    bytes += size;
-                    files++;
-                }
+
+                bytes += size.Bytes;
+                files += size.Files;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -444,13 +442,6 @@ public static partial class DiskUsage
             }
         }
         return bytes;
-    }
-
-    private static long MeasureSize(string path, out long files)
-    {
-        var measured = Measure(path, DateTime.UtcNow.AddSeconds(20));
-        files = measured.Files;
-        return measured.Bytes;
     }
 
     private static bool SandboxRunning() => Process.GetProcesses()
