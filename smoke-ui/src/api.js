@@ -260,6 +260,16 @@ export const envApi = {
   removeUser: (name) => request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 }
 
+// --- Disk: sizes, the folders that grow, and emptying the safe ones (runs on the Smoke backend) ---
+export const storageApi = {
+  overview: () => request(backends.smoke, '/api/storage'),
+  // Walks the folders again: the one call here that costs, so the page asks for it on a click, not on every visit.
+  refresh: () => request(backends.smoke, '/api/storage/refresh', { method: 'POST' }),
+  folders: (path) => request(backends.smoke, `/api/storage/folders?path=${encodeURIComponent(path)}`),
+  empty: (key) => request(backends.smoke, '/api/storage/empty', { method: 'POST', body: JSON.stringify({ key }) }),
+  changes: () => request(backends.smoke, '/api/storage/changes'),
+}
+
 export const portsApi = {
   listPorts: () => request(backends.smoke, '/api/ports'),
   listProcesses: () => request(backends.smoke, '/api/processes'),
