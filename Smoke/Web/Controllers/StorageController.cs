@@ -10,7 +10,8 @@ public sealed record EmptyRequest(string? Key);
 
 /// <summary>
 /// Disk usage on this PC: how much room each volume has, the folders that quietly grow, and emptying the ones that
-/// are safe to empty. Sizes come from walking the folders here (link-aware, so hardlinks are not counted twice), not
+/// are safe to empty. Sizes come from walking the folders here (sharing-aware, so a link or a placeholder is not
+/// counted as new space), not
 /// from a tool that reports file length. Emptying is one explicit click per folder, every action is logged with what
 /// it held before and after, and a folder Windows owns says so instead of offering a button.
 /// </summary>
@@ -151,8 +152,8 @@ public class StorageController : ControllerBase
     }
 
     /// <summary>
-    /// The one subtree that must not be counted: the sandbox layers are hardlinks into C:\Windows, so a plain walk
-    /// reports hundreds of gigabytes that are already counted once on the volume.
+    /// The one subtree that must not be counted: the sandbox layers describe a whole Windows per session but hold none
+    /// of it, so a plain walk reports hundreds of gigabytes that are not on the disk.
     /// </summary>
     private static Func<string, bool>? Skip(string key) =>
         key == "containers" ? DiskUsage.IsSandboxLayerFiles : null;

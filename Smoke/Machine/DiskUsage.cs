@@ -21,7 +21,7 @@ public sealed record DiskTarget(
     bool Complete,
     string? Note);
 
-/// <summary>What one measurement found. Shared means most of what it walked are hardlinks, so it costs no space.</summary>
+/// <summary>What one measurement found. Shared means most of what it walked shares its data with something already on the disk, so it costs no space of its own.</summary>
 public readonly record struct DiskMeasurement(long Bytes, long Files, bool Shared, bool Complete);
 
 public sealed record DiskCleanupResult(string Key, long BeforeBytes, long AfterBytes, long FilesRemoved, string? Note);
@@ -31,9 +31,10 @@ public sealed record DiskFolder(string Name, string Path, long Bytes, long Files
 /// <summary>
 /// Disk usage this PC can act on: the free space per volume, the folders that quietly grow, and the few of those
 /// that are safe to empty. Sizes are measured here rather than taken from a tool that reports file length, because
-/// Windows stores much of itself as hardlinks: C:\Windows\WinSxS and the sandbox layers under
-/// C:\ProgramData\Microsoft\Windows\Containers count the same blocks many times and free nothing when deleted. Each
-/// measurement therefore samples the folder's link counts and says so instead of showing a number that scares.
+/// Windows stores much of itself as hardlinks, and the sandbox layers under C:\ProgramData\Microsoft\Windows\Containers
+/// are placeholders with no clusters behind them at all. Both count the same storage many times over and free nothing
+/// when deleted, so each measurement samples whether a folder shares its data and says so instead of showing a number
+/// that scares.
 /// </summary>
 public static partial class DiskUsage
 {
@@ -161,7 +162,7 @@ public static partial class DiskUsage
             ("containers", "Windows Sandbox and container leftovers", @"C:\ProgramData\Microsoft\Windows\Containers",
                 "Disks and saved state from Windows Sandbox sessions. Windows builds them again when a sandbox starts.",
                 true,
-                "Layers looks enormous but is hardlinks into C:\\Windows and costs no space, so it is left alone."),
+                "Layers lists a whole copy of Windows per session but holds no data of its own: those files have no clusters on disk and cannot even be opened outside a sandbox, so they are left alone."),
             ("windowsold", "Previous Windows installation", @"C:\Windows.old",
                 "The Windows that was replaced by an upgrade, kept so the upgrade can be undone.",
                 false,
@@ -182,8 +183,8 @@ public static partial class DiskUsage
     }
 
     /// <summary>
-    /// The sandbox layer copies of C:\Windows. Windows lists them as gigabytes each but they are hardlinks, so a walk
-    /// that counts them reports space that no disk holds and emptying them frees nothing.
+    /// The sandbox layer copies of C:\Windows. Windows lists them as gigabytes each, but their files have no clusters
+    /// on disk and cannot even be opened outside a sandbox, so a walk that counts them reports space no disk holds.
     /// </summary>
     public static bool IsSandboxLayerFiles(string path) =>
         path.Contains(@"\Containers\Layers\", StringComparison.OrdinalIgnoreCase)
@@ -395,7 +396,7 @@ public static partial class DiskUsage
             foreach (var child in Directory.EnumerateDirectories(target.Path))
             {
                 var name = Path.GetFileName(child);
-                // Layers is hardlinks into C:\Windows: deleting it frees nothing and slows the next sandbox down.
+                // Layers describes a whole Windows per session without holding the data: deleting it frees nothing.
                 if (string.Equals(name, "Layers", StringComparison.OrdinalIgnoreCase)) continue;
                 removed += DeleteContents(child, out var each);
                 files += each;
@@ -404,7 +405,7 @@ public static partial class DiskUsage
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine($"Kept {child}: {ex.Message}"); }
             }
             return new DiskCleanupResult(key, before, before - removed, files,
-                "The Layers folder is left in place: it is hardlinks into C:\\Windows.");
+                "The Layers folder is left in place: it holds no data of its own.");
         }
 
         var freed = DeleteContents(target.Path, out var count);

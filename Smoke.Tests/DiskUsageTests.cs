@@ -5,7 +5,7 @@ namespace Smoke.Tests;
 
 /// <summary>
 /// The parts of the disk page that can be checked without a gigabyte folder: that a measurement adds up what it
-/// walks, that it can leave a hardlinked subtree out so the number matches the disk, and that emptying refuses a
+/// walks, that it can leave a shared subtree out so the number matches the disk, and that emptying refuses a
 /// folder Windows owns rather than trying it.
 /// </summary>
 public sealed class DiskUsageTests : IDisposable
@@ -135,16 +135,16 @@ public sealed class DiskUsageTests : IDisposable
     }
 
     [Fact]
-    public void The_sandbox_leftovers_are_the_one_that_needs_hardlinks_explained()
+    public void The_sandbox_leftovers_are_the_one_that_needs_the_shared_bytes_explained()
     {
         var containers = DiskUsage.Known().Single(k => k.Key == "containers");
 
         Assert.True(containers.Clearable);
-        Assert.Contains("hardlinks", containers.Note, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no data of its own", containers.Note, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Only_the_sandbox_layer_copies_count_as_hardlinked_content()
+    public void Only_the_sandbox_layer_copies_count_as_shared_content()
     {
         Assert.True(DiskUsage.IsSandboxLayerFiles(@"C:\ProgramData\Microsoft\Windows\Containers\Layers\0ff5a341\Files"));
         Assert.False(DiskUsage.IsSandboxLayerFiles(@"C:\ProgramData\Microsoft\Windows\Containers\ContainerStorages\e1556860"));
