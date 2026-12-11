@@ -48,6 +48,7 @@ const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 const Environment = lazy(() => import('./pages/Environment.jsx'))
 const Ports = lazy(() => import('./pages/Ports.jsx'))
+const Disk = lazy(() => import('./pages/Disk.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
 const Share = lazy(() => import('./pages/Share.jsx'))
 const LanAccess = lazy(() => import('./pages/LanAccess.jsx'))
@@ -133,6 +134,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />
+            <Route path="disk" element={<Disk />} />
             <Route path="trash" element={<Trash />} />
             <Route path="share" element={<Share />} />
             <Route path="lan" element={<LanAccess />} />

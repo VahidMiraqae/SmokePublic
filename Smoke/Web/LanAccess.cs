@@ -35,7 +35,8 @@ public static partial class LanAccess
         {
             "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
             "hoster", "git", "jira", "gitlab", "turns", "http", "json", "tools", "vault",
-            "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast", "gateway",
+            "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast", "disk",
+            "gateway",
         };
         var dataKeys = new List<(string Key, string Section)>
         {
@@ -66,6 +67,7 @@ public static partial class LanAccess
             ("/api/env", "env"),
             ("/api/ports", "ports"),
             ("/api/processes", "ports"),
+            ("/api/storage", "disk"),
             ("/api/notifications", "notifications"),
             ("/api/backup", "backup"),
             ("/api/share", "share"),
