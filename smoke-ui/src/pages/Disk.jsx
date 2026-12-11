@@ -10,9 +10,9 @@ import { fmtDateTime } from '../lib/dateFmt.js'
 import { storageApi } from '../api.js'
 
 // What is using the disk, in the folders that grow without anyone noticing, with a button for the ones that are
-// safe to empty and an honest size for the ones that are not. The size a folder shows is measured link-aware:
-// C:\Windows\WinSxS and the sandbox layers count the same blocks many times, so a folder listed as "hardlinks" is
-// not using the space it appears to.
+// safe to empty and an honest size for the ones that are not. The size a folder shows is measured sharing-aware:
+// C:\Windows\WinSxS and the sandbox layers describe the same bytes many times over, so a folder listed as
+// "shared" is not using the space it appears to.
 
 export function size(value) {
   if (!value || value < 0) return '0 B'
@@ -119,7 +119,7 @@ export default function Disk() {
                       <div style={{ fontWeight: 500 }}>
                         {target.title}{' '}
                         <span className="text-secondary" style={{ fontWeight: 400 }}>{size(target.bytes)}</span>
-                        {target.shared && <span className="text-secondary" style={{ fontSize: 12 }}> · hardlinks, not real space</span>}
+                        {target.shared && <span className="text-secondary" style={{ fontSize: 12 }}> · shared, not real space</span>}
                         {!target.complete && <span className="text-secondary" style={{ fontSize: 12 }}> · still counting</span>}
                       </div>
                       <div className="text-secondary" style={{ fontSize: 12 }}>{target.path}</div>
@@ -163,7 +163,7 @@ export default function Disk() {
                         <div className="flex gap-6 items-center" style={{ justifyContent: 'space-between' }}>
                           <span style={{ fontWeight: 500 }}>{item.name}</span>
                           <span className="text-secondary" style={{ fontSize: 12 }}>
-                            {size(item.bytes)}{item.shared ? ' · hardlinks' : ''}{!item.complete ? ' · still counting' : ''}
+                            {size(item.bytes)}{item.shared ? ' · shared' : ''}{!item.complete ? ' · still counting' : ''}
                           </span>
                         </div>
                         <Bar used={item.bytes} total={browse.items[0].bytes} />
@@ -175,8 +175,8 @@ export default function Disk() {
               </div>
             )}
             <p className="text-secondary" style={{ fontSize: 12, marginTop: 8 }}>
-              Sizes here are file lengths inside each folder. A folder marked hardlinks shares its files with
-              C:\Windows and costs nothing extra.
+              Sizes here are file lengths inside each folder. A folder marked shared describes bytes that are
+              already on the disk somewhere else, so it costs nothing extra.
             </p>
           </section>
 
