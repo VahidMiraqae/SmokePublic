@@ -293,6 +293,18 @@ public static class VaultStore
         }
     }
 
+    /// <summary>
+    /// Creates the entry with this name, or updates the one that already has it. A section that keeps its
+    /// own secret in the Vault uses this so pressing its button twice never leaves two entries of that name.
+    /// </summary>
+    public static void UpsertByName(string name, string username, string url, string notes, string? secret)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.");
+        lock (Lock)
+            Upsert(Items().FirstOrDefault(i => string.Equals(i.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id,
+                name, username, url, notes, secret);
+    }
+
     public static string? Reveal(string id)
     {
         lock (Lock)

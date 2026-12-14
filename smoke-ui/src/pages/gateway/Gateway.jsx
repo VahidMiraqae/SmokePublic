@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw, Server } from 'lucide-react'
+import { KeyRound, RefreshCw, Server } from 'lucide-react'
 import PageShell from '../../components/PageShell.jsx'
 import Loading from '../../components/Loading.jsx'
 import ErrorText from '../../components/ErrorText.jsx'
@@ -17,6 +17,7 @@ export default function Gateway() {
   const [tab, setTab] = useState('live')
   const [view, setView] = useState(null)
   const [settings, setSettings] = useState(null)
+  const [signIn, setSignIn] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const guard = useStaleGuard()
@@ -30,6 +31,7 @@ export default function Gateway() {
         setView(r.view ?? null)
         setError(r.error ?? null)
         setSettings(r.settings ?? null)
+        setSignIn(r.signIn ?? null)
       } catch (e) {
         if (guard.isStale(token)) return
         setError(e.message)
@@ -59,7 +61,7 @@ export default function Gateway() {
     setBusy(true)
     const r = await gatewayApi.saveSettings({ ...settings, intervalSeconds: Number(seconds) })
       .catch((e) => { setError(e.message); return null })
-    if (r) setSettings(r.settings)
+    if (r) { setSettings(r.settings); setSignIn(r.signIn ?? null) }
     await read()
     setBusy(false)
   }
@@ -104,26 +106,37 @@ export default function Gateway() {
     >
       {tab === 'live'
         ? <GatewayLive view={view} error={error} settings={settings} />
-        : <Settings settings={settings} setBusy={setBusy} onSaved={(s) => setSettings(s)} onError={setError} error={error} />}
+        : <Settings
+          settings={settings} signIn={signIn} busy={busy} setBusy={setBusy} error={error}
+          onServer={(s) => setSettings(s)} onError={setError}
+          onConnected={(r) => { setSettings(r.settings); setSignIn(r.signIn ?? null); setView(r.view ?? null); setError(null) }}
+        />}
     </PageShell>
   )
 }
 
-function Settings({ settings, setBusy, onSaved, onError, error }) {
+function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, onConnected }) {
   const [form, setForm] = useState(settings)
+  const [entry, setEntry] = useState(settings.vaultEntry ?? '')
+  const [account, setAccount] = useState(settings.user ?? '')
+  const [password, setPassword] = useState('')
   const [savedAt, setSavedAt] = useState(null)
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
 
   const save = async () => {
     setBusy(true)
+    onError(null)
     try {
       const r = await gatewayApi.saveSettings({
         ...form,
+        user: account, vaultEntry: entry,
         port: Number(form.port) || 22,
         trafficMinutes: Number(form.trafficMinutes) || 20,
       })
-      onSaved(r.settings)
+      onServer(r.settings)
       setForm(r.settings)
+      setAccount(r.settings.user)
+      setEntry(r.settings.vaultEntry ?? '')
       setSavedAt(new Date().toLocaleTimeString())
     } catch (e) {
       onError(e.message)
@@ -132,48 +145,132 @@ function Settings({ settings, setBusy, onSaved, onError, error }) {
     }
   }
 
+  // One press: the account and its password go to Smoke's Vault, and the answer is one real
+  // read, so the page knows on the spot whether this PC can now see the gateway.
+  const connect = async () => {
+    setBusy(true)
+    onError(null)
+    try {
+      const r = await gatewayApi.connect({ entry, user: account, password })
+      onConnected(r)
+      setForm(r.settings)
+      setAccount(r.signIn?.user ?? account)
+      setEntry(r.settings.vaultEntry ?? '')
+      setPassword('')
+      setSavedAt(new Date().toLocaleTimeString())
+      if (!r.ok) onError(r.error)
+    } catch (e) {
+      onError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // No Vault entry: sign in with the keys in .ssh, the way the terminal does it.
+  const useKeys = async () => {
+    setBusy(true)
+    onError(null)
+    try {
+      const r = await gatewayApi.connect({ entry: '', user: account, password: null })
+      onConnected(r)
+      setForm(r.settings)
+      setEntry('')
+      setPassword('')
+      if (!r.ok) onError(r.error)
+    } catch (e) {
+      onError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const signedIn = !signIn ? '' : signIn.via === 'vault'
+    ? `this PC signs in as ${signIn.user} with the Vault entry above`
+    : signIn.via === 'keys'
+      ? `this PC signs in as ${signIn.user} with the keys in your .ssh folder`
+      : 'nothing to sign in with on this PC yet'
+
   return (
-    <section className="section" style={{ maxWidth: 620 }}>
-      <h2 className="section-title">
-        The server
-        <span className="gw-sub">{savedAt ? `saved ${savedAt}` : ''}</span>
-      </h2>
-      <div className="form-grid">
-        <div className="field">
-          <label>Host</label>
-          <input className="input" value={form.host} onChange={set('host')} />
-        </div>
-        <div className="field">
-          <label>SSH port</label>
-          <input className="input" type="number" min="1" max="65535" value={form.port} onChange={set('port')} />
-        </div>
-        <div className="field">
-          <label>User</label>
-          <input className="input" value={form.user} onChange={set('user')} />
-          <div className="hint">Signs in with the keys in your .ssh folder (id_ed25519, id_rsa, id_ecdsa). A key with a pass phrase cannot be used.</div>
-        </div>
-        <div className="field">
-          <label>Traffic window (minutes)</label>
-          <input className="input" type="number" min="1" max="720" value={form.trafficMinutes} onChange={set('trafficMinutes')} />
-          <div className="hint">How far back the per-client request table looks.</div>
-        </div>
-        <div className="field field-wide">
-          <label>Snapshot command</label>
-          <input className="input mono" value={form.script} onChange={set('script')} />
-          <div className="hint">
-            One command that prints one JSON with everything the page shows. The gateway port is bound to the
-            server's own localhost, so this is the only way to read it from a PC. The command reads metrics,
-            logs and sockets; it sends no request to the model.
+    <>
+      <section className="section" style={{ maxWidth: 620 }}>
+        <h2 className="section-title">
+          The server
+          <span className="gw-sub">{savedAt ? `saved ${savedAt}` : ''}</span>
+        </h2>
+        <div className="form-grid">
+          <div className="field">
+            <label>Host</label>
+            <input className="input" value={form.host} onChange={set('host')} />
+          </div>
+          <div className="field">
+            <label>SSH port</label>
+            <input className="input" type="number" min="1" max="65535" value={form.port} onChange={set('port')} />
+          </div>
+          <div className="field">
+            <label>Traffic window (minutes)</label>
+            <input className="input" type="number" min="1" max="720" value={form.trafficMinutes} onChange={set('trafficMinutes')} />
+            <div className="hint">How far back the per-client request table looks.</div>
+          </div>
+          <div className="field field-wide">
+            <label>Snapshot command</label>
+            <input className="input mono" value={form.script} onChange={set('script')} />
+            <div className="hint">
+              One command that prints one JSON with everything the page shows. The gateway port is bound to the
+              server's own localhost, so this is the only way to read it from a PC. The command reads metrics,
+              logs and sockets; it sends no request to the model.
+            </div>
           </div>
         </div>
-      </div>
-      <div className="flex gap-6 items-center">
-        <button className="btn btn-primary" onClick={save} disabled={form.host === ''}>Save</button>
-      </div>
-      <ErrorText message={error ?? ''} />
-      <p className="gw-sub" style={{ marginTop: 16, display: 'flex', gap: 8, alignItems: 'center' }}>
-        <Server size={14} /> Nothing on this page writes to the gateway, so watching it never slows a request down.
-      </p>
-    </section>
+        <div className="flex gap-6 items-center">
+          <button className="btn btn-primary" onClick={save} disabled={busy || form.host === ''}>Save</button>
+        </div>
+      </section>
+
+      <section className="section" style={{ maxWidth: 620 }}>
+        <h2 className="section-title">
+          Sign in
+          <span className="gw-sub">{signedIn}</span>
+        </h2>
+        <div className="form-grid">
+          <div className="field">
+            <label>Vault entry</label>
+            <input className="input" value={entry} onChange={(e) => setEntry(e.target.value)} />
+            <div className="hint">
+              The name the password is kept under in Smoke's Vault, where the other secrets of this PC live.
+              The gateway settings never hold the password itself.
+            </div>
+          </div>
+          <div className="field">
+            <label>Account</label>
+            <input className="input" value={account} onChange={(e) => setAccount(e.target.value)} />
+            <div className="hint">
+              On the AI server that is aiwho: it may run the snapshot script and nothing else, so this password
+              grants no shell and no other command. With that account the snapshot command above is fixed by the
+              server itself - it runs that one command for whatever is asked.
+            </div>
+          </div>
+          <div className="field field-wide">
+            <label>Password</label>
+            <input className="input" type="password" value={password} autoComplete="off"
+              placeholder={signIn?.via === 'vault' ? 'already stored - type only to replace it' : 'the account password'}
+              onChange={(e) => setPassword(e.target.value)} />
+            <div className="hint">
+              Type it once, on the PC that will watch the gateway: no SSH key and no server setup is needed there.
+              Leaving it empty keeps the password that is already stored.
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-6 items-center">
+          <button className="btn btn-primary" onClick={connect} disabled={busy || account === ''}>
+            <KeyRound /> Connect
+          </button>
+          <button className="btn btn-secondary" onClick={useKeys} disabled={busy}>Use my .ssh keys</button>
+        </div>
+        <ErrorText message={error ?? ''} />
+        <p className="gw-sub" style={{ marginTop: 16, display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Server size={14} /> Nothing on this page writes to the gateway, so watching it never slows a request down.
+        </p>
+      </section>
+    </>
   )
 }

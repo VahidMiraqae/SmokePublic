@@ -288,6 +288,8 @@ export const gatewayApi = {
   state: () => request(backends.smoke, '/api/ai-gateway/state'),
   saveSettings: (settings) =>
     request(backends.smoke, '/api/ai-gateway/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  connect: (account) =>
+    request(backends.smoke, '/api/ai-gateway/connect', { method: 'POST', body: JSON.stringify(account) }),
 }
 
 export const trashApi = {
