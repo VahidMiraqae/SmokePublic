@@ -1,0 +1,270 @@
+using Smoke.AiGateway.Models;
+using Smoke.AiGateway.Services;
+using Xunit;
+
+namespace Smoke.Tests;
+
+/// <summary>
+/// Building the page from one snapshot: the counts shown as-is, and the two rules that can take a
+/// name away or move one to another slot (the socket limit, and the cache a slot keeps).
+/// </summary>
+public sealed class GatewayViewTests
+{
+    private const string Now = "2026-12-14T14:05:00+03:30";
+
+    private static string Done(string ip, string time, int queueMs = 0) =>
+        $"2026-12-14T{time}+03:30 srvmachine haproxy[999]: {ip}:41000|192.168.1.31:4000|POST /v1/chat/completions HTTP/1.1|2026-12-14 14:04:52|1500/0/1/1499/1500|tot 1500 ms|st 200|queue {queueMs} ms";
+
+    private static SlotDto Busy(int slot, string state, double tokS, double prompt = 0, double elapsed = 0) =>
+        new() { Slot = slot, State = state, TokS = tokS, PromptTokens = prompt, ElapsedS = elapsed, Generated = 10 };
+
+    private static SlotDto Idle(int slot, double heldTokens = 0) =>
+        new() { Slot = slot, State = "idle", HeldTokens = heldTokens };
+
+    private static Snapshot Snap(LiveDto? live, params string[] hap) =>
+        new()
+        {
+            ServerNow = Now,
+            Map = new List<string> { "192.168.1.41|Anna|x", "192.168.1.42|Omid|x" },
+            Conns = new List<string> { "1 192.168.1.41" },
+            Hap = hap.ToList(),
+            Metrics = new MetricsDto
+            {
+                Live = live,
+                Totals = new TotalsDto { Requests = 42 },
+            },
+        };
+
+    private static GatewayView Build(Snapshot s, GatewaySettings? cfg = null) =>
+        new GatewayViewBuilder().Build(s, cfg ?? new GatewaySettings());
+
+    [Fact]
+    public void The_header_counts_the_engine_and_the_queue_in_front_of_it()
+    {
+        var view = Build(Snap(new LiveDto
+        {
+            State = "decoding",
+            Phase = "decoding",
+            Running = 2,
+            Queued = 1,
+            Waiting = 2,
+            TokS = 80,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 50), Busy(1, "decoding", 30), Idle(2) },
+        }));
+
+        Assert.Equal(80, view.Header!.TokS);
+        Assert.Equal(2, view.Header.Running);
+        Assert.Equal(3, view.Header.Slots);
+        Assert.Equal(3, view.Header.StrataQueue);
+        Assert.Equal(42, view.Header.Requests);
+        Assert.Equal(3, view.Slots.Count);
+    }
+
+    [Fact]
+    public void The_slot_total_is_used_when_the_engine_does_not_report_one()
+    {
+        var view = Build(Snap(new LiveDto
+        {
+            Running = 2,
+            TokS = 0,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 50), Busy(1, "decoding", 30) },
+        }));
+
+        Assert.Equal(80, view.Header!.TokS);
+    }
+
+    [Fact]
+    public void One_client_cannot_hold_more_slots_than_it_has_sockets()
+    {
+        // Three slots started right after three requests from the same client, but that client
+        // has a single socket open, so at most one of these can really be its turn.
+        var view = Build(Snap(
+            new LiveDto
+            {
+                Running = 3,
+                Slots = new List<SlotDto>
+                {
+                    Busy(0, "decoding", 40, prompt: 100, elapsed: 5),
+                    Busy(1, "decoding", 30, prompt: 100, elapsed: 10),
+                    Busy(2, "decoding", 20, prompt: 100, elapsed: 15),
+                },
+            },
+            Done("192.168.1.41", "14:04:54"), Done("192.168.1.41", "14:04:49"), Done("192.168.1.41", "14:04:44")));
+
+        Assert.Equal("confident", view.Slots[0].Attrib!.Level);
+        Assert.Equal("not", view.Slots[1].Attrib!.Level);
+        Assert.Equal("not", view.Slots[2].Attrib!.Level);
+        Assert.Contains("1 open socket", view.Slots[1].Attrib!.Note);
+    }
+
+    [Fact]
+    public void A_slot_that_reuses_its_own_cache_continues_the_same_client()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // First read: slot 0 is Anna's turn, so the page remembers her for that slot.
+        var first = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        Assert.Equal("Anna", first.Slots[0].Attrib!.Name);
+
+        // Then the slot goes idle still holding that turn's cache.
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
+
+        // A new turn whose prompt fits the cached session is the same conversation, with no guesswork.
+        var third = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 4000, elapsed: 2) },
+        }), cfg);
+
+        Assert.Equal("confident", third.Slots[0].Attrib!.Level);
+        Assert.Equal("Anna", third.Slots[0].Attrib!.Name);
+        Assert.Contains("cache this slot holds", third.Slots[0].Attrib!.Note);
+    }
+
+    [Fact]
+    public void The_cache_of_a_slot_does_not_swallow_a_much_smaller_new_session()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // Slot 0 is Anna's, and it keeps 5000 tokens of her session cached while idle.
+        builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
+
+        // Omid opens a new, far shorter conversation on that same slot. The cached 5000 tokens are more
+        // than his 800-token prompt, so a one-sided comparison would call this Anna's session.
+        var s = Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 30, prompt: 800, elapsed: 3) },
+        }, Done("192.168.1.42", "14:04:56"));
+        s.Conns = new List<string> { "1 192.168.1.41", "1 192.168.1.42" };
+
+        var view = builder.Build(s, cfg);
+
+        Assert.Equal("Omid", view.Slots[0].Attrib!.Name);
+        Assert.DoesNotContain("cache this slot holds", view.Slots[0].Attrib!.Note);
+    }
+
+    [Fact]
+    public void A_running_slot_reports_the_cache_the_next_turn_continues()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // The engine reports the cache on the running row itself, without ever showing an idle row.
+        var first = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto>
+            {
+                new() { Slot = 0, State = "decoding", TokS = 40, PromptTokens = 4000, ElapsedS = 30, HeldTokens = 4000 },
+            },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        Assert.Equal("Anna", first.Slots[0].Attrib!.Name);
+
+        // The next turn of that session, with no request ending near its start, is still recognised
+        // from the cache the slot is holding.
+        var next = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 4200, elapsed: 2) },
+        }), cfg);
+
+        Assert.Equal("confident", next.Slots[0].Attrib!.Level);
+        Assert.Equal("Anna", next.Slots[0].Attrib!.Name);
+        Assert.Contains("cache this slot holds", next.Slots[0].Attrib!.Note);
+    }
+
+    [Fact]
+    public void A_request_outside_the_slot_table_still_gets_a_card()
+    {
+        var view = Build(Snap(new LiveDto
+        {
+            Running = 1,
+            State = "decoding",
+            TokS = 25,
+            ElapsedS = 6,
+            OutsideSlots = 3,
+            Slots = new List<SlotDto> { Idle(0) },
+        }));
+
+        Assert.Equal(2, view.Slots.Count);
+        Assert.Equal("outside the slot table", view.Slots[1].Title);
+        Assert.True(view.Slots[1].Busy);
+    }
+
+    [Fact]
+    public void Queues_are_read_from_the_stats_socket_without_the_backend_total()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Stat = string.Join('\n',
+            "# pxname,svname,qcur,qmax,scur,slim",
+            "gateway,FRONTEND,3,9,2,1000",
+            "gateway,SERVER1,1,4,2,100",
+            "gateway,BACKEND,4,9,4,2000",
+            "admin,FRONTEND,0,0,1,10");
+
+        var view = Build(s);
+
+        Assert.Equal(new[] { "gateway (FRONTEND)", "gateway (SERVER1)" }, view.Queues.Select(q => q.Name));
+        Assert.Equal(3, view.Queues[0].Waiting);
+        Assert.Equal(9, view.Queues[0].Deepest);
+        Assert.Equal(2, view.Queues[0].Running);
+        Assert.Equal(1000, view.Queues[0].Limit);
+    }
+
+    [Fact]
+    public void Traffic_counts_only_the_minutes_inside_the_window()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.ClientsCsv = new List<string>
+        {
+            "minute,client,requests",
+            "2026-12-14 14:03,192.168.1.41,1",
+            "2026-12-14 14:02,192.168.1.41,1",
+            "2026-12-14 13:59,192.168.1.42,1",
+            "2026-12-14 13:10,192.168.1.41,1",
+        };
+
+        var view = Build(s, new GatewaySettings { TrafficMinutes = 5 });
+
+        Assert.Equal("Anna", view.Traffic[0].Name);
+        Assert.Equal(2, view.Traffic[0].Count);
+        Assert.Equal("14:03", view.Traffic[0].LastAt);
+        Assert.Single(view.Traffic);
+    }
+
+    [Fact]
+    public void Requests_held_by_a_cap_are_counted_separately()
+    {
+        var view = Build(Snap(
+            new LiveDto { Slots = new List<SlotDto>() },
+            Done("192.168.1.41", "14:01:00", queueMs: 250),
+            Done("192.168.1.41", "14:02:00"),
+            Done("192.168.1.41", "14:03:00", queueMs: 1200)));
+
+        Assert.Equal(3, view.Totals.RequestsToday);
+        Assert.Equal(2, view.Totals.HeldByCap);
+        Assert.Equal(1200, view.Totals.LongestHoldMs);
+    }
+
+    [Fact]
+    public void A_snapshot_without_the_engine_still_builds_an_empty_page()
+    {
+        var view = Build(Snap(null));
+
+        Assert.Null(view.Header);
+        Assert.Empty(view.Slots);
+        Assert.Empty(view.Queues);
+    }
+}

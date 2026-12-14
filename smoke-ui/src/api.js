@@ -272,6 +272,14 @@ export const lanApi = {
   save: (allowed) => request(backends.smoke, '/api/lan', { method: 'PUT', body: JSON.stringify({ allowed }) }),
 }
 
+// --- AI gateway dashboard (read-only; Smoke reads the AI server over SSH, it sends no model request) ---
+export const gatewayApi = {
+  refresh: () => request(backends.smoke, '/api/ai-gateway'),
+  state: () => request(backends.smoke, '/api/ai-gateway/state'),
+  saveSettings: (settings) =>
+    request(backends.smoke, '/api/ai-gateway/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+}
+
 export const trashApi = {
   list: () => request(backends.smoke, '/api/trash'),
   add: (entries) => request(backends.smoke, '/api/trash', { method: 'POST', body: JSON.stringify({ entries }) }),

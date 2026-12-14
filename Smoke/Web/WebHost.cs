@@ -53,6 +53,10 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<Smoke.Notes.NotesStore>();
         builder.Services.AddSingleton<Smoke.Sync.DataSync>();
 
+        // AI gateway dashboard. It reads the server over SSH only when the page asks.
+        builder.Services.AddSingleton<Smoke.AiGateway.Services.GatewaySettingsStore>();
+        builder.Services.AddSingleton<Smoke.AiGateway.Core.GatewayManager>();
+
         // Peer messaging on the LAN. The listener and discovery start after the host (see below).
         var peerIdentity = new Smoke.Peers.PeerIdentity();
         var peerRegistry = new Smoke.Peers.PeerRegistry();
