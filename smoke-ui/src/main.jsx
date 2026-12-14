@@ -20,6 +20,7 @@ const ToastTester = lazy(() => import('./pages/ToastTester.jsx'))
 const Automation = lazy(() => import('./pages/automation/Automation.jsx'))
 const JobEditor = lazy(() => import('./pages/automation/JobEditor.jsx'))
 const Hoster = lazy(() => import('./pages/Hoster.jsx'))
+const Gateway = lazy(() => import('./pages/gateway/Gateway.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
 const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
@@ -93,6 +94,9 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             {/* Hoster section */}
             <Route path="hoster" element={<Hoster />} />
+
+            {/* AI gateway section */}
+            <Route path="gateway" element={<Gateway />} />
 
             {/* Git section */}
             <Route path="git" element={<Git />} />
