@@ -35,7 +35,7 @@ public static partial class LanAccess
         {
             "home", "timetracker", "usage", "todos", "notes", "clipboard", "snippets", "clocks", "shortcuts",
             "hoster", "git", "jira", "gitlab", "turns", "http", "json", "tools", "vault",
-            "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast",
+            "service", "env", "ports", "notifications", "backup", "share", "trash", "smtp", "toast", "gateway",
         };
         var dataKeys = new List<(string Key, string Section)>
         {
@@ -72,6 +72,7 @@ public static partial class LanAccess
             ("/api/trash", "trash"),
             ("/api/smtp", "smtp"),
             ("/api/toast", "toast"),
+            ("/api/ai-gateway", "gateway"),
         };
         AddSmokeOnlySections(sections, dataKeys, apiPrefixes);
         Sections = sections.ToArray();

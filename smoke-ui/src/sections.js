@@ -1,4 +1,4 @@
-import { Home as HomeIcon, CreditCard, Gamepad2, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, Gauge, Sunrise, LayoutGrid, GitMerge } from 'lucide-react'
+import { Home as HomeIcon, CreditCard, Gamepad2, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, Gauge, Sunrise, LayoutGrid, GitMerge, Activity } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators; "System" holds
@@ -28,6 +28,7 @@ const baseGroups = [
     label: 'Work',
     links: [
       { to: '/hoster', label: 'Hoster', icon: Server },
+      { to: '/gateway', label: 'AI gateway', icon: Activity },
       { to: '/git', label: 'Git', icon: GitBranch },
       { to: '/jira', label: 'Jira', icon: ClipboardList },
       { to: '/gitlab', label: 'GitLab', icon: GitMerge },
