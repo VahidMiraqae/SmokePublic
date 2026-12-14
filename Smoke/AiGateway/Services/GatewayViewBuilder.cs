@@ -119,6 +119,9 @@ public sealed class GatewayViewBuilder
                 var t = sl.TokS ?? 0;
                 tokS = t;
                 state = sl.State ?? "?";
+                // A running row can report the cache it is working from; keep it so the next turn of the
+                // same session is recognised even when the slot never shows an idle row in between.
+                if ((sl.HeldTokens ?? 0) > 1000) _heldOf[sl.Slot] = sl.HeldTokens ?? 0;
                 // "reading" is the phase before any token is out, so a slow rate there is normal, not a stall.
                 tone = state == "reading" ? "warn" : (t >= 20 ? "ok" : t >= 8 ? "warn" : "bad");
                 speedPct = Math.Clamp(t * 100.0 / scaleTok, 2, 100);
@@ -127,9 +130,16 @@ public sealed class GatewayViewBuilder
                 // same conversation. The cache must cover most of the prompt, otherwise any larger new
                 // session would "inherit" the old owner.
                 var heldPrev = _heldOf.TryGetValue(sl.Slot, out var hv) ? hv : 0;
+                var prompt = sl.PromptTokens ?? 0;
                 SlotOwner? prev = null;
-                var kvCont = heldPrev > 1000 && (sl.PromptTokens ?? 0) > 0 &&
-                             heldPrev >= 0.85 * (sl.PromptTokens ?? 0) && _owners.TryGetValue(sl.Slot, out prev);
+                // Both directions. The cache has to cover most of the prompt, or any larger new session
+                // would inherit the old owner; and the prompt has to be a real part of the cached session,
+                // or a short new conversation that lands on a slot with a big cache is named as the old
+                // client's, confidently. The second side is looser because the cache also holds what the
+                // last turn generated, which a new prompt can legitimately be smaller than.
+                var kvCont = heldPrev > 1000 && prompt > 0 &&
+                             heldPrev >= 0.85 * prompt && prompt >= 0.5 * heldPrev &&
+                             _owners.TryGetValue(sl.Slot, out prev);
                 if (kvCont)
                 {
                     var own = prev!;

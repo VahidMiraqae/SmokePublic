@@ -127,6 +127,65 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void The_cache_of_a_slot_does_not_swallow_a_much_smaller_new_session()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // Slot 0 is Anna's, and it keeps 5000 tokens of her session cached while idle.
+        builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
+
+        // Omid opens a new, far shorter conversation on that same slot. The cached 5000 tokens are more
+        // than his 800-token prompt, so a one-sided comparison would call this Anna's session.
+        var s = Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 30, prompt: 800, elapsed: 3) },
+        }, Done("192.168.1.42", "14:04:56"));
+        s.Conns = new List<string> { "1 192.168.1.41", "1 192.168.1.42" };
+
+        var view = builder.Build(s, cfg);
+
+        Assert.Equal("Omid", view.Slots[0].Attrib!.Name);
+        Assert.DoesNotContain("cache this slot holds", view.Slots[0].Attrib!.Note);
+    }
+
+    [Fact]
+    public void A_running_slot_reports_the_cache_the_next_turn_continues()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // The engine reports the cache on the running row itself, without ever showing an idle row.
+        var first = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto>
+            {
+                new() { Slot = 0, State = "decoding", TokS = 40, PromptTokens = 4000, ElapsedS = 30, HeldTokens = 4000 },
+            },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        Assert.Equal("Anna", first.Slots[0].Attrib!.Name);
+
+        // The next turn of that session, with no request ending near its start, is still recognised
+        // from the cache the slot is holding.
+        var next = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 4200, elapsed: 2) },
+        }), cfg);
+
+        Assert.Equal("confident", next.Slots[0].Attrib!.Level);
+        Assert.Equal("Anna", next.Slots[0].Attrib!.Name);
+        Assert.Contains("cache this slot holds", next.Slots[0].Attrib!.Note);
+    }
+
+    [Fact]
     public void A_request_outside_the_slot_table_still_gets_a_card()
     {
         var view = Build(Snap(new LiveDto

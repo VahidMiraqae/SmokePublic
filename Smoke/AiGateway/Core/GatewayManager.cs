@@ -1,3 +1,4 @@
+using System.Threading;
 using Smoke.AiGateway.Models;
 using Smoke.AiGateway.Services;
 
@@ -46,16 +47,11 @@ public sealed class GatewayManager
         try
         {
             var settings = _settings;
-            var read = Task.Run(() => SnapshotReader.Read(settings));
-            if (await Task.WhenAny(read, Task.Delay(FetchTimeout)) != read)
-            {
-                _error = $"{settings.Host} did not answer within {(int)FetchTimeout.TotalSeconds} s.";
-                return (_view, _error);
-            }
+            var snapshot = await ReadSnapshotAsync(settings).ConfigureAwait(false);
+            if (snapshot is null) return (_view, _error);
 
             try
             {
-                var snapshot = await read;
                 _view = _builder.Build(snapshot, settings);
                 _store.SaveOwners(_builder.Owners);
                 _error = null;
@@ -67,6 +63,25 @@ public sealed class GatewayManager
             return (_view, _error);
         }
         finally { Interlocked.Exchange(ref _fetching, 0); }
+    }
+
+    /// <summary>One snapshot, given up on after <see cref="FetchTimeout"/>. The read is cancelled rather
+    /// than abandoned, so a server that stops answering closes its session instead of leaving it open
+    /// under the next refresh.</summary>
+    private async Task<Snapshot?> ReadSnapshotAsync(GatewaySettings settings)
+    {
+        using var stop = new CancellationTokenSource(FetchTimeout);
+        try
+        {
+            return await Task.Run(() => SnapshotReader.Read(settings, _store, stop.Token), stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _error = ex is OperationCanceledException or TimeoutException
+                ? $"{settings.Host} did not answer within {(int)FetchTimeout.TotalSeconds} s."
+                : ex.Message;
+            return null;
+        }
     }
 
     /// <summary>What the page shows without touching the gateway: the last view, the history so far, and any error.</summary>
