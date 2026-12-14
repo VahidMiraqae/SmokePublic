@@ -96,9 +96,6 @@ namespace Smoke.Search.Services
             return hits;
         }
 
-        /// <summary>True when the page gave real results and is not Google's captcha screen.</summary>
-        public static bool IsReady(string json) => !IsCaptcha(json) && FromSearchPage(json, 1).Count > 0;
-
         private static string Item(JsonElement item, string name) =>
             item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString() ?? string.Empty

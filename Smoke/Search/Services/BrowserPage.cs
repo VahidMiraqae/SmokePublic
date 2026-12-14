@@ -123,8 +123,10 @@ namespace Smoke.Search.Services
             // The automation flag is what keeps Google from answering with its captcha page.
             "--headless=new",
             "--disable-blink-features=AutomationControlled",
+            // The browser picks a free port, and only this process connects to it. --remote-allow-origins
+            // is deliberately left out: with it, any other program or any web page on this machine could
+            // drive this browser while the search runs.
             "--remote-debugging-port=0",
-            "--remote-allow-origins=*",
             "--disable-gpu",
             "--disable-background-networking",
             "--disable-crash-reporter",

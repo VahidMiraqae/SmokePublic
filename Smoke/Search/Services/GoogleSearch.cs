@@ -10,8 +10,9 @@ namespace Smoke.Search.Services
     public interface IGoogleSearch
     {
         /// <summary>showWindow only controls the visible window: the search and its results are the
-        /// same without it, and a captcha shows the window by itself.</summary>
-        Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int count, bool showWindow = false, CancellationToken cancellation = default);
+        /// same without it, and a captcha shows the window by itself. The answer says whether Google
+        /// stopped for a captcha, so a caller can tell "nothing found" from "a person is needed".</summary>
+        Task<SearchOutcome> SearchAsync(string query, int count, bool showWindow = false, CancellationToken cancellation = default);
     }
 
     /// <summary>
@@ -31,6 +32,9 @@ namespace Smoke.Search.Services
 
         // How long a captcha in Smoke's own window is waited for, so the person has time to answer it.
         private static readonly TimeSpan AnswerBudget = TimeSpan.FromMinutes(2);
+        // When nobody said they would answer one, a captcha is not worth an MCP call held open for two
+        // minutes: the window still opens, but the search moves on to the fallbacks soon after.
+        private static readonly TimeSpan UnattendedCaptchaBudget = TimeSpan.FromSeconds(30);
         private static readonly HttpClient BingClient = new() { Timeout = TimeSpan.FromSeconds(15) };
         // For google.com/goto links: the redirect is the answer, it must not be followed.
         private static readonly HttpClient RedirectClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
@@ -58,31 +62,38 @@ namespace Smoke.Search.Services
                 items.push({ title: heading.innerText, url: link.href, snippet: block.innerText });
                 if (items.length >= 12) break;
               }
-              const page = `${location.href} ${document.title}`;
-              return JSON.stringify({ captcha: /sorry|unusual traffic/i.test(page), items });
+              const page = `${location.pathname} ${document.title}`;
+              const sorry = location.pathname.startsWith('/sorry') ||
+                (items.length === 0 && /unusual traffic|not a robot|captcha/i.test((document.body && document.body.innerText || '').slice(0, 4000)));
+              return JSON.stringify({ captcha: sorry, items });
             })()
             """;
 
-        public async Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int count, bool showWindow = false, CancellationToken cancellation = default)
+        public async Task<SearchOutcome> SearchAsync(string query, int count, bool showWindow = false, CancellationToken cancellation = default)
         {
             int wanted = Math.Clamp(count, 1, MaxCount);
             string address = GoogleUrl(query, wanted);
+            bool captchaAsked = false;
 
             // The page lives in Smoke's own window and the results are read from it, but the window
             // is only shown when the caller asked to see it or when a captcha needs an answer. An
             // empty answer means WebView2 is not usable and the hidden browser takes over.
             if (_interactive is not null)
             {
-                string shown = await _interactive.ReadAsync(address, ResultsScript, AnswerBudget, showWindow, cancellation).ConfigureAwait(false);
+                string shown = await _interactive.ReadAsync(address, ResultsScript,
+                    showWindow ? AnswerBudget : UnattendedCaptchaBudget, showWindow, cancellation).ConfigureAwait(false);
+                captchaAsked |= SearchPageParser.IsCaptcha(shown);
                 IReadOnlyList<SearchHit> shownHits = SearchPageParser.FromSearchPage(shown, wanted);
-                if (shownHits.Count > 0) return await ResolveGotoAsync(shownHits, cancellation).ConfigureAwait(false);
+                if (shownHits.Count > 0) return new SearchOutcome(await ResolveGotoAsync(shownHits, cancellation).ConfigureAwait(false), false);
             }
 
             string json = await BrowserPage.EvaluateAsync(address, "/search", ResultsScript, PageBudget, cancellation).ConfigureAwait(false);
+            captchaAsked |= SearchPageParser.IsCaptcha(json);
             IReadOnlyList<SearchHit> hits = SearchPageParser.FromSearchPage(json, wanted);
-            if (hits.Count > 0) return await ResolveGotoAsync(hits, cancellation).ConfigureAwait(false);
+            if (hits.Count > 0) return new SearchOutcome(await ResolveGotoAsync(hits, cancellation).ConfigureAwait(false), false);
 
-            return await FromBingAsync(query, wanted, cancellation).ConfigureAwait(false);
+            IReadOnlyList<SearchHit> fallback = await FromBingAsync(query, wanted, cancellation).ConfigureAwait(false);
+            return new SearchOutcome(fallback, captchaAsked && fallback.Count == 0);
         }
 
         /// <summary>

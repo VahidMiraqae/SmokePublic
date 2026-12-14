@@ -112,12 +112,18 @@ public partial class SearchWindow : Window
         });
     }
 
-    /// <summary>The single probe the wait loop runs; it only reads, never changes the page.</summary>
+    /// <summary>
+    /// The single probe the wait loop runs; it only reads, never changes the page. The captcha test is
+    /// structural on purpose: the sorry page is recognised by its own address, and its words only count
+    /// when the page brought no results. Testing the page text for those words alone reads a search for
+    /// "captcha" as a captcha, and brings this window in front of the person for nothing.
+    /// </summary>
     private const string ProbeScript =
         "(() => { const t = (document.body && document.body.innerText) || '';" +
-        "const sorry = /sorry|unusual traffic|captcha/i.test(t.slice(0, 4000)) || location.href.includes('/sorry');" +
-        "return document.readyState + '|' + location.href + '|' +" +
-        "document.querySelectorAll('#search h3, #rhs h3, div.g h3').length + '|' + (sorry ? '1' : '0'); })()";
+        "const found = document.querySelectorAll('#search h3, #rhs h3, div.g h3').length;" +
+        "const sorry = location.pathname.startsWith('/sorry') ||" +
+        " (found === 0 && /unusual traffic|not a robot|captcha/i.test(t.slice(0, 4000)));" +
+        "return document.readyState + '|' + location.href + '|' + found + '|' + (sorry ? '1' : '0'); })()";
 
     private async Task<string> EvaluateSafeAsync(string script)
     {

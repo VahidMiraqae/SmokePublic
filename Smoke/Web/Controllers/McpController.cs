@@ -50,7 +50,7 @@ public class McpController : ControllerBase
     private static readonly object GoogleSearchTool = new
     {
         name = "google_search",
-        description = "Searches Google and returns the result titles, addresses and the text under them. It uses a browser on this computer, so it needs no search API key. The page works in a hidden window; set show to true to see it, and if Google asks for a captcha its own window opens by itself for the user to answer.",
+        description = "Searches Google and returns the result titles, addresses and the text under them. It uses a browser on this computer, so it needs no search API key. The page works in a hidden window; set show to true to see it, and if Google asks for a captcha its own window opens by itself for the user to answer. An unanswered captcha comes back as a captcha, not as no results.",
         inputSchema = new
         {
             type = "object",
@@ -191,10 +191,12 @@ public class McpController : ControllerBase
 
         try
         {
-            IReadOnlyList<SearchHit> hits = await _search.SearchAsync(query, count, show);
-            if (hits.Count == 0)
-                return ToolError(id, "No result: no browser was found, or Google did not answer. SMOKE_BROWSER_PATH can point to one.");
-            return ToolText(id, FormatHits(hits));
+            SearchOutcome outcome = await _search.SearchAsync(query, count, show);
+            if (outcome.Hits.Count == 0)
+                return ToolError(id, outcome.CaptchaAsked
+                    ? "Google stopped for a captcha and nobody answered it. Run the search with show: true and answer it in Smoke's own window."
+                    : "No result: no browser was found, or Google did not answer. SMOKE_BROWSER_PATH can point to one.");
+            return ToolText(id, FormatHits(outcome.Hits));
         }
         catch (Exception ex)
         {
