@@ -102,7 +102,7 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .sidebar a {
   color: var(--text-secondary);
   text-decoration: none;
-  padding: 7px 10px;
+  padding: 3px 10px;
   border-radius: 5px;
   font-size: 14px;
 }
