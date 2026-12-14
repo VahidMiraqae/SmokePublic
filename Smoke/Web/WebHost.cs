@@ -44,6 +44,9 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<JiraManager>();
         builder.Services.AddSingleton<GitManager>();
         builder.Services.AddSingleton<TurnsManager>();
+        builder.Services.AddSingleton<Smoke.Search.Services.IInteractiveSearch, Smoke.Search.Services.WebViewSearch>();
+        builder.Services.AddSingleton<Smoke.Search.Services.IGoogleSearch>(
+            sp => new Smoke.Search.Services.GoogleSearch(sp.GetRequiredService<Smoke.Search.Services.IInteractiveSearch>()));
         builder.Services.AddHostedService<Smoke.Turns.Services.TurnsIndicators>();
         builder.Services.AddSingleton<Smoke.Json.JsonFileStore>();
         builder.Services.AddSingleton<Smoke.Shortcuts.ShortcutStore>();

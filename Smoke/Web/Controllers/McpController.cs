@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Smoke.Hoster.Core;
+using Smoke.Search.Models;
+using Smoke.Search.Services;
 
 namespace Smoke.Web.Controllers;
 
@@ -17,8 +20,13 @@ public class McpController : ControllerBase
     private const string ProtocolVersion = "2025-06-18";
     private const string ClockPattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$";
     private readonly HosterManager _hoster;
+    private readonly IGoogleSearch _search;
 
-    public McpController(HosterManager hoster) => _hoster = hoster;
+    public McpController(HosterManager hoster, IGoogleSearch search)
+    {
+        _hoster = hoster;
+        _search = search;
+    }
 
     private static readonly object ReportUsageTool = new
     {
@@ -35,6 +43,24 @@ public class McpController : ControllerBase
                 weeklyResetDay = new { type = "integer", minimum = 0, maximum = 6, description = "Weekday of the weekly reset: 0 = Sunday ... 6 = Saturday." },
                 weeklyResetTime = new { type = "string", pattern = ClockPattern, description = "Clock time of the weekly reset, HH:mm local time." },
             },
+            additionalProperties = false,
+        },
+    };
+
+    private static readonly object GoogleSearchTool = new
+    {
+        name = "google_search",
+        description = "Searches Google and returns the result titles, addresses and the text under them. It uses a browser on this computer, so it needs no search API key. The page works in a hidden window; set show to true to see it, and if Google asks for a captcha its own window opens by itself for the user to answer. An unanswered captcha comes back as a captcha, not as no results.",
+        inputSchema = new
+        {
+            type = "object",
+            properties = new
+            {
+                query = new { type = "string", description = "What to search for." },
+                count = new { type = "integer", minimum = 1, maximum = 10, description = "How many results to return. 5 by default." },
+                show = new { type = "boolean", description = "Show Smoke's search window while the page loads. Off by default; a captcha opens it by itself." },
+            },
+            required = new[] { "query" },
             additionalProperties = false,
         },
     };
@@ -83,7 +109,7 @@ public class McpController : ControllerBase
             "port", "confirm"),
     };
 
-    private static readonly object[] AllTools = [ReportUsageTool, .. HosterTools];
+    private static readonly object[] AllTools = [ReportUsageTool, GoogleSearchTool, .. HosterTools];
 
     private static object Tool(string name, string description, object properties, params string[] required)
     {
@@ -131,6 +157,7 @@ public class McpController : ControllerBase
         var name = @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("name", out var n) ? n.GetString() : null;
         var args = @params.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
         if (name is not null && name.StartsWith("hoster_", StringComparison.Ordinal)) return await CallHosterTool(id, name, args);
+        if (name == "google_search") return await CallSearchTool(id, args);
         if (name != "report_usage") return Failure(id, -32602, $"Unknown tool: {name}.");
         UsageReport report;
         try
@@ -151,6 +178,43 @@ public class McpController : ControllerBase
             content = new[] { new { type = "text", text = $"Usage saved: {usage!.ToJsonString()}" } },
             isError = false,
         });
+    }
+
+    private async Task<IActionResult> CallSearchTool(object id, JsonElement args)
+    {
+        string? query = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("query", out var q) ? q.GetString() : null;
+        if (string.IsNullOrWhiteSpace(query)) return ToolError(id, "google_search needs a query.");
+        int count = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("count", out var c) && c.TryGetInt32(out int requested)
+            ? Math.Clamp(requested, 1, 10)
+            : 5;
+        bool show = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("show", out var s) && s.ValueKind == JsonValueKind.True;
+
+        try
+        {
+            SearchOutcome outcome = await _search.SearchAsync(query, count, show);
+            if (outcome.Hits.Count == 0)
+                return ToolError(id, outcome.CaptchaAsked
+                    ? "Google stopped for a captcha and nobody answered it. Run the search with show: true and answer it in Smoke's own window."
+                    : "No result: no browser was found, or Google did not answer. SMOKE_BROWSER_PATH can point to one.");
+            return ToolText(id, FormatHits(outcome.Hits));
+        }
+        catch (Exception ex)
+        {
+            return ToolError(id, ex.Message);
+        }
+    }
+
+    private static string FormatHits(IReadOnlyList<SearchHit> hits)
+    {
+        var lines = new List<string>();
+        for (int i = 0; i < hits.Count; i++)
+        {
+            lines.Add($"{i + 1}. {hits[i].Title}");
+            lines.Add($"   {hits[i].Url}");
+            if (hits[i].Snippet.Length > 0) lines.Add($"   {hits[i].Snippet}");
+        }
+
+        return string.Join("\n", lines);
     }
 
     private async Task<IActionResult> CallHosterTool(object id, string name, JsonElement args)
