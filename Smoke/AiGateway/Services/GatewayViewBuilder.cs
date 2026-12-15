@@ -151,7 +151,7 @@ public sealed class GatewayViewBuilder
                 }
                 else
                 {
-                    var g = attributor.ForStart(nowSrv - TimeSpan.FromSeconds(sl.ElapsedS ?? 0));
+                    var g = attributor.ForStart(nowSrv - TimeSpan.FromSeconds(sl.ElapsedS ?? 0), sl.PromptTokens ?? 0);
                     if (g.Level == GuessLevel.Unknown && _owners.TryGetValue(sl.Slot, out var own2))
                         attrib = new SlotAttrib("unknown", "", null, "unknown now - " + OwnerNote(own2));
                     else
@@ -183,7 +183,7 @@ public sealed class GatewayViewBuilder
         // the engine decodes. That request still deserves a card, built from the top-level live fields.
         if (live != null && (live.Running ?? 0) > 0 && !anyBusy)
         {
-            var g = attributor.ForStart(nowSrv - TimeSpan.FromSeconds(live.ElapsedS ?? 0));
+            var g = attributor.ForStart(nowSrv - TimeSpan.FromSeconds(live.ElapsedS ?? 0), live.PromptTokens ?? 0);
             var reused = live.Reused ?? 0;
 
             // Reused tokens can still name the slot whose cache is in use, even without a slot row.
@@ -370,7 +370,8 @@ public sealed class GatewayViewBuilder
 
     private static SlotAttrib GuessAttrib(Guess g) => g.Level switch
     {
-        GuessLevel.Confident => new SlotAttrib("confident", g.Name ?? "", null, "confident"),
+        GuessLevel.Confident => new SlotAttrib("confident", g.Name ?? "", null,
+            g.BySize ? "confident: of the clients that fit the timing, only theirs is a request of this size" : "confident"),
         GuessLevel.Guess => new SlotAttrib("guess", g.Name ?? "", g.Alt, "guess"),
         GuessLevel.Weak => new SlotAttrib("weak", g.Name ?? "", null,
             $"weak: its last request ended {g.GapS} s before the slot started"),
