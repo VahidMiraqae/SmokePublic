@@ -49,6 +49,8 @@ public partial class TopBarWindow : Window
     private const int RgnOr = 2;
     private const double CornerRadius = 6; // device-independent pixels
     private const double StripThickness = 29; // a horizontal bar's height
+    private const double StripPadX = 8; // the strip's own padding: 4px at each end (see .tbs in TopBarStrip.jsx)
+    private const double StripMinWidth = 60; // an empty bar stays wide enough to grab and drag
     private const double VerticalThickness = 34; // a vertical bar's width, with room for the icons at its sides
     private const double SnapDistance = 40; // device-independent pixels from a screen edge
 
@@ -57,7 +59,6 @@ public partial class TopBarWindow : Window
     private DockEdge _edge = DockEdge.Top;
     private bool _vertical; // true when docked left or right, or floating as a vertical bar
     private double _along; // docked: the position along the edge (Left for top and bottom, Top for left and right)
-    private readonly double _stripMinWidth;
 
     private readonly Action _openMain;
     private readonly Action<string> _openRoute;
@@ -79,9 +80,8 @@ public partial class TopBarWindow : Window
         _openMain = openMain;
         _openRoute = openRoute;
 
-        // A horizontal bar is never narrower than an eighth of the primary screen.
-        _stripMinWidth = Math.Round(SystemParameters.PrimaryScreenWidth / 8);
-        MinWidth = Width = _stripMinWidth;
+        // The bar is as long as the icons it holds, in both directions, so an empty bar is a narrow strip.
+        MinWidth = Width = StripMinWidth;
 
         Loaded += async (_, _) =>
         {
@@ -196,6 +196,9 @@ public partial class TopBarWindow : Window
                 case "dismiss":
                     TopBarStore.Remove(message.GetProperty("key").GetString() ?? string.Empty);
                     break;
+                case "iconmenu":
+                    OpenIconMenu(message.GetProperty("key").GetString() ?? string.Empty);
+                    break;
                 case "size":
                     FitToContent(message.GetProperty("width").GetDouble(), message.GetProperty("height").GetDouble());
                     break;
@@ -220,11 +223,16 @@ public partial class TopBarWindow : Window
         if (!string.IsNullOrEmpty(item?.Route)) _openRoute(item.Route);
     }
 
-    // The bar is as long as its strip (a horizontal bar never below MinWidth), and stays where it is docked or on screen.
+    // The bar is as long as its strip in both directions, and stays where it is docked or on screen.
     private void FitToContent(double contentWidth, double contentHeight)
     {
+        // A bar that sat flush with the right edge of the screen stays flush as icons come and go; otherwise its
+        // left edge, which is what is stored, would leave it sliding away from that edge.
+        var flushRight = _edge is DockEdge.Top or DockEdge.Bottom &&
+            Left + Width >= SystemParameters.WorkArea.Right - 1;
         if (_vertical) Height = Math.Ceiling(contentHeight);
-        else Width = Math.Ceiling(contentWidth);
+        else Width = Math.Ceiling(contentWidth) + StripPadX; // the strip reports the row, the bar also has its padding
+        if (flushRight) _along = SystemParameters.WorkArea.Right - Width;
         Place();
     }
 
@@ -304,7 +312,7 @@ public partial class TopBarWindow : Window
         else if (edge is DockEdge.Top or DockEdge.Bottom) _vertical = false;
         _edge = edge;
 
-        MinWidth = _vertical ? 0 : _stripMinWidth;
+        MinWidth = _vertical ? 0 : StripMinWidth;
         if (_vertical) Width = VerticalThickness;
         else Height = StripThickness;
 
@@ -403,6 +411,25 @@ public partial class TopBarWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuItem("Hide", Hide));
         return menu;
+    }
+
+    // Right-click on one icon: its own menu, where the icon can be hidden. Hiding is remembered by key, so the
+    // section that owns the icon keeps sending it and only the dock stops showing it (Settings gives it back).
+    // A one-off message icon has a key that never returns, so it is dismissed instead of hidden.
+    private void OpenIconMenu(string key)
+    {
+        var item = TopBarStore.Find(key);
+        var label = item?.Label ?? "";
+        if (label.Length > 24) label = label[..24] + "\u2026";
+        var menu = new ContextMenu();
+        if (TopBarStore.IsMessageKey(key))
+            menu.Items.Add(MenuItem("Dismiss", () => TopBarStore.Remove(key)));
+        else
+            menu.Items.Add(MenuItem(label.Length > 0 ? $"Hide {label}" : "Hide this icon", () => TopBarStore.HideIcon(key)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem("Open Smoke", () => _openMain()));
+        menu.Items.Add(MenuItem("Clear all", TopBarStore.Clear));
+        menu.IsOpen = true;
     }
 
     private static MenuItem MenuItem(string header, Action action)

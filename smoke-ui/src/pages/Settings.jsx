@@ -159,8 +159,8 @@ function WorkspacesSection() {
 }
 
 // Every section in one list. Left panel shows it in the sidebar; Dock shows its notifications in the top bar.
-// Only sections with a dock owner can use the dock.
-function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarNotify, topbarBusy, loading }) {
+// Only sections with a dock owner can use the dock. Icons hidden one at a time (right-click in the dock) are listed below.
+function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarNotify, topbarHidden, toggleTopbarIcon, topbarBusy, loading }) {
   const dockOwner = Object.fromEntries(topbarSections.map((s) => [s.to, s.owner]))
   const rows = [homeLink, ...navGroups.flatMap((g) => g.links)]
 
@@ -200,6 +200,18 @@ function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarN
           )
         })}
       </div>
+
+      {topbarHidden.length > 0 && (
+        <div className="section-hidden-icons">
+          <div className="hint">Hidden in the dock. Right-click an icon in the dock to hide one, Show gives it back.</div>
+          {topbarHidden.map((h) => (
+            <div key={h.key} className="flex gap-8 items-center">
+              <span>{h.label}</span>
+              <button className="btn btn-sm" onClick={() => toggleTopbarIcon(h.key, true)} disabled={topbarBusy}>Show</button>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -211,6 +223,7 @@ export default function Settings() {
   const [startup, setStartup] = useState(false)
   const [startupBusy, setStartupBusy] = useState(false)
   const [topbarMuted, setTopbarMuted] = useState([])
+  const [topbarHidden, setTopbarHidden] = useState([]) // icons hidden on their own, by key
   const topbarBusyRef = useRef(false)
   const [topbarBusy, setTopbarBusy] = useState(false)
   const toast = useToast()
@@ -218,7 +231,7 @@ export default function Settings() {
   useEffect(() => {
     Promise.all([
       startupApi.getStartup().then((r) => setStartup(r.enabled)).catch(() => {}),
-      smokeApi.getTopbarNotify().then((r) => setTopbarMuted(r.muted)).catch(() => {}),
+      smokeApi.getTopbarNotify().then((r) => { setTopbarMuted(r.muted); setTopbarHidden(r.hidden ?? []) }).catch(() => {}),
     ]).finally(() => setLoading(false))
   }, [])
 
@@ -249,6 +262,23 @@ export default function Settings() {
       setTopbarMuted(r.muted)
     } catch (e) {
       setTopbarMuted(before)
+      toast(e.message, 'error')
+    } finally {
+      topbarBusyRef.current = false
+      setTopbarBusy(false)
+    }
+  }
+
+  // Shows or hides one dock icon by key. Hiding happens by right-clicking the icon; Settings gives it back.
+  async function toggleTopbarIcon(key, enabled) {
+    if (topbarBusyRef.current) return
+    topbarBusyRef.current = true
+    setTopbarBusy(true)
+    try {
+      const r = await smokeApi.setTopbarIcon(key, enabled)
+      setTopbarHidden(r.hidden)
+      toast(enabled ? 'The icon is back in the dock.' : 'The icon is hidden from the dock.')
+    } catch (e) {
       toast(e.message, 'error')
     } finally {
       topbarBusyRef.current = false
@@ -295,6 +325,8 @@ export default function Settings() {
             toggleNavShown={toggleNavShown}
             topbarMuted={topbarMuted}
             toggleTopbarNotify={toggleTopbarNotify}
+            topbarHidden={topbarHidden}
+            toggleTopbarIcon={toggleTopbarIcon}
             topbarBusy={topbarBusy}
             loading={loading}
           />

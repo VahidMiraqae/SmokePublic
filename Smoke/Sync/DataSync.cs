@@ -82,6 +82,7 @@ public sealed class DataSync
         ["smoke.topbar.align"] = ("Top bar shortcut position", "Whether pinned shortcuts sit at the left, centre or right of the top bar."),
         ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
         ["smoke.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
+        ["smoke.topbar.hidden"] = ("Hidden top bar icons", "Top bar icons hidden one at a time by right-clicking them."),
         ["smoke.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
         ["smoke.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
         ["smoke.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
