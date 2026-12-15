@@ -1,1 +1,6 @@
 .update-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+
+/* Release notes in the Updates section: one block per published release, newest first. */
+.release-note { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.release-note-head { display: flex; gap: 10px; align-items: baseline; }
+.release-note-body { white-space: pre-wrap; margin-top: 6px; font-size: 13px; }

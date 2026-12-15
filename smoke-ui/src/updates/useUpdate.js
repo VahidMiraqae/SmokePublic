@@ -23,6 +23,11 @@ export function installUpdate() {
   return request(backends.smoke, '/api/update/install', { method: 'POST' })
 }
 
+// The published releases with their notes, for the Updates section in Settings.
+export function getReleaseNotes(take = 10) {
+  return request(backends.smoke, `/api/update/notes?take=${take}`)
+}
+
 // Installing an update restarts Smoke, but this page is still showing the old build. Poll the restarted
 // app until it reports the version that was installed, then reload: the user never has to refresh.
 // The watcher lives here, not in the page, so moving around Smoke during the restart does not stop it.
