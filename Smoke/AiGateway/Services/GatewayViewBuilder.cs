@@ -61,7 +61,8 @@ public sealed class GatewayViewBuilder
             Clients: BuildClients(s.Conns, attributor),
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
             Totals: BuildTotals(s),
-            History: _history.ToArray());
+            History: _history.ToArray(),
+            Operators: s.Operators);
     }
 
     // ---- header: the engine as a whole ----

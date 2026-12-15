@@ -71,7 +71,22 @@ public class AiGatewayController : ControllerBase
         }
         catch (Exception ex) { return BadRequest(new { error = new { message = ex.Message } }); }
     }
+    /// <summary>
+    /// Adds or removes one IP in the gateway's operator list: the clients haproxy lets through
+    /// without the shared cap. One press changes one IP; the server verifies the change with
+    /// haproxy itself before it reloads, and answers with the new list either way.
+    /// </summary>
+    [HttpPost("/api/ai-gateway/operators")]
+    public async Task<IActionResult> Operators([FromBody] GatewayOperatorsRequest request)
+    {
+        var (error, operators) = await _gateway.UpdateOperatorsAsync(request.Action ?? "", request.Ip ?? "");
+        if (error != null) return BadRequest(new { error = new { message = error } });
+        return Ok(new { operators, view = _gateway.Current.View });
+    }
 }
 
 /// <summary>The account to read the gateway with. An empty Entry means: use the SSH keys, no password.</summary>
 public sealed record GatewayConnectRequest(string? Entry, string? User, string? Password);
+
+/// <summary>One operator list change: add or rm, and the IP it is about.</summary>
+public sealed record GatewayOperatorsRequest(string? Action, string? Ip);
