@@ -73,7 +73,7 @@ export default function GatewayLive({ view, error, settings }) {
             <div className="gw-rows">
               <div className="gw-row gw-head gw-cols-queue">
                 <span>frontend</span><span className="gw-num-right">running</span>
-                <span className="gw-num-right">waiting</span><span className="gw-num-right">deepest ever</span>
+                <span className="gw-num-right">waiting</span><span className="gw-num-right">deepest since reload</span>
               </div>
               {(view?.queues ?? []).map((q) => (
                 <div key={q.name} className="gw-row gw-cols-queue">
@@ -92,7 +92,7 @@ export default function GatewayLive({ view, error, settings }) {
             <div className="detail-grid">
               <span className="detail-label">Requests</span><span>{fmt(view?.totals.requestsToday)}</span>
               <span className="detail-label">Held by a cap</span>
-              <span>{fmt(view?.totals.heldByCap)}{view?.totals.longestHoldMs ? ` · longest hold ${fmt(view.totals.longestHoldMs)} ms` : ''}</span>
+              <span>{fmt(view?.totals.heldByCap)}{view?.totals.longestHoldMs ? ` · longest hold ${view.totals.longestHoldMs >= 1000 ? `${(view.totals.longestHoldMs / 1000).toFixed(1)} s` : `${view.totals.longestHoldMs} ms`}` : ''}</span>
             </div>
             <p className="gw-sub" style={{ marginTop: 8 }}>
               A held request is not a failure: it is served as soon as a shared slot frees.
