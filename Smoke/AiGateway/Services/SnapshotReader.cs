@@ -4,6 +4,7 @@ using System.Threading;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Smoke.AiGateway.Models;
+using Smoke.Data;
 
 namespace Smoke.AiGateway.Services;
 
@@ -13,19 +14,37 @@ namespace Smoke.AiGateway.Services;
 /// One short session per snapshot keeps this stateless. Nothing is sent to the model, so looking at
 /// the gateway never takes a slot; a snapshot costs a few milliseconds on the LAN plus one handshake.
 ///
+/// Two ways to sign in, and only one of them is ever used: the reader account kept in Smoke's Vault
+/// (its username and password, so any PC reads the gateway with no key of its own), or the key files in
+/// %USERPROFILE%\.ssh. A stored password settles it - the keys are not tried as well, so a failure says
+/// what actually failed. On the AI server the reader account is aiwho, which can run the snapshot
+/// script and nothing else.
+///
 /// The server's host key is trusted the first time it is seen and remembered; a later change is
-/// refused. Without that, this hands the user's SSH keys to any machine that answers in place of the
-/// server, and runs the configured command there.
+/// refused. Without that, this hands the user's SSH keys or password to any machine that answers in
+/// place of the server, and runs the configured command there.
 /// </summary>
 public static class SnapshotReader
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>How this PC would sign in, without signing in: which account, and by which method.</summary>
+    public sealed record SignIn(string User, string Via, bool HasKeys, int LockedKeys)
+    {
+        public const string Vault = "vault", Keys = "keys", None = "none";
+        public bool WithPassword => Via == Vault;
+        public bool AnyWay => Via != None;
+    }
+
+    public static SignIn ResolveSignIn(GatewaySettings cfg) => Authenticate(cfg).Info;
+
     /// <summary>Runs the snapshot command and parses its JSON. Throws when the server is unreachable or answers nothing.</summary>
     public static Snapshot Read(GatewaySettings cfg, GatewaySettingsStore store, CancellationToken cancellation = default)
     {
-        var keys = PrivateKeys();
-        using var cli = new SshClient(Connect(cfg, keys));
+        var (info, methods) = Authenticate(cfg);
+        if (!info.AnyWay) throw new SshException(CannotSignIn(cfg, info));
+
+        using var cli = new SshClient(Connect(cfg, info.User, methods));
 
         var changedHostKey = false;
         cli.HostKeyReceived += (_, e) =>
@@ -70,34 +89,70 @@ public static class SnapshotReader
     }
 
     /// <summary>
-    /// Key auth with whatever private key is in %USERPROFILE%\.ssh, the same keys the terminal uses.
-    /// A key protected by a pass phrase cannot be read without asking, so it is skipped - and the reason
-    /// is said out loud instead of being left as a bare authentication failure.
+    /// The rule on its own, with everything it needs already counted: no Vault, no file system, so the
+    /// three cases that make the page lie can be tested without a server. A stored password decides for
+    /// the Vault account and its username wins over the one in the settings; without a password it is
+    /// the keys; with neither there is no way to sign in, and that has to be said.
     /// </summary>
-    private static PrivateKeyFile[] PrivateKeys()
+    public static SignIn DecideSignIn(string settingsUser, string entry,
+        (string? Username, string? Secret, string? Url)? vault, int keyCount, int lockedKeys)
+    {
+        var user = string.IsNullOrWhiteSpace(vault?.Username) ? settingsUser : vault!.Value.Username!.Trim();
+        var via = !string.IsNullOrEmpty(vault?.Secret) ? SignIn.Vault : keyCount > 0 ? SignIn.Keys : SignIn.None;
+        return new SignIn(user, via, keyCount > 0, lockedKeys);
+    }
+
+    /// <summary>Gathers what <see cref="DecideSignIn"/> needs: the Vault entry named by the settings, and the keys -
+    /// and only looks at the keys when no password has already settled it.</summary>
+    private static (SignIn Info, List<AuthenticationMethod> Methods) Authenticate(GatewaySettings cfg)
+    {
+        var entry = (cfg.VaultEntry ?? string.Empty).Trim();
+        var vault = entry.Length == 0 ? null : VaultStore.RevealByName(entry);
+
+        var keys = new List<PrivateKeyFile>();
+        var locked = 0;
+        if (string.IsNullOrEmpty(vault?.Secret)) keys = KeyFiles(out locked);
+
+        var info = DecideSignIn(cfg.User, entry, vault, keys.Count, locked);
+
+        var methods = new List<AuthenticationMethod>();
+        if (info.WithPassword) methods.Add(new PasswordAuthenticationMethod(info.User, vault!.Value.Secret!));
+        else if (keys.Count > 0) methods.Add(new PrivateKeyAuthenticationMethod(info.User, keys.ToArray()));
+        return (info, methods);
+    }
+
+    private static string CannotSignIn(GatewaySettings cfg, SignIn who) =>
+        $"There is no way to sign in to {cfg.Host} as {who.User}: " +
+        (string.IsNullOrWhiteSpace(cfg.VaultEntry)
+            ? "no Vault entry is set"
+            : $"the Vault entry '{cfg.VaultEntry.Trim()}' has no password") +
+        (who.LockedKeys > 0
+            ? $", and the {who.LockedKeys} key(s) in your .ssh folder are protected by a pass phrase, which Smoke cannot unlock."
+            : " and no id_ed25519, id_rsa or id_ecdsa key was found in your .ssh folder.") +
+        " Press Connect on the Settings tab: the account and its password are kept in Smoke's Vault.";
+
+    /// <summary>
+    /// The private keys in %USERPROFILE%\.ssh, the same keys the terminal uses. A key protected by a
+    /// pass phrase cannot be read without asking, so it is skipped and counted instead - the reason is
+    /// said out loud rather than left as a bare authentication failure.
+    /// </summary>
+    private static List<PrivateKeyFile> KeyFiles(out int locked)
     {
         var sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
         var keys = new List<PrivateKeyFile>();
-        var locked = 0;
+        locked = 0;
         foreach (var f in new[] { "id_ed25519", "id_rsa", "id_ecdsa" })
         {
             var p = Path.Combine(sshDir, f);
             if (!File.Exists(p)) continue;
-            try { keys.Add(new PrivateKeyFile(p)); }
-            catch { locked++; /* pass-phrase protected key: skipped */ }
+            try { keys.Add(new PrivateKeyFile(p)); } catch { locked++; }
         }
-
-        if (keys.Count > 0) return keys.ToArray();
-        throw new SshException(locked > 0
-            ? $"the {locked} SSH key(s) in your .ssh folder are protected by a pass phrase, which Smoke cannot unlock. " +
-              "Use a key without a pass phrase, or an SSH agent Smoke can reach."
-            : "no id_ed25519, id_rsa or id_ecdsa key was found in your .ssh folder.");
+        return keys;
     }
 
-    private static ConnectionInfo Connect(GatewaySettings cfg, PrivateKeyFile[] keys)
+    private static ConnectionInfo Connect(GatewaySettings cfg, string user, List<AuthenticationMethod> methods)
     {
-        var ci = new ConnectionInfo(cfg.Host, cfg.Port, cfg.User,
-            new AuthenticationMethod[] { new PrivateKeyAuthenticationMethod(cfg.User, keys) });
+        var ci = new ConnectionInfo(cfg.Host, cfg.Port, user, methods.ToArray());
         ci.Timeout = TimeSpan.FromSeconds(15);
         return ci;
     }

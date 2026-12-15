@@ -1,6 +1,7 @@
 using System.Threading;
 using Smoke.AiGateway.Models;
 using Smoke.AiGateway.Services;
+using Smoke.Data;
 
 namespace Smoke.AiGateway.Core;
 
@@ -25,6 +26,10 @@ public sealed class GatewayManager
     private string? _error;
     private int _fetching;
 
+    // The builder keeps the slot owners and the tok/s history between reads, and a refresh read can be
+    // running while Connect reads as well, so only one read at a time may touch it.
+    private readonly object _viewGate = new();
+
     public GatewayManager(GatewaySettingsStore store)
     {
         _store = store;
@@ -40,47 +45,108 @@ public sealed class GatewayManager
         _store.Save(_settings);
     }
 
+    /// <summary>
+    /// Reads the gateway as a named account from now on. The password goes to Smoke's Vault, only the
+    /// account name and the entry name go into the settings file, and one read proves the sign-in works -
+    /// so this is what the page's Connect button does, and why it works on a PC with no SSH key.
+    /// </summary>
+    public async Task<(bool Ok, string? Error, SnapshotReader.SignIn SignIn)> ConnectAsync(string entry, string user, string? password)
+    {
+        entry = (entry ?? string.Empty).Trim();
+        user = (user ?? string.Empty).Trim();
+        if (entry.Length > 0)
+        {
+            if (string.IsNullOrWhiteSpace(user)) throw new ArgumentException("The account name is required.");
+            var clash = ClashWithOtherEntry(entry, VaultStore.RevealByName(entry));
+            if (clash != null) throw new InvalidOperationException(clash);
+            VaultStore.UpsertByName(entry, user, $"ssh://{_settings.Host}:{_settings.Port}", VaultNotes,
+                string.IsNullOrEmpty(password) ? null : password);
+            _settings.SignInWithVault(entry, user);
+        }
+        else _settings.SignInWithKeys(user);
+        _store.Save(_settings);
+
+        var (_, error) = await ReadOnceAsync();
+        return (error is null, error, SnapshotReader.ResolveSignIn(_settings));
+    }
+
+    /// <summary>
+    /// An entry this section never wrote is not ours to rewrite: saving the account into an existing
+    /// secret would leave that other secret's password under a new username, and the gateway would then
+    /// offer it to another server.
+    /// </summary>
+    public static string? ClashWithOtherEntry(string entry, (string? Username, string? Secret, string? Url)? found)
+    {
+        if (found is null) return null;
+        var url = found.Value.Url ?? "";
+        if (url.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)) return null;
+        return $"'{entry}' is already a Vault entry" +
+            (url.Length > 0 ? $" for {url}" : "") +
+            ". Its password is not the gateway's: use the entry name 'AI gateway', or a new name of your own.";
+    }
+
+    /// <summary>What the Vault entry is for, so it is recognisable on the Vault page too.</summary>
+    private const string VaultNotes =
+        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and nothing else.";
+
     /// <summary>Reads the gateway and returns what the page shows. On failure the last good view is kept with the error.</summary>
     public async Task<(GatewayView? View, string? Error)> RefreshAsync()
     {
         if (Interlocked.CompareExchange(ref _fetching, 1, 0) != 0) return (_view, _error);
+        try { return await ReadOnceAsync(); }
+        finally { Interlocked.Exchange(ref _fetching, 0); }
+    }
+
+    /// <summary>
+    /// One real read, even if another one is already running. Connect uses this, so its answer is about
+    /// the account that was just saved and not about a read that started before it.
+    ///
+    /// The error it returns is the one this read got, never <see cref="_error"/>: a second read that is
+    /// still running may clear that field between here and the return, and then Connect would say that a
+    /// wrong password worked.
+    /// </summary>
+    private async Task<(GatewayView? View, string? Error)> ReadOnceAsync()
+    {
+        var settings = _settings;
+        var (snapshot, error) = await ReadSnapshotAsync(settings).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            _error = error;
+            return (_view, error);
+        }
+
         try
         {
-            var settings = _settings;
-            var snapshot = await ReadSnapshotAsync(settings).ConfigureAwait(false);
-            if (snapshot is null) return (_view, _error);
-
-            try
+            lock (_viewGate)
             {
                 _view = _builder.Build(snapshot, settings);
                 _store.SaveOwners(_builder.Owners);
                 _error = null;
             }
-            catch (Exception ex)
-            {
-                _error = ex.Message;
-            }
-            return (_view, _error);
         }
-        finally { Interlocked.Exchange(ref _fetching, 0); }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            _error = error;
+        }
+        return (_view, error);
     }
 
     /// <summary>One snapshot, given up on after <see cref="FetchTimeout"/>. The read is cancelled rather
     /// than abandoned, so a server that stops answering closes its session instead of leaving it open
-    /// under the next refresh.</summary>
-    private async Task<Snapshot?> ReadSnapshotAsync(GatewaySettings settings)
+    /// under the next refresh. The reason is returned, not stored: who reads decides what to keep.</summary>
+    private async Task<(Snapshot? Snapshot, string? Error)> ReadSnapshotAsync(GatewaySettings settings)
     {
         using var stop = new CancellationTokenSource(FetchTimeout);
         try
         {
-            return await Task.Run(() => SnapshotReader.Read(settings, _store, stop.Token), stop.Token).ConfigureAwait(false);
+            return (await Task.Run(() => SnapshotReader.Read(settings, _store, stop.Token), stop.Token).ConfigureAwait(false), null);
         }
         catch (Exception ex)
         {
-            _error = ex is OperationCanceledException or TimeoutException
+            return (null, ex is OperationCanceledException or TimeoutException
                 ? $"{settings.Host} did not answer within {(int)FetchTimeout.TotalSeconds} s."
-                : ex.Message;
-            return null;
+                : ex.Message);
         }
     }
 
