@@ -5,7 +5,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
-import { getTopbarIds, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
+import { getTopbarAlign, getTopbarIds, setTopbarAlign, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
 
@@ -56,7 +56,8 @@ export default function Shortcuts() {
   const [menu, setMenu] = useState(null) // "s:<id>" for a shortcut's menu, "f:<name>" for a folder's
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
-  useEffect(() => onTopbarChanged(() => setPinned(getTopbarIds())), [])
+  const [align, setAlign] = useState(getTopbarAlign)
+  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setAlign(getTopbarAlign()) }), [])
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
 
@@ -136,6 +137,16 @@ export default function Shortcuts() {
         <Search size={16} />
         <input className="input" placeholder="Search shortcuts" value={query} style={{ flex: 1 }}
           onChange={(e) => setQuery(e.target.value)} />
+      </div>
+
+      <div className="shortcut-settings">
+        <label htmlFor="topbar-align">Pinned shortcuts</label>
+        <select id="topbar-align" className="input" value={align} onChange={(e) => setTopbarAlign(e.target.value)}>
+          <option value="left">Left</option>
+          <option value="center">Center</option>
+          <option value="right">Right</option>
+        </select>
+        <span className="text-secondary">of the dock</span>
       </div>
 
       <div className="shortcut-groups">
