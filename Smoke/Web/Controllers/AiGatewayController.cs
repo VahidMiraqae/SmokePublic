@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Smoke.Web.Controllers;
 
 /// <summary>
-/// The AI gateway section: a read-only dashboard of the model gateway on the AI server
-/// (which slot is decoding, for whom, what waits in front of it, and who is sending traffic).
+/// The AI gateway section: a dashboard of the model gateway on the AI server (which slot is
+/// decoding, for whom, what waits in front of it, and who is sending traffic). The dashboard reads;
+/// its Admission edits are the only writes, and they change only who and how many are admitted.
 ///
 /// The gateway port is bound to the server's localhost, so every number here comes from one
 /// snapshot script run over SSH. Nothing in this section sends a model request, so opening the
@@ -57,8 +58,9 @@ public class AiGatewayController : ControllerBase
 
     /// <summary>
     /// Signs in as a reader account from now on. The password is kept in Smoke's Vault, so a PC with no
-    /// SSH key needs one account and one password; the account itself is allowed to run nothing but the
-    /// snapshot script. Answers with one real read, so the page knows at once whether it worked.
+    /// SSH key needs one account and one password; that account is allowed to run the snapshot script and
+    /// the admission command, and nothing else. Answers with one real read, so the page knows at once
+    /// whether it worked.
     /// </summary>
     [HttpPost("/api/ai-gateway/connect")]
     public async Task<IActionResult> Connect([FromBody] GatewayConnectRequest request)
@@ -74,7 +76,8 @@ public class AiGatewayController : ControllerBase
     /// <summary>
     /// Adds or removes one IP in the gateway's operator list: the clients haproxy lets through
     /// without the shared cap. One press changes one IP; the server verifies the change with
-    /// haproxy itself before it reloads, and answers with the new list either way.
+    /// haproxy itself before it reloads. A refused change comes back as a 400 with the server's
+    /// own reason.
     /// </summary>
     [HttpPost("/api/ai-gateway/operators")]
     public async Task<IActionResult> Operators([FromBody] GatewayOperatorsRequest request)
@@ -83,6 +86,19 @@ public class AiGatewayController : ControllerBase
         if (error != null) return BadRequest(new { error = new { message = error } });
         return Ok(new { operators, view = _gateway.Current.View });
     }
+
+    /// <summary>
+    /// Changes how many shared clients may hold an engine connection at once (haproxy's maxconn for
+    /// the shared backend). One press sets one number; the server verifies it with haproxy before it
+    /// reloads. A refused change comes back as a 400 with the server's own reason.
+    /// </summary>
+    [HttpPost("/api/ai-gateway/shared-max")]
+    public async Task<IActionResult> SharedMax([FromBody] GatewaySharedMaxRequest request)
+    {
+        var (error, sharedMax) = await _gateway.SetSharedMaxAsync(request.Value);
+        if (error != null) return BadRequest(new { error = new { message = error } });
+        return Ok(new { sharedMax, view = _gateway.Current.View });
+    }
 }
 
 /// <summary>The account to read the gateway with. An empty Entry means: use the SSH keys, no password.</summary>
@@ -90,3 +106,6 @@ public sealed record GatewayConnectRequest(string? Entry, string? User, string? 
 
 /// <summary>One operator list change: add or rm, and the IP it is about.</summary>
 public sealed record GatewayOperatorsRequest(string? Action, string? Ip);
+
+/// <summary>One shared-cap change: the number of shared clients to allow at once.</summary>
+public sealed record GatewaySharedMaxRequest(int Value);

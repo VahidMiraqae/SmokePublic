@@ -9,7 +9,7 @@ import { gatewayApi } from '../../api.js'
 import GatewayLive from './GatewayLive.jsx'
 import GatewayOperators from './GatewayOperators.jsx'
 
-// The AI gateway page: a read-only dashboard of the model gateway on the AI server.
+// The AI gateway page: a live dashboard of the model gateway on the AI server.
 // Every number comes from one snapshot script run over SSH (see Smoke/AiGateway), and the
 // page never sends a model request, so opening it does not take a slot.
 const INTERVALS = [2, 5, 10, 15, 30, 60, 120]
@@ -99,8 +99,8 @@ export default function Gateway() {
   return (
     <PageShell
       title="AI gateway"
-      subtitle={`What the model gateway on ${settings.host} is doing right now. Read-only: this page takes no slot.`}
-      sections={[{ key: 'live', label: 'Live' }, { key: 'operators', label: 'Operators' }, { key: 'settings', label: 'Settings' }]}
+      subtitle={`What the model gateway on ${settings.host} is doing right now. It edits only admission (who and how many) and never takes a model slot itself.`}
+      sections={[{ key: 'live', label: 'Live' }, { key: 'operators', label: 'Admission' }, { key: 'settings', label: 'Settings' }]}
       activeSection={tab}
       onSectionChange={setTab}
       actions={actions}
@@ -250,8 +250,9 @@ function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, o
             <label>Account</label>
             <input className="input" value={account} onChange={(e) => setAccount(e.target.value)} />
             <div className="hint">
-              On the AI server that is aiwho: it may run the snapshot script and change the operator IP list,
-              and nothing else, so this password grants no shell and no other command. With that account the
+              On the AI server that is aiwho: it may run the snapshot script and change the admission
+              settings (operator IPs, shared cap), and nothing else, so this password grants no shell and
+              no other command. With that account the
               snapshot command above is fixed by the server itself - it runs that one command for whatever is asked.
             </div>
           </div>
@@ -274,7 +275,8 @@ function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, o
         </div>
         <ErrorText message={error ?? ''} />
         <p className="gw-sub" style={{ marginTop: 16, display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Server size={14} /> Nothing on this page writes to the gateway, so watching it never slows a request down.
+          <Server size={14} /> Watching this page only reads. A press on the Admission tab is the one thing
+          that writes, and it changes only who and how many are admitted.
         </p>
       </section>
     </>
