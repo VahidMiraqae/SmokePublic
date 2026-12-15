@@ -19,6 +19,7 @@ const { extraRoutes = [] } = Object.values(import.meta.glob('./extras/registry.j
 const ToastTester = lazy(() => import('./pages/ToastTester.jsx'))
 const Automation = lazy(() => import('./pages/automation/Automation.jsx'))
 const JobEditor = lazy(() => import('./pages/automation/JobEditor.jsx'))
+const FlowDesigner = lazy(() => import('./pages/automation/FlowDesigner.jsx'))
 const Hoster = lazy(() => import('./pages/Hoster.jsx'))
 const Gateway = lazy(() => import('./pages/gateway/Gateway.jsx'))
 const Git = lazy(() => import('./pages/Git.jsx'))
@@ -92,6 +93,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="automation" element={<Automation />} />
             <Route path="automation/job/new" element={<JobEditor />} />
             <Route path="automation/job/:id" element={<JobEditor />} />
+            <Route path="automation/workflow/new" element={<FlowDesigner />} />
+            <Route path="automation/workflow/:id" element={<FlowDesigner />} />
 
             {/* Hoster section */}
             <Route path="hoster" element={<Hoster />} />
