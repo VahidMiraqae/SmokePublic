@@ -25,6 +25,22 @@ public class JobRepository
             .Where(t => !string.IsNullOrWhiteSpace(t.ConfigJson?.CronExpression))
             .ToDictionary(t => t.JobId, t => t.ConfigJson!.CronExpression!);
 
+        var triggerCounts = _db.Triggers
+            .Where(t => jobIds.Contains(t.JobId))
+            .GroupBy(t => t.JobId)
+            .Select(g => new { JobId = g.Key, Count = g.Count() })
+            .ToDictionary(x => x.JobId, x => x.Count);
+        var taskCounts = _db.Tasks
+            .Where(t => jobIds.Contains(t.JobId))
+            .GroupBy(t => t.JobId)
+            .Select(g => new { JobId = g.Key, Count = g.Count() })
+            .ToDictionary(x => x.JobId, x => x.Count);
+        var groupCounts = _db.Groups
+            .Where(g => jobIds.Contains(g.JobId) && g.ExecutionMode != "Sequential")
+            .GroupBy(g => g.JobId)
+            .Select(g => new { JobId = g.Key, Count = g.Count() })
+            .ToDictionary(x => x.JobId, x => x.Count);
+
         return jobs.Select(j =>
         {
             string? nextRun = null;
@@ -47,7 +63,10 @@ public class JobRepository
                 Enabled = j.Enabled,
                 LastRunStatus = j.LastRunStatus,
                 LastRunTime = j.LastRunAt,
-                NextRunTime = nextRun
+                NextRunTime = nextRun,
+                TaskCount = taskCounts.TryGetValue(j.Id, out var tc) ? tc : 0,
+                GroupCount = groupCounts.TryGetValue(j.Id, out var gc) ? gc : 0,
+                TriggerCount = triggerCounts.TryGetValue(j.Id, out var trc) ? trc : 0
             };
         }).ToList();
     }
