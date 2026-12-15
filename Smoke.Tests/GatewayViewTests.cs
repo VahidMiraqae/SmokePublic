@@ -233,6 +233,57 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void A_FRONTEND_row_named_like_a_gateway_makes_no_queue_row()
+    {
+        // haproxy answers a FRONTEND row for every proxy; it carries the frontend's own counters and
+        // says nothing about the backend, so it must not appear as a queue of zeros.
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Stat = string.Join('\n',
+            "# pxname,svname,qcur,qmax,scur,slim",
+            "gateway_http,FRONTEND,0,0,7,512",
+            "gateway_shared,BACKEND,2,9,3,52");
+
+        var view = Build(s);
+
+        Assert.Equal(new[] { "gateway_shared" }, view.Queues.Select(q => q.Name));
+    }
+
+    [Fact]
+    public void A_backend_with_no_SERVER_row_answers_from_its_BACKEND_row_alone()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Stat = string.Join('\n',
+            "# pxname,svname,qcur,qmax,scur,slim",
+            "gateway_shared,BACKEND,2,9,3,52");
+
+        var view = Build(s);
+
+        Assert.Equal(3, view.Queues[0].Running);
+        Assert.Equal(52, view.Queues[0].Limit);
+        Assert.Equal(2, view.Queues[0].Waiting);
+        Assert.Equal(9, view.Queues[0].Deepest);
+    }
+
+    [Fact]
+    public void Several_SERVER_rows_add_up_into_the_one_row_of_their_backend()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Stat = string.Join('\n',
+            "# pxname,svname,qcur,qmax,scur,slim",
+            "gateway_shared,litellm-a,0,0,3,4",
+            "gateway_shared,litellm-b,0,0,2,6",
+            "gateway_shared,BACKEND,5,9,5,64");
+
+        var view = Build(s);
+
+        Assert.Single(view.Queues);
+        Assert.Equal(5, view.Queues[0].Running);   // both engines
+        Assert.Equal(10, view.Queues[0].Limit);    // and both maxconns
+        Assert.Equal(5, view.Queues[0].Waiting);   // the queue counted on the BACKEND row
+        Assert.Equal(9, view.Queues[0].Deepest);
+    }
+
+    [Fact]
     public void Traffic_counts_only_the_minutes_inside_the_window()
     {
         var s = Snap(new LiveDto { Slots = new List<SlotDto>() });

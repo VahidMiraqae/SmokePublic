@@ -264,12 +264,14 @@ public sealed class GatewayViewBuilder
             if (!row.StartsWith("gateway")) continue;
             var f = row.Split(',');
             string Get(string key) => idx.TryGetValue(key, out var i) && i < f.Length ? f[i] : "";
+            var sv = Get("svname");
+            if (sv == "FRONTEND") continue;   // a frontend's counters say nothing about the backend behind it
             var px = f[0];
             byBackend.TryGetValue(px, out var b);
-            if (Get("svname") == "BACKEND")
+            if (sv == "BACKEND")
                 b = (Num(Get("qcur")), Math.Max(b.Deep, Num(Get("qmax"))), b.RunSum, b.LimSum, b.HasServer,
                      Num(Get("scur")), Num(Get("slim")));
-            else if (Get("svname") != "FRONTEND") // a SERVER row: the capacity that admits, and its own queue
+            else // a SERVER row: the capacity that admits, and its own queue
                 b = (b.Wait, Math.Max(b.Deep, Num(Get("qmax"))), b.RunSum + Num(Get("scur")),
                      b.LimSum + Num(Get("slim")), true, b.BeRun, b.BeLimit);
             byBackend[px] = b;
