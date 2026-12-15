@@ -159,7 +159,7 @@ export default function Layout() {
               </NavLink>
             )}
             {favoriteLinks.length > 0 && (
-              <div>
+              <div className="nav-group">
                 <div className="nav-group-title">Favorites</div>
                 {favoriteLinks.map((link) => {
                   const Icon = link.icon
@@ -173,7 +173,7 @@ export default function Layout() {
               </div>
             )}
             {visibleGroups.map((group) => (
-              <div key={group.label}>
+              <div key={group.label} className="nav-group">
                 <div className="nav-group-title">{group.label}</div>
                 {group.links.map((link) => {
                   const Icon = link.icon
