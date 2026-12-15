@@ -243,6 +243,11 @@ public sealed class GatewayViewBuilder
     }
 
     // ---- HAProxy queues: what waits in front of the engine ----
+    // One row per backend, built from its rows: the queue itself (qcur/qmax) is counted on the
+    // BACKEND row, while the real capacity is the SERVER row's maxconn - reading the queue from
+    // the server row would always say zero. The qmax counter belongs to the running worker and
+    // starts again at every reload, so the page calls it "since reload"; what the day really did
+    // is counted from the request log ("Gateway today"), which no reload can clear.
     private static List<GatewayQueue> BuildQueues(string stat)
     {
         var rows = new List<GatewayQueue>();
@@ -253,19 +258,33 @@ public sealed class GatewayViewBuilder
         var fields = raw[hdrIdx].TrimStart('#', ' ').Split(',');
         var idx = new Dictionary<string, int>();
         for (var i = 0; i < fields.Length; i++) idx[fields[i]] = i;
+
+        var byBackend = new Dictionary<string, (int Wait, int Deep, int RunSum, int LimSum, bool HasServer, int BeRun, int BeLimit)>();
         foreach (var row in raw.Skip(hdrIdx + 1))
         {
             if (!row.StartsWith("gateway")) continue;
             var f = row.Split(',');
             string Get(string key) => idx.TryGetValue(key, out var i) && i < f.Length ? f[i] : "";
-            if (Get("svname") == "BACKEND") continue;   // the BACKEND row is the sum of the servers
-            rows.Add(new GatewayQueue(
-                Name: Get("pxname") + " (" + Get("svname") + ")",
-                Running: Num(Get("scur")),
-                Limit: Num(Get("slim")),
-                Waiting: Num(Get("qcur")),
-                Deepest: Num(Get("qmax"))));
+            var sv = Get("svname");
+            if (sv == "FRONTEND") continue;   // a frontend's counters say nothing about the backend behind it
+            var px = f[0];
+            byBackend.TryGetValue(px, out var b);
+            if (sv == "BACKEND")
+                b = (Num(Get("qcur")), Math.Max(b.Deep, Num(Get("qmax"))), b.RunSum, b.LimSum, b.HasServer,
+                     Num(Get("scur")), Num(Get("slim")));
+            else // a SERVER row: the capacity that admits, and its own queue
+                b = (b.Wait, Math.Max(b.Deep, Num(Get("qmax"))), b.RunSum + Num(Get("scur")),
+                     b.LimSum + Num(Get("slim")), true, b.BeRun, b.BeLimit);
+            byBackend[px] = b;
         }
+
+        foreach (var (px, b) in byBackend)
+            rows.Add(new GatewayQueue(
+                Name: px,
+                Running: b.HasServer ? b.RunSum : b.BeRun,
+                Limit: b.HasServer ? b.LimSum : b.BeLimit,
+                Waiting: b.Wait,
+                Deepest: b.Deep));
         return rows;
     }
 
