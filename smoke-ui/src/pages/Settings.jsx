@@ -28,6 +28,16 @@ function ClaudeCodeSetup() {
 
 // Data workspaces: one list. Each is local data on this PC and, when linked, the same workspace on GitHub.
 // Using a workspace switches to it and restarts Smoke. A workspace that exists only on GitHub is loaded first.
+// Sizes of another workspace's stored items, shown next to what they are called. Same steps as the Disk page uses.
+function size(bytes) {
+  if (!bytes || bytes < 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let amount = bytes
+  let unit = 0
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1 }
+  return `${amount >= 100 || unit === 0 ? Math.round(amount) : amount.toFixed(1)} ${units[unit]}`
+}
+
 function WorkspacesSection() {
   const toast = useToast()
   const [state, setState] = useState(null)
@@ -36,6 +46,9 @@ function WorkspacesSection() {
   const [editName, setEditName] = useState('')
   const [linkTo, setLinkTo] = useState({})
   const [busy, setBusy] = useState(false)
+  const [fromId, setFromId] = useState('')
+  const [items, setItems] = useState(null) // what the chosen workspace holds, read when it is chosen
+  const [picked, setPicked] = useState({})
 
   useEffect(() => {
     workspacesApi.list().then(setState).catch((e) => toast(e.message, 'error'))
@@ -97,6 +110,33 @@ function WorkspacesSection() {
       .catch((e) => { setBusy(false); toast(e.message, 'error') })
   }
 
+  function loadTransfer(id) {
+    setFromId(id)
+    setItems(null)
+    setPicked({})
+    if (!id) return
+    workspacesApi.transferItems(id).then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error'))
+  }
+
+  // Bringing data in replaces what the workspace in use has, and Smoke restarts to read it, like switching does.
+  function transfer(move) {
+    const keys = (items ?? []).filter((i) => picked[i.key]).map((i) => i.key)
+    if (keys.length === 0) { toast('Choose what to copy.', 'error'); return }
+    const from = state.items.find((w) => w.id === fromId)
+    const text = move
+      ? `Move ${keys.length} item(s) from "${from?.name}" to "${state.activeName}"? They are removed from "${from?.name}".`
+      : `Copy ${keys.length} item(s) from "${from?.name}" into "${state.activeName}"? What is already there is replaced.`
+    if (!window.confirm(`${text} Smoke will restart to load them.`)) return
+    setBusy(true)
+    workspacesApi.transfer(fromId, keys, move)
+      .then(() => {
+        toast(`Restarting Smoke with the ${move ? 'moved' : 'copied'} data…`, 'success')
+        // The page normally goes away with the restart. If it does not, let the block be used again.
+        setTimeout(() => { setBusy(false); setFromId(''); setItems(null); setPicked({}) }, 8000)
+      })
+      .catch((e) => { setBusy(false); toast(e.message, 'error') })
+  }
+
   if (!state) return <Loading label="workspaces" />
 
   // GitHub workspaces this PC has no local copy of: the ones an unlinked local workspace can merge into.
@@ -154,6 +194,37 @@ function WorkspacesSection() {
         <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New workspace name" maxLength={50} aria-label="New workspace name" />
         <button className="btn btn-sm" type="submit" disabled={busy || !newName.trim()}>Create</button>
       </form>
+
+      <div className="transfer-block">
+        <div className="hint">
+          To bring data from another workspace into <strong>{state.activeName}</strong>, choose that workspace and what to copy.
+          Copied items replace what {state.activeName} has; moving also removes them from the other workspace. Smoke restarts so its pages read the new data.
+          If {state.activeName} syncs an item you copy in, the next sync can push it to GitHub or replace it with what is there.
+        </div>
+        <select value={fromId} onChange={(e) => loadTransfer(e.target.value)} disabled={busy} aria-label="Copy from workspace">
+          <option value="">Copy from…</option>
+          {state.items.filter((w) => w.local && !w.active).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+        {items?.length === 0 && <div className="hint">Neither workspace has stored data to move.</div>}
+        {items?.length > 0 && (
+          <div className="transfer-items">
+            {items.map((i) => (
+              <label key={i.key} className="transfer-item">
+                <input type="checkbox" checked={!!picked[i.key]} onChange={(e) => setPicked({ ...picked, [i.key]: e.target.checked })}
+                  disabled={busy || !i.inSource} />
+                <span>{i.label}</span>
+                <span className="text-secondary">
+                  {i.inSource ? size(i.bytes) : 'not in that workspace'}{i.inTarget ? ' · replaces what is here' : ''}
+                </span>
+              </label>
+            ))}
+            <div className="flex gap-8">
+              <button className="btn btn-sm" onClick={() => transfer(false)} disabled={busy}>Copy</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => transfer(true)} disabled={busy}>Move</button>
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   )
 }
