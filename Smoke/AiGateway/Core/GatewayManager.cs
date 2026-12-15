@@ -87,7 +87,7 @@ public sealed class GatewayManager
 
     /// <summary>What the Vault entry is for, so it is recognisable on the Vault page too.</summary>
     private const string VaultNotes =
-        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and change the operator IP list, and nothing else.";
+        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and change the admission settings (operator IPs, shared cap), and nothing else.";
 
     /// <summary>Reads the gateway and returns what the page shows. On failure the last good view is kept with the error.</summary>
     public async Task<(GatewayView? View, string? Error)> RefreshAsync()
@@ -157,6 +157,14 @@ public sealed class GatewayManager
     public static bool IsValidOperatorIp(string ip) =>
         OperatorIp.IsMatch(ip) && ip.Split('.').All(p => int.Parse(p) <= 255);
 
+    // The shared cap is a bare count; the server repeats the range and refuses what haproxy would not take.
+    public static bool IsValidSharedMax(int n) => n is >= 1 and <= 64;
+
+    // One write command at a time from this process. The server's own file lock is what actually
+    // keeps its read-modify-write safe; this is the same rule asked one level earlier, so a second
+    // press never opens a second SSH session just to wait there.
+    private static readonly SemaphoreSlim OpsGate = new(1, 1);
+
     /// <summary>
     /// Adds or removes one operator IP on the server and answers with the new list. The IP is
     /// validated here first because the command string is built from it; the server validates it
@@ -173,13 +181,24 @@ public sealed class GatewayManager
         var settings = _settings;
         try
         {
-            var answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops {action} {ip}"))
-                .ConfigureAwait(false);
-            var (error, list) = ParseOperatorAnswer(answer);
-            if (error != null || list == null) return (error ?? "the server refused the change.", null);
-            lock (_viewGate)
+            await OpsGate.WaitAsync().ConfigureAwait(false);
+            string answer;
+            try
             {
-                if (_view != null) _view = _view with { Operators = list };
+                answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops {action} {ip}"))
+                    .ConfigureAwait(false);
+            }
+            finally { OpsGate.Release(); }
+            var (error, list, _) = ParseOpsAnswer(answer);
+            if (error != null) return (error, null);
+            // An answer that names no list at all is not the server saying the list is empty, so the
+            // page keeps the list the server last reported.
+            if (list != null)
+            {
+                lock (_viewGate)
+                {
+                    if (_view != null) _view = _view with { Operators = list };
+                }
             }
             return (null, list);
         }
@@ -189,21 +208,87 @@ public sealed class GatewayManager
         }
     }
 
-    /// <summary>What the operator command answers: the list, and ok/error - the server keeps both
-    /// so the page can show the real list even when it refused the change.</summary>
-    public static (string? Error, List<string>? Operators) ParseOperatorAnswer(string answer)
+    /// <summary>
+    /// Changes how many shared clients may hold an engine connection at once - the maxconn of the
+    /// server line in haproxy's "backend gateway_shared". The server edits that one number, checks
+    /// it with "haproxy -c" before reloading, and puts the old line back if anything refuses it.
+    /// </summary>
+    public async Task<(string? Error, int? SharedMax)> SetSharedMaxAsync(int n)
+    {
+        if (!IsValidSharedMax(n))
+            return ("the shared count must stay between 1 and 64.", null);
+
+        var settings = _settings;
+        try
+        {
+            await OpsGate.WaitAsync().ConfigureAwait(false);
+            string answer;
+            try
+            {
+                answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops max {n}"))
+                    .ConfigureAwait(false);
+            }
+            finally { OpsGate.Release(); }
+            var (error, _, shared) = ParseOpsAnswer(answer);
+            if (error != null) return (error, null);
+            if (shared == null) return ("the answer did not carry the new shared cap.", null);
+            lock (_viewGate)
+            {
+                if (_view != null) _view = _view with { Queues = ApplySharedMax(_view.Queues, shared.Value) };
+            }
+            return (null, shared);
+        }
+        catch (Exception ex)
+        {
+            return (ex.Message, null);
+        }
+    }
+
+    /// <summary>
+    /// Puts the new cap into the shared backend's queue row, so the page shows it before the next
+    /// snapshot confirms it from the socket itself. The same row-name rule as the page uses; a view
+    /// without that row (no stats yet) simply keeps what it has.
+    /// </summary>
+    public static IReadOnlyList<GatewayQueue> ApplySharedMax(IReadOnlyList<GatewayQueue> queues, int n) =>
+        queues
+            .Select(q => q.Name.StartsWith("gateway_shared") ? q with { Limit = n } : q)
+            .ToList();
+
+    /// <summary>Parses an ops answer, or says honestly that the server printed something else.</summary>
+    public static (string? Error, List<string>? Operators, int? SharedMax) ParseOpsAnswer(string answer)
+    {
+        try
+        {
+            return ParseOperatorAnswer(answer);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            var first = answer.Trim().Split('\n').FirstOrDefault() ?? "";
+            if (first.Length > 120) first = first[..120] + "…";
+            return ($"the gateway command answered something that is not its expected JSON: {first}", null, null);
+        }
+    }
+
+    /// <summary>What the operator command answers: the list, the shared cap, and ok/error. On a
+    /// refusal only the reason is adopted - the view keeps the last values the server itself reported.
+    /// A missing or non-array <c>operators</c> is an unknown list (null), never an empty one.
+    /// Throws JsonException for anything that is not the expected object, so the caller can say so.</summary>
+    public static (string? Error, List<string>? Operators, int? SharedMax) ParseOperatorAnswer(string answer)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(answer);
         var root = doc.RootElement;
-        var list = root.TryGetProperty("operators", out var o)
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+            throw new System.Text.Json.JsonException("the answer is not a JSON object");
+        var list = root.TryGetProperty("operators", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.Array
             ? o.EnumerateArray().Select(x => x.GetString() ?? "").Where(s => s.Length > 0).ToList()
-            : new List<string>();
-        if (root.TryGetProperty("ok", out var okEl) && !okEl.GetBoolean())
+            : null;
+        int? shared = root.TryGetProperty("sharedMax", out var m) && m.TryGetInt32(out var mv) ? mv : null;
+        if (root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.False)
         {
             var why = root.TryGetProperty("error", out var e) ? e.GetString() : null;
-            return (why ?? "the server refused the change.", null);
+            return (why ?? "the server refused the change.", null, null);
         }
-        return (null, list);
+        return (null, list, shared);
     }
 
     /// <summary>What the page shows without touching the gateway: the last view, the history so far, and any error.</summary>

@@ -18,7 +18,7 @@ namespace Smoke.AiGateway.Services;
 /// (its username and password, so any PC reads the gateway with no key of its own), or the key files in
 /// %USERPROFILE%\.ssh. A stored password settles it - the keys are not tried as well, so a failure says
 /// what actually failed. On the AI server the reader account is aiwho, which can run the snapshot
-/// script and nothing else.
+/// script and the one admission command (operator IPs, shared cap) and nothing else.
 ///
 /// The server's host key is trusted the first time it is seen and remembered; a later change is
 /// refused. Without that, this hands the user's SSH keys or password to any machine that answers in
@@ -47,9 +47,9 @@ public static class SnapshotReader
     }
 
     /// <summary>
-    /// Runs one command over the same sign-in as the snapshot and returns its stdout. The operator
-    /// list lives on the server too, and the account is allowed to change it and nothing else:
-    /// the server itself decides what a command may do, so this stays as safe as reading.
+    /// Runs one command over the same sign-in as the snapshot and returns its stdout. The admission
+    /// settings live on the server too, and the account is allowed to change only them: the server
+    /// itself decides what a command may do, so this stays as safe as reading.
     /// </summary>
     public static string RunCommand(GatewaySettings cfg, GatewaySettingsStore store, string command,
         CancellationToken cancellation = default)
