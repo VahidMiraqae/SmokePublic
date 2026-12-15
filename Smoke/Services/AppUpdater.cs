@@ -21,6 +21,9 @@ public static class AppUpdater
     private const string AssetPrefix = "Smoke-win-x64-";
     private const string ChecksumName = "SHA256SUMS.txt";
     private const string ExeName = "Smoke.exe";
+    // The dock icon shown while a newer release exists (SmokePublic issue #22). Owner "app" is internal.
+    private const string IndicatorKey = "app.update";
+    private static string? _indicatorShown;
     private static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
@@ -52,7 +55,36 @@ public static class AppUpdater
             : new UpdateInfo(current, release.Version.ToString(3), release.Version > CurrentVersion, release.PageUrl);
         _cached = info;
         _cachedAt = DateTime.UtcNow;
+        ShowIndicator(info);
         return info;
+    }
+
+    /// <summary>
+    /// Keeps the dock in step with the check: an arrow while a newer release exists, gone when there is none.
+    /// The UI asks for the update status whenever a page loads, so the icon appears by itself at startup.
+    /// </summary>
+    private static void ShowIndicator(UpdateInfo info)
+    {
+        var version = info.Available ? info.Latest : null;
+        if (_indicatorShown == version) return;
+        _indicatorShown = version;
+        if (version is null)
+        {
+            TopBarStore.Remove(IndicatorKey);
+            return;
+        }
+
+        TopBarStore.Set(new TopBarIndicator(
+            Key: IndicatorKey,
+            Owner: "app",
+            Shape: TopBarShape.Arrow,
+            Severity: TopBarSeverity.Info,
+            Motion: TopBarMotion.Pulse,
+            Label: $"Smoke {version} is available",
+            Detail: $"You have {info.Current}. Update in Settings.",
+            Route: "/settings",
+            ExpiresAt: null,
+            UpdatedAt: DateTime.Now));
     }
 
     /// <summary>Downloads and verifies the latest release, then schedules the swap. Returns the version being installed.</summary>
