@@ -176,6 +176,10 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .section-card-toggles label { display: flex; align-items: center; gap: 4px; }
 /* Icons the user hid from the dock one at a time, listed under the section cards so they can be shown again. */
 .section-hidden-icons { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+/* Bringing stored items in from another workspace (Settings > Workspaces). */
+.transfer-block { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.transfer-items { display: flex; flex-direction: column; gap: 4px; }
+.transfer-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .list-row .text-secondary svg { width: 13px; height: 13px; vertical-align: -2px; }
 .icon-muted { color: var(--text-secondary); }
 

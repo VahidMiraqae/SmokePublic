@@ -150,6 +150,9 @@ export const workspacesApi = {
   remove: (w) => request(backends.smoke, '/api/workspaces/delete', { method: 'POST', body: workspaceBody(w) }),
   // remoteId: the GitHub workspace to merge into, or null to create a new one named after the workspace.
   link: (w, remoteId) => request(backends.smoke, '/api/workspaces/link', { method: 'POST', body: workspaceBody(w, { remoteId, name: w.name }) }),
+  transferItems: (from) => request(backends.smoke, `/api/workspaces/transfer?from=${encodeURIComponent(from)}`),
+  transfer: (from, keys, move) =>
+    request(backends.smoke, '/api/workspaces/transfer', { method: 'POST', body: JSON.stringify({ from, keys, move }) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---
