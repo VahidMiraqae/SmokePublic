@@ -87,7 +87,7 @@ public sealed class GatewayManager
 
     /// <summary>What the Vault entry is for, so it is recognisable on the Vault page too.</summary>
     private const string VaultNotes =
-        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and nothing else.";
+        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and change the operator IP list, and nothing else.";
 
     /// <summary>Reads the gateway and returns what the page shows. On failure the last good view is kept with the error.</summary>
     public async Task<(GatewayView? View, string? Error)> RefreshAsync()
@@ -148,6 +148,62 @@ public sealed class GatewayManager
                 ? $"{settings.Host} did not answer within {(int)FetchTimeout.TotalSeconds} s."
                 : ex.Message);
         }
+    }
+
+    /// <summary>The operator list on the server: show/add/rm through the one allowed command.</summary>
+    public static readonly System.Text.RegularExpressions.Regex OperatorIp =
+        new(@"^\d{1,3}(\.\d{1,3}){3}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static bool IsValidOperatorIp(string ip) =>
+        OperatorIp.IsMatch(ip) && ip.Split('.').All(p => int.Parse(p) <= 255);
+
+    /// <summary>
+    /// Adds or removes one operator IP on the server and answers with the new list. The IP is
+    /// validated here first because the command string is built from it; the server validates it
+    /// again and refuses a change that haproxy would not take.
+    /// </summary>
+    public async Task<(string? Error, IReadOnlyList<string>? Operators)> UpdateOperatorsAsync(string action, string ip)
+    {
+        if (action != "add" && action != "rm")
+            return ("the action is either add or rm.", null);
+        ip = (ip ?? string.Empty).Trim();
+        if (!IsValidOperatorIp(ip))
+            return ($"'{ip}' is not an IPv4 address.", null);
+
+        var settings = _settings;
+        try
+        {
+            var answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops {action} {ip}"))
+                .ConfigureAwait(false);
+            var (error, list) = ParseOperatorAnswer(answer);
+            if (error != null || list == null) return (error ?? "the server refused the change.", null);
+            lock (_viewGate)
+            {
+                if (_view != null) _view = _view with { Operators = list };
+            }
+            return (null, list);
+        }
+        catch (Exception ex)
+        {
+            return (ex.Message, null);
+        }
+    }
+
+    /// <summary>What the operator command answers: the list, and ok/error - the server keeps both
+    /// so the page can show the real list even when it refused the change.</summary>
+    public static (string? Error, List<string>? Operators) ParseOperatorAnswer(string answer)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(answer);
+        var root = doc.RootElement;
+        var list = root.TryGetProperty("operators", out var o)
+            ? o.EnumerateArray().Select(x => x.GetString() ?? "").Where(s => s.Length > 0).ToList()
+            : new List<string>();
+        if (root.TryGetProperty("ok", out var okEl) && !okEl.GetBoolean())
+        {
+            var why = root.TryGetProperty("error", out var e) ? e.GetString() : null;
+            return (why ?? "the server refused the change.", null);
+        }
+        return (null, list);
     }
 
     /// <summary>What the page shows without touching the gateway: the last view, the history so far, and any error.</summary>
