@@ -68,6 +68,9 @@ body {
 .topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 1px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .topbar-item:hover { background: var(--bg); color: var(--text); }
 .topbar-item[style*="background"]:hover { filter: brightness(1.1); }
+/* Where the pinned shortcuts sit. Chosen on the Shortcuts page (smoke.topbar.align). */
+.topbar-center { justify-content: center; }
+.topbar-right { justify-content: flex-end; }
 
 .sidebar {
   width: 200px;
@@ -781,6 +784,8 @@ tbody tr.running,
 .chip-name { flex: 1 1 auto; }
 .chip-actions { display: inline-flex; gap: 2px; }
 .shortcut-groups { display: flex; flex-direction: column; gap: 12px; }
+.shortcut-settings { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+.shortcut-settings select { width: auto; }
 .shortcut-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 10px 12px; }
 .shortcut-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .shortcut-card-title { font-weight: 500; font-size: 13px; color: var(--text-secondary); }

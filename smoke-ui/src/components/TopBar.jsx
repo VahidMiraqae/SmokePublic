@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from './Toast.jsx'
-import { getTopbarIds, moveTopbarId, onTopbarChanged } from '../lib/topbar.js'
+import { getTopbarAlign, getTopbarIds, moveTopbarId, onTopbarChanged } from '../lib/topbar.js'
 
 // Pick black or white text, whichever has the higher WCAG contrast against the
 // chip colour. The better of the two is always >= ~4.58:1, so text stays readable.
@@ -21,6 +21,7 @@ function textOn(color) {
 export default function TopBar() {
   const [items, setItems] = useState([])
   const [ids, setIds] = useState(getTopbarIds)
+  const [align, setAlign] = useState(getTopbarAlign)
   const [dragId, setDragId] = useState(null)
   const toast = useToast()
   const running = useRef(false) // blocks a second launch while one is in flight
@@ -33,14 +34,14 @@ export default function TopBar() {
   useEffect(() => {
     const load = () => shortcutsApi.list().then((r) => setItems(r.shortcuts)).catch(() => {})
     load()
-    return onTopbarChanged(() => { setIds(getTopbarIds()); load() })
+    return onTopbarChanged(() => { setIds(getTopbarIds()); setAlign(getTopbarAlign()); load() })
   }, [])
 
   const shown = ids.map((id) => items.find((s) => s.id === id)).filter(Boolean)
   if (shown.length === 0) return null
 
   return (
-    <div className="topbar">
+    <div className={`topbar${align === 'center' ? ' topbar-center' : align === 'right' ? ' topbar-right' : ''}`}>
       {shown.map((s) => (
         <button key={s.id} className="topbar-item" title={s.target}
           draggable
