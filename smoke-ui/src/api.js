@@ -282,7 +282,8 @@ export const lanApi = {
   save: (allowed) => request(backends.smoke, '/api/lan', { method: 'PUT', body: JSON.stringify({ allowed }) }),
 }
 
-// --- AI gateway dashboard (read-only; Smoke reads the AI server over SSH, it sends no model request) ---
+// --- AI gateway dashboard (Smoke talks to the AI server over SSH; its only writes change who and how
+//     many are admitted, and it never sends a model request) ---
 export const gatewayApi = {
   refresh: () => request(backends.smoke, '/api/ai-gateway'),
   state: () => request(backends.smoke, '/api/ai-gateway/state'),
@@ -292,6 +293,8 @@ export const gatewayApi = {
     request(backends.smoke, '/api/ai-gateway/connect', { method: 'POST', body: JSON.stringify(account) }),
   setOperators: (change) =>
     request(backends.smoke, '/api/ai-gateway/operators', { method: 'POST', body: JSON.stringify(change) }),
+  setSharedMax: (value) =>
+    request(backends.smoke, '/api/ai-gateway/shared-max', { method: 'POST', body: JSON.stringify({ value }) }),
 }
 
 export const trashApi = {

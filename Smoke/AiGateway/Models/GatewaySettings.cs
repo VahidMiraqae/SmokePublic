@@ -20,8 +20,9 @@ public sealed class GatewaySettings
     public int Port { get; set; } = 22;
 
     /// <summary>
-    /// The SSH account. It only needs to read the gateway: on the AI server that is <c>aiwho</c>,
-    /// which can run the snapshot script and nothing else, or <c>aiadmin</c> when signing in with a key.
+    /// The SSH account. It reads the gateway and may change its admission settings: on the AI server that
+    /// is <c>aiwho</c>, which can run the snapshot script and the one admission command and nothing else,
+    /// or <c>aiadmin</c> when signing in with a key.
     /// </summary>
     public string User { get; set; } = DefaultUser;
 
