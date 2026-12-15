@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Smoke.Hoster.Core;
+using Smoke.Machine;
 using Smoke.Search.Models;
 using Smoke.Search.Services;
 
@@ -109,7 +111,23 @@ public class McpController : ControllerBase
             "port", "confirm"),
     };
 
-    private static readonly object[] AllTools = [ReportUsageTool, GoogleSearchTool, .. HosterTools];
+    private static readonly object PathSchema = new { type = "string", description = "Full path, for example C:\\Users\\Vahid\\Downloads." };
+    private static readonly object TakeSchema = new { type = "integer", minimum = 1, maximum = 50, description = "How many subfolders to report. 15 by default." };
+
+    // Sizes, measured the way the Disk page measures them (see DiskUsage), so the answer matches what Smoke shows.
+    private static readonly object[] DiskTools =
+    {
+        Tool("disk_size",
+            "Sizes one file or folder in bytes. Windows stores much of itself as hardlinks, so a folder that shares its data says so instead of looking bigger than the disk. A big folder is counted for up to 30 seconds; if that runs out the answer says it is a lower bound.",
+            new { path = PathSchema },
+            "path"),
+        Tool("disk_children",
+            "Sizes the folders inside one folder, biggest first, like the FolderSizes app: name, full path, bytes and file count for each. Use it to find what is holding the space.",
+            new { path = PathSchema, take = TakeSchema },
+            "path"),
+    };
+
+    private static readonly object[] AllTools = [ReportUsageTool, GoogleSearchTool, .. DiskTools, .. HosterTools];
 
     private static object Tool(string name, string description, object properties, params string[] required)
     {
@@ -157,6 +175,7 @@ public class McpController : ControllerBase
         var name = @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("name", out var n) ? n.GetString() : null;
         var args = @params.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
         if (name is not null && name.StartsWith("hoster_", StringComparison.Ordinal)) return await CallHosterTool(id, name, args);
+        if (name is not null && name.StartsWith("disk_", StringComparison.Ordinal)) return CallDiskTool(id, name, args);
         if (name == "google_search") return await CallSearchTool(id, args);
         if (name != "report_usage") return Failure(id, -32602, $"Unknown tool: {name}.");
         UsageReport report;
@@ -202,6 +221,61 @@ public class McpController : ControllerBase
         {
             return ToolError(id, ex.Message);
         }
+    }
+
+    // Sizes come from the same measurement the Disk page uses, with the same time budget, so the tool and the page
+    // never disagree: a folder that cannot be counted in time is reported as a lower bound rather than as small.
+    private const int DiskBudgetSeconds = 30;
+
+    private static IActionResult CallDiskTool(object id, string name, JsonElement args)
+    {
+        var path = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("path", out var p) ? p.GetString() : null;
+        if (string.IsNullOrWhiteSpace(path)) return ToolError(id, $"{name} needs a path.");
+        var deadline = DateTime.UtcNow.AddSeconds(DiskBudgetSeconds);
+        try
+        {
+            if (name == "disk_size")
+            {
+                // File is ControllerBase's own method here, so the check is written out.
+                if (!System.IO.File.Exists(path) && !Directory.Exists(path)) return ToolError(id, $"There is nothing at {path}.");
+                // The same skip the Disk page's folder browser uses: the sandbox layer copies under
+                // \Containers\Layers\ are placeholders with no clusters behind them, and counting them makes
+                // Windows look gigabytes bigger than the disk.
+                var measured = DiskUsage.Measure(path, deadline, DiskUsage.IsSandboxLayerFiles);
+                var text = $"{path}: {Size(measured.Bytes)} ({measured.Bytes:N0} bytes, {measured.Files:N0} files)";
+                if (!measured.Complete) text += $" - counting stopped after {DiskBudgetSeconds} seconds, so this is a lower bound";
+                if (measured.Shared) text += " - much of it is shared with other folders (hardlinks), so deleting it would free less";
+                return ToolText(id, text);
+            }
+            if (name != "disk_children") return Failure(id, -32602, $"Unknown tool: {name}.");
+
+            int take = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("take", out var t) && t.TryGetInt32(out int requested)
+                ? Math.Clamp(requested, 1, 50)
+                : 15;
+            var children = DiskUsage.Children(path, take, deadline);
+            if (children.Count == 0) return ToolText(id, $"{path} has no folders inside it.");
+            var rows = children.Select(c =>
+                $"{c.Name}: {Size(c.Bytes)} ({c.Bytes:N0} bytes, {c.Files:N0} files){(c.Complete ? "" : ", a lower bound (out of time)")}{(c.Shared ? ", much shared (hardlinks)" : "")}\n    {c.Path}");
+            return ToolText(id, string.Join("\n", rows));
+        }
+        catch (Exception ex)
+        {
+            // The path exists but Windows will not list it, or the count failed: report it as the tool's result.
+            return ToolError(id, ex.Message);
+        }
+    }
+
+    private static string Size(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double amount = bytes;
+        int unit = 0;
+        while (amount >= 1024 && unit < units.Length - 1)
+        {
+            amount /= 1024;
+            unit++;
+        }
+        return unit == 0 ? $"{amount:N0} {units[unit]}" : $"{amount:0.##} {units[unit]}";
     }
 
     private static string FormatHits(IReadOnlyList<SearchHit> hits)
