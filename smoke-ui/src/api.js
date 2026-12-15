@@ -93,6 +93,8 @@ export const smokeApi = {
   getTopbarNotify: () => request(backends.smoke, '/api/topbar/notify'),
   setTopbarNotify: (owner, enabled) =>
     request(backends.smoke, `/api/topbar/notify/${owner}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  setTopbarIcon: (key, enabled) =>
+    request(backends.smoke, `/api/topbar/hidden/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
 // --- Hoster client (runs on the Smoke backend) ---

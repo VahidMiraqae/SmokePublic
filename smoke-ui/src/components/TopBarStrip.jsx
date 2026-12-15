@@ -118,7 +118,9 @@ function Icon({ item, vertical }) {
   return (
     // A text value (such as a turn name) takes the width its text needs; icons keep their fixed box.
     <button type="button" className="tbs-icon" title={title} style={{ animation: motion, width: item.value ? 'auto' : hasProgress ? 27 : undefined, padding: item.value ? (vertical ? '4px 0' : '0 4px') : undefined }}
-      onClick={() => post({ type: 'icon', key: item.key })}>
+      onClick={() => post({ type: 'icon', key: item.key })}
+      // Right-clicking an icon asks the host for that icon's menu (hide it), instead of the bar's own menu.
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); post({ type: 'iconmenu', key: item.key }) }}>
       {item.value ? (
         <span className="tbs-value" style={{ color }}>{vertical && item.initials ? item.initials : item.value}</span>
       ) : hasProgress ? (
