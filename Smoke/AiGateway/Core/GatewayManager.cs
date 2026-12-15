@@ -26,6 +26,10 @@ public sealed class GatewayManager
     private string? _error;
     private int _fetching;
 
+    // The builder keeps the slot owners and the tok/s history between reads, and a refresh read can be
+    // running while Connect reads as well, so only one read at a time may touch it.
+    private readonly object _viewGate = new();
+
     public GatewayManager(GatewaySettingsStore store)
     {
         _store = store;
@@ -53,16 +57,32 @@ public sealed class GatewayManager
         if (entry.Length > 0)
         {
             if (string.IsNullOrWhiteSpace(user)) throw new ArgumentException("The account name is required.");
+            var clash = ClashWithOtherEntry(entry, VaultStore.RevealByName(entry));
+            if (clash != null) throw new InvalidOperationException(clash);
             VaultStore.UpsertByName(entry, user, $"ssh://{_settings.Host}:{_settings.Port}", VaultNotes,
                 string.IsNullOrEmpty(password) ? null : password);
+            _settings.SignInWithVault(entry, user);
         }
-
-        _settings.VaultEntry = entry;
-        if (user.Length > 0) _settings.User = user;
+        else _settings.SignInWithKeys(user);
         _store.Save(_settings);
 
         var (_, error) = await ReadOnceAsync();
         return (error is null, error, SnapshotReader.ResolveSignIn(_settings));
+    }
+
+    /// <summary>
+    /// An entry this section never wrote is not ours to rewrite: saving the account into an existing
+    /// secret would leave that other secret's password under a new username, and the gateway would then
+    /// offer it to another server.
+    /// </summary>
+    public static string? ClashWithOtherEntry(string entry, (string? Username, string? Secret, string? Url)? found)
+    {
+        if (found is null) return null;
+        var url = found.Value.Url ?? "";
+        if (url.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)) return null;
+        return $"'{entry}' is already a Vault entry" +
+            (url.Length > 0 ? $" for {url}" : "") +
+            ". Its password is not the gateway's: use the entry name 'AI gateway', or a new name of your own.";
     }
 
     /// <summary>What the Vault entry is for, so it is recognisable on the Vault page too.</summary>
@@ -97,9 +117,12 @@ public sealed class GatewayManager
 
         try
         {
-            _view = _builder.Build(snapshot, settings);
-            _store.SaveOwners(_builder.Owners);
-            _error = null;
+            lock (_viewGate)
+            {
+                _view = _builder.Build(snapshot, settings);
+                _store.SaveOwners(_builder.Owners);
+                _error = null;
+            }
         }
         catch (Exception ex)
         {

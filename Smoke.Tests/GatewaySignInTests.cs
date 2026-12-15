@@ -1,3 +1,4 @@
+using Smoke.AiGateway.Core;
 using Smoke.AiGateway.Models;
 using Smoke.AiGateway.Services;
 using Xunit;
@@ -87,5 +88,71 @@ public sealed class GatewaySignInTests
         Assert.False(signIn.AnyWay);
         // Why there are no keys even though the folder has files: pass phrases Smoke cannot unlock.
         Assert.Equal(2, signIn.LockedKeys);
+    }
+
+    // --- switching the sign-in over ---
+
+    [Fact]
+    public void Going_back_to_the_keys_restores_the_account_they_belong_to()
+    {
+        var cfg = new GatewaySettings();
+        cfg.SignInWithVault("AI gateway", "aiwho");
+
+        // The reader account replaces User, so the key account has to be kept somewhere or the keys
+        // button would offer them for an account they were never made for.
+        Assert.Equal("aiadmin", cfg.KeyUser);
+
+        cfg.SignInWithKeys("");
+
+        Assert.Equal("", cfg.VaultEntry);
+        Assert.Equal("aiadmin", cfg.User);
+    }
+
+    [Fact]
+    public void A_typed_account_for_the_keys_wins_over_the_remembered_one()
+    {
+        var cfg = new GatewaySettings();
+        cfg.SignInWithVault("AI gateway", "aiwho");
+        cfg.SignInWithKeys("someone-else");
+
+        Assert.Equal("someone-else", cfg.User);
+    }
+
+    [Fact]
+    public void Pressing_Connect_twice_does_not_lose_the_key_account()
+    {
+        var cfg = new GatewaySettings();
+        cfg.SignInWithVault("AI gateway", "aiwho");
+        cfg.SignInWithVault("AI gateway copy", "aiwho2");
+
+        Assert.Equal("aiadmin", cfg.KeyUser);
+    }
+
+    [Fact]
+    public void A_client_that_sends_no_key_account_falls_back_to_the_default()
+    {
+        var cfg = new GatewaySettings { KeyUser = "pc-key-account" };
+        cfg.ApplyFrom(new GatewaySettings { Host = cfg.Host });
+
+        // Like every other field, one an older client does not send arrives as its default. The page
+        // sends the settings back as it received them, so this only happens to a client that has no field.
+        Assert.Equal(GatewaySettings.DefaultUser, cfg.KeyUser);
+    }
+
+    // --- the Vault entry it writes into ---
+
+    [Fact]
+    public void A_Vault_entry_that_is_not_the_gateways_own_is_never_rewritten()
+    {
+        // Saving the reader account under someone else's entry name would leave that entry's password
+        // under a new username, ready to be offered to whatever server the settings point at.
+        var clash = GatewayManager.ClashWithOtherEntry("GitLab", ("gitlab-user", "1", "https://gitlab.com"));
+
+        Assert.NotNull(clash);
+        Assert.Contains("GitLab", clash!);
+
+        // Its own entry, seen again after a Host change, is replaced in place.
+        Assert.Null(GatewayManager.ClashWithOtherEntry("AI gateway", ("aiwho", "1", "ssh://192.168.1.31:22")));
+        Assert.Null(GatewayManager.ClashWithOtherEntry("AI gateway", null));
     }
 }

@@ -166,15 +166,17 @@ function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, o
     }
   }
 
-  // No Vault entry: sign in with the keys in .ssh, the way the terminal does it.
+  // No Vault entry: sign in with the keys in .ssh, the way the terminal does it. An empty account asks
+  // the server for the one those keys belong to, which is not the reader account Connect saved.
   const useKeys = async () => {
     setBusy(true)
     onError(null)
     try {
-      const r = await gatewayApi.connect({ entry: '', user: account, password: null })
+      const r = await gatewayApi.connect({ entry: '', user: '', password: null })
       onConnected(r)
       setForm(r.settings)
       setEntry('')
+      setAccount(r.signIn?.user ?? r.settings?.user ?? account)
       setPassword('')
       if (!r.ok) onError(r.error)
     } catch (e) {
