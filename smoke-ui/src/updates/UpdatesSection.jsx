@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useUpdate, getUpdate, installUpdate as requestInstall } from './useUpdate.js'
+import { useUpdate, getUpdate, installUpdate as requestInstall, watchForRestart } from './useUpdate.js'
 
 // Settings block for updates (SmokePublic only; see useUpdate.js).
 export default function UpdatesSection() {
@@ -26,7 +26,8 @@ export default function UpdatesSection() {
     setUpdateNote('')
     try {
       const r = await requestInstall()
-      setUpdateNote(`Smoke ${r.version} is installed and Smoke is restarting. If this page does not reconnect, reload it.`)
+      setUpdateNote(`Smoke ${r.version} is installed and Smoke is restarting. This page reloads on its own when it is back.`)
+      watchForRestart(r.version)
     } catch (e) {
       setUpdateNote(e.message)
       setInstallingUpdate(false)
@@ -45,7 +46,7 @@ export default function UpdatesSection() {
         </span>
         {update?.available ? (
           <button className="btn btn-primary btn-sm" onClick={installUpdate} disabled={installingUpdate}>
-            {installingUpdate ? 'Installing…' : `Update to ${update.latest}`}
+            {installingUpdate ? 'Restarting…' : `Update to ${update.latest}`}
           </button>
         ) : (
           <button className="btn btn-secondary btn-sm" onClick={checkForUpdate} disabled={checkingUpdate}>

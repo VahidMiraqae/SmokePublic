@@ -23,6 +23,29 @@ export function installUpdate() {
   return request(backends.smoke, '/api/update/install', { method: 'POST' })
 }
 
+// Installing an update restarts Smoke, but this page is still showing the old build. Poll the restarted
+// app until it reports the version that was installed, then reload: the user never has to refresh.
+// The watcher lives here, not in the page, so moving around Smoke during the restart does not stop it.
+let restartTimer = null
+
+export function watchForRestart(version) {
+  if (restartTimer) clearInterval(restartTimer)
+  let tries = 0
+  restartTimer = setInterval(async () => {
+    if (++tries > 150) { clearInterval(restartTimer); restartTimer = null; return } // give up after 5 minutes
+    try {
+      const status = await getUpdate()
+      if (status.current === version) {
+        clearInterval(restartTimer)
+        restartTimer = null
+        location.reload()
+      }
+    } catch {
+      // Smoke is still starting; the next try reads it.
+    }
+  }, 2000)
+}
+
 export function useUpdate() {
   const [update, setUpdate] = useState(current)
   useEffect(() => {
