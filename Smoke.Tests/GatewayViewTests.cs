@@ -204,23 +204,32 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
-    public void Queues_are_read_from_the_stats_socket_without_the_backend_total()
+    public void A_backend_queues_on_its_BACKEND_row_while_the_SERVER_row_carries_the_capacity()
     {
+        // The shape the admin socket really answers: the queue (qcur/qmax) is counted on the
+        // BACKEND row and stays zero on the SERVER row, while the admitted maxconn is the
+        // server's. Reading either side alone shows a lie.
         var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
         s.Stat = string.Join('\n',
             "# pxname,svname,qcur,qmax,scur,slim",
-            "gateway,FRONTEND,3,9,2,1000",
-            "gateway,SERVER1,1,4,2,100",
-            "gateway,BACKEND,4,9,4,2000",
+            "lan,FRONTEND,0,0,4,512",
+            "gateway_operator,litellm,0,0,1,64",
+            "gateway_operator,BACKEND,0,1,1,52",
+            "gateway_shared,litellm,0,0,3,4",
+            "gateway_shared,BACKEND,2,9,3,52",
             "admin,FRONTEND,0,0,1,10");
 
         var view = Build(s);
 
-        Assert.Equal(new[] { "gateway (FRONTEND)", "gateway (SERVER1)" }, view.Queues.Select(q => q.Name));
-        Assert.Equal(3, view.Queues[0].Waiting);
-        Assert.Equal(9, view.Queues[0].Deepest);
-        Assert.Equal(2, view.Queues[0].Running);
-        Assert.Equal(1000, view.Queues[0].Limit);
+        Assert.Equal(new[] { "gateway_operator", "gateway_shared" }, view.Queues.Select(q => q.Name));
+        Assert.Equal(1, view.Queues[0].Running);
+        Assert.Equal(64, view.Queues[0].Limit);
+        Assert.Equal(0, view.Queues[0].Waiting);
+        Assert.Equal(1, view.Queues[0].Deepest);   // only the BACKEND row ever saw the queue
+        Assert.Equal(3, view.Queues[1].Running);
+        Assert.Equal(4, view.Queues[1].Limit);     // the server's maxconn, not the backend's
+        Assert.Equal(2, view.Queues[1].Waiting);
+        Assert.Equal(9, view.Queues[1].Deepest);
     }
 
     [Fact]
