@@ -34,6 +34,13 @@ public sealed class Snapshot
 
     /// <summary>ai-clients.map lines: "&lt;ip&gt;|&lt;name&gt;|...".</summary>
     public List<string> Map { get; set; } = new();
+
+    /// <summary>
+    /// The client IPs haproxy routes to the uncapped gateway_operator backend, read from the file
+    /// its own operator list is kept in. An older snapshot script answers without this field, and
+    /// then the page simply shows an empty list.
+    /// </summary>
+    public List<string> Operators { get; set; } = new();
 }
 
 public sealed class MetricsDto

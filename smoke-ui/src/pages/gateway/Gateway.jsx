@@ -7,6 +7,7 @@ import { useStaleGuard } from '../../lib/useStaleGuard.js'
 import { useVisibilityRefresh } from '../../lib/useVisibilityRefresh.js'
 import { gatewayApi } from '../../api.js'
 import GatewayLive from './GatewayLive.jsx'
+import GatewayOperators from './GatewayOperators.jsx'
 
 // The AI gateway page: a read-only dashboard of the model gateway on the AI server.
 // Every number comes from one snapshot script run over SSH (see Smoke/AiGateway), and the
@@ -99,18 +100,21 @@ export default function Gateway() {
     <PageShell
       title="AI gateway"
       subtitle={`What the model gateway on ${settings.host} is doing right now. Read-only: this page takes no slot.`}
-      sections={[{ key: 'live', label: 'Live' }, { key: 'settings', label: 'Settings' }]}
+      sections={[{ key: 'live', label: 'Live' }, { key: 'operators', label: 'Operators' }, { key: 'settings', label: 'Settings' }]}
       activeSection={tab}
       onSectionChange={setTab}
       actions={actions}
     >
       {tab === 'live'
         ? <GatewayLive view={view} error={error} settings={settings} />
-        : <Settings
-          settings={settings} signIn={signIn} busy={busy} setBusy={setBusy} error={error}
-          onServer={(s) => setSettings(s)} onError={setError}
-          onConnected={(r) => { setSettings(r.settings); setSignIn(r.signIn ?? null); setView(r.view ?? null); setError(null) }}
-        />}
+        : tab === 'operators'
+          ? <GatewayOperators view={view} settings={settings} busy={busy} setBusy={setBusy}
+              onApplied={(r) => { if (r.view) setView(r.view); read() }} />
+          : <Settings
+            settings={settings} signIn={signIn} busy={busy} setBusy={setBusy} error={error}
+            onServer={(s) => setSettings(s)} onError={setError}
+            onConnected={(r) => { setSettings(r.settings); setSignIn(r.signIn ?? null); setView(r.view ?? null); setError(null) }}
+          />}
     </PageShell>
   )
 }
@@ -246,9 +250,9 @@ function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, o
             <label>Account</label>
             <input className="input" value={account} onChange={(e) => setAccount(e.target.value)} />
             <div className="hint">
-              On the AI server that is aiwho: it may run the snapshot script and nothing else, so this password
-              grants no shell and no other command. With that account the snapshot command above is fixed by the
-              server itself - it runs that one command for whatever is asked.
+              On the AI server that is aiwho: it may run the snapshot script and change the operator IP list,
+              and nothing else, so this password grants no shell and no other command. With that account the
+              snapshot command above is fixed by the server itself - it runs that one command for whatever is asked.
             </div>
           </div>
           <div className="field field-wide">

@@ -881,3 +881,5 @@ tbody tr.running,
 .gw-cols-service { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .gw-cols-clients { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 60px; }
 .gw-cols-traffic { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) 70px 56px; }
+.gw-cols-operator { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; }
+.gw-cols-operator .btn { justify-self: end; align-self: center; }

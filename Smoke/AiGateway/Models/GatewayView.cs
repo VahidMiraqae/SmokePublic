@@ -62,4 +62,5 @@ public sealed record GatewayView(
     IReadOnlyList<GatewayClient> Clients,
     IReadOnlyList<GatewayTraffic> Traffic,
     GatewayTotals Totals,
-    IReadOnlyList<GatewayPoint> History);
+    IReadOnlyList<GatewayPoint> History,
+    IReadOnlyList<string> Operators);

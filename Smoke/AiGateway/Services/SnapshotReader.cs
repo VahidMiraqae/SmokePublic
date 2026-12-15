@@ -41,6 +41,24 @@ public static class SnapshotReader
     /// <summary>Runs the snapshot command and parses its JSON. Throws when the server is unreachable or answers nothing.</summary>
     public static Snapshot Read(GatewaySettings cfg, GatewaySettingsStore store, CancellationToken cancellation = default)
     {
+        var result = Run(cfg, store, cfg.Script, 90, "the snapshot script", cancellation);
+        return JsonSerializer.Deserialize<Snapshot>(result, Json)
+            ?? throw new SshException("the snapshot script did not return JSON.");
+    }
+
+    /// <summary>
+    /// Runs one command over the same sign-in as the snapshot and returns its stdout. The operator
+    /// list lives on the server too, and the account is allowed to change it and nothing else:
+    /// the server itself decides what a command may do, so this stays as safe as reading.
+    /// </summary>
+    public static string RunCommand(GatewaySettings cfg, GatewaySettingsStore store, string command,
+        CancellationToken cancellation = default)
+        => Run(cfg, store, command, 60, "the gateway command", cancellation);
+
+    /// <summary>The one SSH session behind both reads and changes: one short connection per call.</summary>
+    private static string Run(GatewaySettings cfg, GatewaySettingsStore store, string commandText,
+        int timeoutSeconds, string what, CancellationToken cancellation)
+    {
         var (info, methods) = Authenticate(cfg);
         if (!info.AnyWay) throw new SshException(CannotSignIn(cfg, info));
 
@@ -59,22 +77,21 @@ public static class SnapshotReader
             if (!e.CanTrust) changedHostKey = true;
         };
 
-        // A snapshot that stops answering has to let go of its session, or the next refresh opens
-        // another one on top of it. Dropping the connection is what ends the waiting command.
+        // A command that stops answering has to let go of its session, or the next one opens
+        // another on top of it. Dropping the connection is what ends the waiting command.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         linked.Token.Register(() => { try { cli.Disconnect(); } catch { /* the session is already gone */ } });
 
         cli.Connect();
+        var command = cli.CreateCommand(commandText);
+        command.CommandTimeout = TimeSpan.FromSeconds(timeoutSeconds);
         try
         {
-            var command = cli.CreateCommand(cfg.Script);
-            command.CommandTimeout = TimeSpan.FromSeconds(90);
             var result = command.Execute();
             linked.Token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(result))
-                throw new SshException("the snapshot script returned nothing: " + command.Error.Trim());
-            return JsonSerializer.Deserialize<Snapshot>(result, Json)
-                ?? throw new SshException("the snapshot script did not return JSON.");
+                throw new SshException($"{what} returned nothing: " + command.Error.Trim());
+            return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -83,6 +100,8 @@ public static class SnapshotReader
                     $"changed its key, remove its line from {store.HostKeyPath} and read the gateway again.");
             if (cancellation.IsCancellationRequested)
                 throw new OperationCanceledException($"{cfg.Host} stopped answering during the snapshot.", ex);
+            if (command.Error.Trim().Length > 0)
+                throw new SshException($"{what} failed: " + command.Error.Trim());
             throw;
         }
         finally { cli.Disconnect(); }
