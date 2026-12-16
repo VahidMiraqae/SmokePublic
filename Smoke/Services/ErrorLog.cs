@@ -24,7 +24,10 @@ public static class ErrorLog
         Write(source, ex);
     }
 
-    public static void Write(string source, Exception ex)
+    public static void Write(string source, Exception ex) => Write(source, ex.ToString());
+
+    /// <summary>For a failure worth recording that is not an exception - a snapshot that could not read some files.</summary>
+    public static void Write(string source, string message)
     {
         try
         {
@@ -32,7 +35,7 @@ public static class ErrorLog
             // never fail because of the thing it is reporting on.
             var path = Path.Combine(Smoke.Data.AppDir.Root, "error.log");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            Append(path, $"{DateTime.Now:O}: {source}: {ex}\n");
+            Append(path, $"{DateTime.Now:O}: {source}: {message}\n");
         }
         catch
         {

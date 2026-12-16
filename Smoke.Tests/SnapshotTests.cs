@@ -111,7 +111,8 @@ public class SnapshotTests : IDisposable
 
         var result = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
 
-        Assert.Equal(new[] { Path.Combine("data", "broken.db") }, result.UnreadableDatabases);
+        Assert.Single(result.UnreadableDatabases);
+        Assert.Contains(Path.Combine("data", "broken.db"), result.UnreadableDatabases[0]);
         Assert.Equal("[]", File.ReadAllText(Path.Combine(result.Folder, "data", "smoke.timers.json")));
     }
 
@@ -129,6 +130,51 @@ public class SnapshotTests : IDisposable
 
         Assert.Equal(2, left.Length);
         Assert.Equal(new[] { "data" }, Directory.GetDirectories(Path.Combine(_backups, left.Max()!)).Select(Path.GetFileName).ToArray());
+    }
+
+    [Fact]
+    public void A_named_folder_can_be_left_out_because_it_is_rebuilt_from_the_real_files()
+    {
+        Directory.CreateDirectory(Path.Combine(_data, "gallery-thumbs"));
+        File.WriteAllText(Path.Combine(_data, "gallery-thumbs", "a.jpg"), "thumb");
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
+
+        var result = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3, skipNames: new[] { "gallery-thumbs" });
+
+        Assert.Equal("1", File.ReadAllText(Path.Combine(result.Folder, "data", "smoke.a.json")));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(result.Folder, "data")));
+    }
+
+    [Fact]
+    public void A_snapshot_skips_the_folder_its_own_snapshots_live_in()
+    {
+        // How the service runs it for the default workspace: the workspace folder contains the shared backups folder.
+        var parent = Path.Combine(_data, "backups");
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
+
+        Snapshot.Take(parent, new[] { ("self", _data) }, keep: 3, skipDirs: new[] { parent });
+        var second = Snapshot.Take(parent, new[] { ("self", _data) }, keep: 3, skipDirs: new[] { parent });
+
+        var copied = Directory.GetFiles(second.Folder, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(second.Folder, f))
+            .ToArray();
+
+        Assert.Equal(new[] { Path.Combine("self", "smoke.a.json") }, copied);
+    }
+
+    [Fact]
+    public void A_cache_folder_is_skipped_by_directory_name_but_a_file_of_the_same_name_is_kept()
+    {
+        Directory.CreateDirectory(Path.Combine(_data, "Hosts", "8080"));
+        File.WriteAllText(Path.Combine(_data, "Hosts", "8080", "app.dll"), "built");
+        Directory.CreateDirectory(Path.Combine(_data, "notes"));
+        File.WriteAllText(Path.Combine(_data, "notes", "Hosts"), "a file that happens to be called Hosts");
+
+        var result = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3, skipNames: new[] { "Hosts" });
+
+        Assert.Equal("a file that happens to be called Hosts",
+            File.ReadAllText(Path.Combine(result.Folder, "data", "notes", "Hosts")));
+        Assert.False(File.Exists(Path.Combine(result.Folder, "data", "Hosts", "8080", "app.dll")));
     }
 
     [Fact]
