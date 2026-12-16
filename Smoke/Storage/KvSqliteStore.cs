@@ -128,14 +128,18 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
     }
 
     /// <summary>
-    /// Moves one JSON file per key into the table, keeping each file's text exactly as it is. Files that were already
-    /// stored are left alone, so a re-run after an interrupted import cannot overwrite a newer value; every file that
-    /// was read is renamed to <c>.json.migrated</c>, the convention Smoke uses for a moved-away format.
+    /// Copies one JSON file per key into the table, keeping each file's text exactly as it is, and leaves the files
+    /// where they are - they are how the same workspace is read again if the database is ever damaged. A folder is
+    /// imported once, remembered by a marker beside it: the table is authoritative afterwards, so re-reading an older
+    /// file would throw away a newer value. A key that already has a row also keeps the stored value.
     /// </summary>
     /// <returns>How many keys were brought in.</returns>
     public int ImportFiles(string dir)
     {
         if (!Directory.Exists(dir)) return 0;
+        var marker = Path.Combine(dir, ImportMarker);
+        if (File.Exists(marker)) return 0;
+
         int moved = 0;
         foreach (var file in Directory.GetFiles(dir, "*.json"))
         {
@@ -156,12 +160,15 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
                 moved += insert.ExecuteNonQuery();
                 transaction.Commit();
             }
-
-            try { File.Move(file, file + ".migrated", overwrite: false); }
-            catch (IOException) { } // a file that cannot be renamed is re-imported next start, which is a no-op
         }
+
+        // Only marked once every file has been offered, so an interrupted import is tried again next start.
+        try { File.WriteAllText(marker, DateTime.UtcNow.ToString("O")); } catch (IOException) { }
         return moved;
     }
+
+    /// <summary>Side file saying a folder's JSON files have already been copied into the table.</summary>
+    private const string ImportMarker = ".imported-to-sqlite";
 
     // Called with the lock held. Reads the stored text of a key, or null when there is none.
     private string? Current(string key)

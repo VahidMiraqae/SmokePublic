@@ -12,13 +12,14 @@ internal static class AppDir
 }
 
 /// <summary>
-/// Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under the active workspace's data
-/// folder. The storage itself is <see cref="Smoke.Storage.KvFileStore"/>, which takes its folder as a constructor
-/// argument; this is the process-wide instance over &lt;workspace&gt;\data, so callers keep using KvStore directly.
+/// Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) of the active workspace. The storage
+/// itself is behind <see cref="Smoke.Storage.IKvStore"/> and chosen by <see cref="Smoke.Storage.KvStores"/>, which
+/// takes the workspace as an argument; this is the process-wide instance for the workspace in use, so callers keep
+/// using KvStore directly.
 /// </summary>
 public static class KvStore
 {
-    private static readonly Smoke.Storage.KvFileStore Store = new(Path.Combine(AppDir.Root, "data"));
+    private static readonly Smoke.Storage.IKvStore Store = Smoke.Storage.KvStores.Open(AppDir.Root);
 
     public static Dictionary<string, JsonElement> All() => Store.All();
 
