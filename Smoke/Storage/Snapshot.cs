@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Smoke.Data;
 
 namespace Smoke.Storage;
 
@@ -45,6 +47,111 @@ public static class Snapshot
                 yield return Path.GetFileName(file) + ": " + reason;
     }
 
+    /// <summary>Where the record of the last snapshot run lives, and where "when did it last run" is read from.</summary>
+    public static string MarkerPath(string parent) => Path.Combine(parent, "last.json");
+
+    /// <summary>
+    /// Records that a snapshot completed, so the schedule can be measured from real completions rather than from when
+    /// the process happened to start, and so the app can tell the user what it has. How big each copy is comes from
+    /// <see cref="Copies"/>, which looks at the folders themselves rather than at what the run remembered.
+    /// </summary>
+    public static void WriteMarker(string parent, string folder, int unreadableDatabases, int unreadableFiles) =>
+        JsonFile.WriteAtomic(MarkerPath(parent), JsonSerializer.Serialize(new
+        {
+            takenAtUtc = DateTime.UtcNow,
+            folder,
+            unreadableDatabases,
+            unreadableFiles,
+        }));
+
+    /// <summary>When the last snapshot completed, or null when there has never been one.</summary>
+    public static DateTime? LastRunUtc(string parent)
+    {
+        if (LastRun(parent) is { } record && record.TryGetProperty("takenAtUtc", out var taken) && taken.TryGetDateTime(out var utc))
+            return utc;
+        // The first version of this schedule remembered the run in a plain text file; honour it so an upgrade does
+        // not take a fresh copy straight away.
+        try
+        {
+            var legacy = Path.Combine(parent, "last.txt");
+            if (File.Exists(legacy) && DateTime.TryParse(File.ReadAllText(legacy), CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out var written)) return written;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// <summary>The record of the last completed snapshot, or null when there has never been one.</summary>
+    public static JsonElement? LastRun(string parent)
+    {
+        try
+        {
+            if (!File.Exists(MarkerPath(parent))) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(MarkerPath(parent)));
+            return doc.RootElement.Clone();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>One snapshot on disk: its folder, when it was taken, how much it holds, and what it could not read.</summary>
+    public sealed record Copy(string Folder, DateTime TakenAt, long Bytes, int Files, int UnreadableFiles, int UnreadableDatabases);
+
+    /// <summary>The notes a completed snapshot writes about itself.</summary>
+    private const string InfoName = "info.json";
+
+    /// <summary>The snapshots this workspace already has, newest first.</summary>
+    public static List<Copy> Copies(string parent)
+    {
+        var found = new List<Copy>();
+        try
+        {
+            foreach (var dir in Directory.GetDirectories(parent))
+            {
+                if (!TryStamp(Path.GetFileName(dir), out var takenAt)) continue;
+                // Read what the run recorded rather than walking a full copy of the workspace on the request thread.
+                if (Read(Path.Combine(dir, InfoName)) is { } info)
+                {
+                    found.Add(new Copy(dir, takenAt, Get(info, "bytes"), (int)Get(info, "files"),
+                        (int)Get(info, "unreadableFiles"), (int)Get(info, "unreadableDatabases")));
+                    continue;
+                }
+                var (bytes, files) = Measure(dir);
+                found.Add(new Copy(dir, takenAt, bytes, files, 0, 0));
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return found.OrderByDescending(c => c.TakenAt).ToList();
+    }
+
+    private static (long Bytes, int Files) Measure(string folder)
+    {
+        long bytes = 0;
+        int files = 0;
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                try { bytes += new FileInfo(file).Length; files++; } catch (IOException) { }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return (bytes, files);
+    }
+
+    // What the run knew about this copy: written last, so a snapshot folder without it was never completed.
+    private static void WriteInfo(string folder, List<string> skipped, List<string> unreadable)
+    {
+        var (bytes, files) = Measure(folder);
+        JsonFile.WriteAtomic(Path.Combine(folder, InfoName), JsonSerializer.Serialize(new
+        {
+            takenAtUtc = DateTime.UtcNow,
+            bytes,
+            files,
+            unreadableFiles = skipped.Count,
+            unreadableDatabases = unreadable.Count,
+        }));
+    }
+
     /// <summary>
     /// Copies each labelled folder into a timestamped snapshot folder under <paramref name="parent"/>, then keeps the
     /// newest <paramref name="keep"/> snapshots and removes the rest. A file that cannot be read (locked by another
@@ -69,6 +176,9 @@ public static class Snapshot
         var done = Path.Combine(parent, stamp);
         for (var attempt = 2; Directory.Exists(done); attempt++) done = Path.Combine(parent, $"{stamp}-{attempt}");
         var target = done + PartialSuffix;
+        // A run that was killed leaves its .partial folder behind; starting from that would let an unfinished copy be
+        // renamed as if it were a complete one.
+        Discard(target);
         Directory.CreateDirectory(target);
 
         var skipped = new List<string>();
@@ -109,6 +219,7 @@ public static class Snapshot
 
             // The copy is only a snapshot once every file is in place.
             Directory.Move(target, done);
+            WriteInfo(done, skipped, unreadable);
         }
         catch
         {
@@ -175,6 +286,7 @@ public static class Snapshot
     private static void Prune(string parent, int keep)
     {
         RemovePartials(parent); // a run that was cancelled or crashed before it finished
+        try { File.Delete(Path.Combine(parent, "last.txt")); } catch (IOException) { } catch (UnauthorizedAccessException) { } // replaced by last.json
         if (keep < 1) return;
         try
         {
@@ -195,13 +307,29 @@ public static class Snapshot
     }
 
     // A snapshot folder is the timestamp, optionally with the -2, -3, ... suffix of a same-second second run.
-    private static bool IsSnapshotFolder(string path)
+    private static bool IsSnapshotFolder(string path) => TryStamp(Path.GetFileName(path), out _);
+
+    private static bool TryStamp(string name, out DateTime takenAt)
     {
-        var name = Path.GetFileName(path);
         var dash = name.LastIndexOf('-');
         if (dash > "yyyyMMdd-HHmmss".Length && int.TryParse(name[(dash + 1)..], out var attempt) && attempt > 1)
             name = name[..dash];
-        return DateTime.TryParseExact(name, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        return DateTime.TryParseExact(name, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out takenAt);
+    }
+
+    private static long Get(JsonElement info, string name) =>
+        info.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
+
+    private static JsonElement? Read(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.Clone();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     private static bool IsDatabase(string path) =>
