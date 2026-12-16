@@ -42,7 +42,7 @@ public class KvFileStoreTests : IDisposable
 
         Assert.Equal(text, value.GetRawText());
         Assert.Equal(tag, readTag);
-        Assert.Equal(KvFileStore.Tag(text), tag);
+        Assert.Equal(KvKeys.Tag(text), tag);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class KvFileStoreTests : IDisposable
         var (value, tag) = _store.Get("smoke.never");
 
         Assert.Equal(JsonValueKind.Null, value.ValueKind);
-        Assert.Equal(KvFileStore.Tag(null), tag);
+        Assert.Equal(KvKeys.Tag(null), tag);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class KvFileStoreTests : IDisposable
         var next = _store.PutIfMatch("smoke.snippets", Json("""[{"id":"a"},{"id":"b"}]"""), tag);
 
         Assert.Equal("""[{"id":"a"},{"id":"b"}]""", _store.Get("smoke.snippets").Value.GetRawText());
-        Assert.Equal(KvFileStore.Tag("""[{"id":"a"},{"id":"b"}]"""), next);
+        Assert.Equal(KvKeys.Tag("""[{"id":"a"},{"id":"b"}]"""), next);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class KvFileStoreTests : IDisposable
         var (value, tag) = _store.Get("smoke.prayer");
 
         Assert.Equal(JsonValueKind.Null, value.ValueKind);
-        Assert.Equal(KvFileStore.Tag(null), tag);
+        Assert.Equal(KvKeys.Tag(null), tag);
         Assert.False(File.Exists(path));
         Assert.Single(Directory.GetFiles(_dir, "smoke.prayer.json.corrupt-*"));
     }

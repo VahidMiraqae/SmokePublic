@@ -1,0 +1,210 @@
+using System.IO;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Smoke.Data;
+
+namespace Smoke.Storage;
+
+/// <summary>
+/// The same key/value storage as <see cref="KvFileStore"/>, kept in one SQLite file per workspace instead of one file
+/// per key. The stored text is kept exactly as it was given: every version tag in Smoke is the hash of that text, and
+/// sync decides whether to push by comparing those hashes, so re-serialising on the way out would look like a change
+/// on every read.
+/// </summary>
+/// <remarks>
+/// One connection stays open for the life of the store, in WAL mode, so readers never block the writer and a second
+/// process opening the same file waits instead of failing. Writes are transactions, which is what makes the
+/// read-modify-write in <see cref="Update"/> atomic rather than only guarded by an in-process lock.
+/// </remarks>
+public sealed class KvSqliteStore : IKvStore, IDisposable
+{
+    private readonly SqliteConnection _db;
+    private readonly object _lock = new();
+
+    /// <summary>The database file of a workspace's key/value store.</summary>
+    public static string DatabaseFor(string workspaceRoot) => Path.Combine(workspaceRoot, "smoke.db");
+
+    public KvSqliteStore(string databasePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        _db = new SqliteConnection($"Data Source={databasePath};Pooling=true");
+        _db.Open();
+        Execute("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
+        Execute("""
+            CREATE TABLE IF NOT EXISTS kv (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """);
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _db.Close();
+            _db.Dispose();
+        }
+    }
+
+    public Dictionary<string, JsonElement> All()
+    {
+        lock (_lock)
+        {
+            using var command = _db.CreateCommand();
+            command.CommandText = "SELECT key, value FROM kv ORDER BY key";
+            var found = new Dictionary<string, JsonElement>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) found[reader.GetString(0)] = ParseSafe(reader.GetString(1));
+            return found;
+        }
+    }
+
+    public (JsonElement Value, string Tag) Get(string key)
+    {
+        var name = KvKeys.Normalize(key);
+        lock (_lock)
+        {
+            using var command = _db.CreateCommand();
+            command.CommandText = "SELECT value FROM kv WHERE key = $key";
+            command.Parameters.AddWithValue("$key", name);
+            var stored = command.ExecuteScalar() as string;
+            return stored is null
+                ? (Parse(null), KvKeys.Tag(null))
+                : (ParseSafe(stored), KvKeys.Tag(stored));
+        }
+    }
+
+    public string Put(string key, JsonElement value)
+    {
+        var name = KvKeys.Normalize(key);
+        var text = value.GetRawText();
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            Upsert(name, text);
+            transaction.Commit();
+        }
+        return KvKeys.Tag(text);
+    }
+
+    public string PutIfMatch(string key, JsonElement value, string tag)
+    {
+        var name = KvKeys.Normalize(key);
+        var text = value.GetRawText();
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            if (!string.Equals(KvKeys.Tag(Current(name)), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
+            Upsert(name, text);
+            transaction.Commit();
+        }
+        return KvKeys.Tag(text);
+    }
+
+    public void Remove(string key)
+    {
+        var name = KvKeys.Normalize(key);
+        lock (_lock)
+        {
+            using var command = _db.CreateCommand();
+            command.CommandText = "DELETE FROM kv WHERE key = $key";
+            command.Parameters.AddWithValue("$key", name);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void Update(string key, Func<string?, string?> change)
+    {
+        var name = KvKeys.Normalize(key);
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            var next = change(Current(name));
+            if (next is not null) Upsert(name, next);
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Moves one JSON file per key into the table, keeping each file's text exactly as it is. Files that were already
+    /// stored are left alone, so a re-run after an interrupted import cannot overwrite a newer value; every file that
+    /// was read is renamed to <c>.json.migrated</c>, the convention Smoke uses for a moved-away format.
+    /// </summary>
+    /// <returns>How many keys were brought in.</returns>
+    public int ImportFiles(string dir)
+    {
+        if (!Directory.Exists(dir)) return 0;
+        int moved = 0;
+        foreach (var file in Directory.GetFiles(dir, "*.json"))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (!KvKeys.IsStoredForm(name)) continue;
+            string text;
+            try { text = File.ReadAllText(file); }
+            catch (IOException) { continue; } // locked right now; the next start imports it
+
+            lock (_lock)
+            {
+                using var transaction = _db.BeginTransaction();
+                using var insert = _db.CreateCommand();
+                insert.CommandText = "INSERT OR IGNORE INTO kv (key, value, updated_at) VALUES ($key, $value, $at)";
+                insert.Parameters.AddWithValue("$key", name);
+                insert.Parameters.AddWithValue("$value", text);
+                insert.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+                moved += insert.ExecuteNonQuery();
+                transaction.Commit();
+            }
+
+            try { File.Move(file, file + ".migrated", overwrite: false); }
+            catch (IOException) { } // a file that cannot be renamed is re-imported next start, which is a no-op
+        }
+        return moved;
+    }
+
+    // Called with the lock held. Reads the stored text of a key, or null when there is none.
+    private string? Current(string key)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT value FROM kv WHERE key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    // Called with the lock held, inside a transaction when the caller opened one.
+    private void Upsert(string key, string text)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = """
+            INSERT INTO kv (key, value, updated_at) VALUES ($key, $value, $at)
+            ON CONFLICT(key) DO UPDATE SET value = $value, updated_at = $at
+            """;
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", text);
+        command.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+        command.ExecuteNonQuery();
+    }
+
+    private void Execute(string sql)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static JsonElement Parse(string? text)
+    {
+        using var doc = JsonDocument.Parse(text ?? "null");
+        return doc.RootElement.Clone();
+    }
+
+    // A row whose text cannot be parsed (hand-edited, or written by a broken build) reads as no value rather than
+    // throwing, which is what the JSON store does with a file it cannot parse. Its tag still describes the stored
+    // text, so a writer holding that tag is not told the value changed when it did not.
+    private static JsonElement ParseSafe(string text)
+    {
+        try { return Parse(text); }
+        catch (JsonException) { return Parse(null); }
+    }
+}

@@ -1,6 +1,4 @@
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Smoke.Data;
 
@@ -15,7 +13,7 @@ namespace Smoke.Storage;
 /// The folder comes from the constructor, so a test can point a store at a temporary folder. The static
 /// <see cref="KvStore"/> is the process-wide instance over the active workspace's folder.
 /// </remarks>
-public sealed class KvFileStore
+public sealed class KvFileStore : IKvStore
 {
     private readonly string _dir;
 
@@ -31,14 +29,7 @@ public sealed class KvFileStore
 
     public KvFileStore(string dir) => _dir = dir;
 
-    private string NameFor(string key)
-    {
-        var safe = new string(key.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_').ToArray());
-        if (safe.Length == 0 || safe.Length > 100) throw new ArgumentException("Invalid key.");
-        return safe;
-    }
-
-    private string PathFor(string key) => Path.Combine(_dir, NameFor(key) + ".json");
+    private string PathFor(string key) => Path.Combine(_dir, KvKeys.Normalize(key) + ".json");
 
     public Dictionary<string, JsonElement> All()
     {
@@ -58,7 +49,7 @@ public sealed class KvFileStore
                 try
                 {
                     var text = File.ReadAllText(file);
-                    map[Path.GetFileNameWithoutExtension(file)] = new Entry(text, Tag(text), Parse(text));
+                    map[Path.GetFileNameWithoutExtension(file)] = new Entry(text, KvKeys.Tag(text), Parse(text));
                 }
                 catch (JsonException) { JsonFile.SetAside(file); }
                 catch { _unreadable.Add(Path.GetFullPath(file)); } // locked or unreadable right now
@@ -71,8 +62,8 @@ public sealed class KvFileStore
     /// <summary>Keeps the in-memory copy in step with a file just written. Text that does not parse is dropped, so Get reads the file as before.</summary>
     private void Remember(string key, string text)
     {
-        var name = NameFor(key);
-        try { Map()[name] = new Entry(text, Tag(text), Parse(text)); }
+        var name = KvKeys.Normalize(key);
+        try { Map()[name] = new Entry(text, KvKeys.Tag(text), Parse(text)); }
         catch (JsonException) { Map().Remove(name); }
     }
 
@@ -86,7 +77,7 @@ public sealed class KvFileStore
             var text = value.GetRawText();
             JsonFile.WriteAtomic(path, text);
             Remember(key, text);
-            return Tag(text);
+            return KvKeys.Tag(text);
         }
     }
 
@@ -95,12 +86,12 @@ public sealed class KvFileStore
     {
         lock (_lock)
         {
-            if (Map().TryGetValue(NameFor(key), out var hit)) return (hit.Value, hit.Tag);
+            if (Map().TryGetValue(KvKeys.Normalize(key), out var hit)) return (hit.Value, hit.Tag);
             var path = PathFor(key);
             var text = File.Exists(path) ? File.ReadAllText(path) : null;
-            if (text is null) return (Parse(null), Tag(null));
-            try { return (Parse(text), Tag(text)); }
-            catch (JsonException) { JsonFile.SetAside(path); return (Parse(null), Tag(null)); }
+            if (text is null) return (Parse(null), KvKeys.Tag(null));
+            try { return (Parse(text), KvKeys.Tag(text)); }
+            catch (JsonException) { JsonFile.SetAside(path); return (Parse(null), KvKeys.Tag(null)); }
         }
     }
 
@@ -112,11 +103,11 @@ public sealed class KvFileStore
             var path = PathFor(key);
             RefuseIfUnreadable(key, path);
             var current = File.Exists(path) ? File.ReadAllText(path) : null;
-            if (!string.Equals(Tag(current), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
+            if (!string.Equals(KvKeys.Tag(current), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
             var text = value.GetRawText();
             JsonFile.WriteAtomic(path, text);
             Remember(key, text);
-            return Tag(text);
+            return KvKeys.Tag(text);
         }
     }
 
@@ -128,7 +119,7 @@ public sealed class KvFileStore
             var path = PathFor(key);
             RefuseIfUnreadable(key, path);
             if (File.Exists(path)) File.Delete(path);
-            Map().Remove(NameFor(key));
+            Map().Remove(KvKeys.Normalize(key));
         }
     }
 
@@ -154,9 +145,6 @@ public sealed class KvFileStore
         if (_unreadable.Contains(Path.GetFullPath(path)))
             throw new KvUnavailableException($"'{key}' could not be read when Smoke started, so it is not saved. Close any program that has the file open, then restart Smoke.");
     }
-
-    /// <summary>The version tag of a stored value: the hash of its text, so any change to the text changes the tag.</summary>
-    public static string Tag(string? text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? "")));
 
     private static JsonElement Parse(string? text)
     {
