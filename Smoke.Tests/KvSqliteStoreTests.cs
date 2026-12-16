@@ -161,18 +161,35 @@ public class KvSqliteStoreTests : IDisposable
     }
 
     [Fact]
-    public void Import_moves_each_file_aside_so_it_is_not_read_twice()
+    public void Import_leaves_the_files_behind_and_is_not_done_twice()
     {
         var dir = Path.Combine(_root, "data");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "smoke.nav.hidden.json"), """["/gear"]""");
 
         Assert.Equal(1, _store.ImportFiles(dir));
-        Assert.Equal(0, _store.ImportFiles(dir)); // already stored, and the file is no longer a .json
+        Assert.Equal(0, _store.ImportFiles(dir)); // the folder is remembered as imported
 
-        Assert.Empty(Directory.GetFiles(dir, "*.json"));
-        Assert.Single(Directory.GetFiles(dir, "*.json.migrated"));
+        // The JSON files are the way back if the database is ever damaged, so importing never removes them.
+        Assert.Equal("""["/gear"]""", File.ReadAllText(Path.Combine(dir, "smoke.nav.hidden.json")));
         Assert.Equal("""["/gear"]""", _store.Get("smoke.nav.hidden").Value.GetRawText());
+    }
+
+    [Fact]
+    public void An_import_that_was_interrupted_is_tried_again_and_keeps_what_was_already_stored()
+    {
+        var dir = Path.Combine(_root, "data");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "smoke.a.json"), """[{"id":"first"}]""");
+        Assert.Equal(1, _store.ImportFiles(dir));
+
+        // The marker is written only after a whole pass; without it the next start offers the rest of the files.
+        File.Delete(Path.Combine(dir, ".imported-to-sqlite"));
+        File.WriteAllText(Path.Combine(dir, "smoke.b.json"), """[{"id":"second"}]""");
+
+        Assert.Equal(1, _store.ImportFiles(dir)); // only the new key, smoke.a is already in the table
+        Assert.Equal("""[{"id":"first"}]""", _store.Get("smoke.a").Value.GetRawText());
+        Assert.Equal("""[{"id":"second"}]""", _store.Get("smoke.b").Value.GetRawText());
     }
 
     [Fact]
