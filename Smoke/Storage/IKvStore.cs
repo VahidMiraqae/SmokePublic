@@ -8,7 +8,11 @@ namespace Smoke.Storage;
 /// The version tag is the hash of the stored text, so it changes exactly when the text does; the browser sends it
 /// back as If-Match and sync compares it to decide whether anything changed.
 /// </summary>
-public interface IKvStore
+/// <remarks>
+/// A store holds whatever it needs open (a folder handle, one database connection), so anything that opens one on a
+/// workspace other than the one in use closes it again.
+/// </remarks>
+public interface IKvStore : IDisposable
 {
     Dictionary<string, JsonElement> All();
 
@@ -21,4 +25,14 @@ public interface IKvStore
     void Remove(string key);
 
     void Update(string key, Func<string?, string?> change);
+
+    /// <summary>
+    /// Every key the store holds, without reading the values. Anything Smoke shows as a list of stored items comes
+    /// from here rather than from looking into the folder, so the list is the same whichever engine holds the data.
+    /// Throws <see cref="Smoke.Data.KvUnavailableException"/> when the store cannot be read at all.
+    /// </summary>
+    IReadOnlyList<string> Keys();
+
+    /// <summary>How many bytes are stored for a key, or 0 when it has nothing stored.</summary>
+    long Size(string key);
 }

@@ -111,22 +111,28 @@ public static class LegacyNameMigration
     private static bool IsEmpty(string dir) =>
         !Directory.EnumerateFileSystemEntries(dir).Any();
 
-    // b. Data files: ashort.*.json becomes smoke.*.json when the target is absent. The old file is removed only after a copy succeeds.
+    // b. Stored items: ashort.* becomes smoke.* when the new name is not taken. The text is copied exactly as it is
+    // kept - byte for byte, so its version tag (a hash of the text) does not change and sync does not see it as new -
+    // and the old key is removed only after the copy succeeded.
     private static void RenameDataFiles()
     {
-        var dataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NewName, "data");
-        if (!Directory.Exists(dataDir)) return;
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NewName);
+        using var store = Smoke.Storage.KvStores.Open(root);
 
-        foreach (var file in Directory.GetFiles(dataDir, "ashort.*.json"))
+        var taken = new HashSet<string>(store.Keys(), StringComparer.OrdinalIgnoreCase);
+        foreach (var key in store.Keys())
         {
+            if (!key.StartsWith(OldKeyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var target = NewKeyPrefix + key[OldKeyPrefix.Length..];
             try
             {
-                var name = Path.GetFileName(file);
-                var target = Path.Combine(dataDir, NewKeyPrefix + name[OldKeyPrefix.Length..]);
-                if (File.Exists(target)) continue;
-                File.Copy(file, target, overwrite: false);
-                File.Delete(file);
+                if (taken.Contains(target)) continue; // never overwrite: what is already there stays
+                var text = Smoke.Storage.KvStores.StoredText(store, key);
+                if (text is null) continue;
+                store.Update(target, _ => text); // written as it was read, even if it cannot be parsed
+                taken.Add(target);
+                store.Remove(key);
             }
             catch (Exception ex) { Log(ex); }
         }

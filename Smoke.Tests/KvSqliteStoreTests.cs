@@ -136,6 +136,41 @@ public class KvSqliteStoreTests : IDisposable
     }
 
     [Fact]
+    public void Keys_is_empty_for_a_store_with_nothing_in_it()
+    {
+        Assert.Empty(_store.Keys());
+    }
+
+    [Fact]
+    public void Keys_lists_every_key_and_stops_listing_it_after_a_remove()
+    {
+        _store.Put("smoke.a", Json("""{"n":"abc"}"""));
+        _store.Put("smoke.b", Json("""{"n":"abc"}"""));
+
+        Assert.Equal(new[] { "smoke.a", "smoke.b" }, _store.Keys().ToArray());
+
+        _store.Remove("smoke.a");
+        Assert.Equal(new[] { "smoke.b" }, _store.Keys().ToArray());
+    }
+
+    [Fact]
+    public void Size_of_a_key_that_was_never_written_is_zero()
+    {
+        Assert.Equal(0, _store.Size("smoke.never"));
+    }
+
+    [Fact]
+    public void Size_counts_the_bytes_stored_for_a_key()
+    {
+        _store.Put("smoke.sizes", Json("""{"n":"abc"}""")); // 11 ASCII bytes, exactly what was stored
+
+        Assert.Equal(11, _store.Size("smoke.sizes"));
+
+        _store.Put("smoke.sizes", Json("""{"n":"abcd"}"""));
+        Assert.Equal(12, _store.Size("smoke.sizes"));
+    }
+
+    [Fact]
     public void A_store_opened_again_over_the_same_file_reads_what_the_first_wrote()
     {
         _store.Put("smoke.clocks.zones", Json("""["Europe/London"]"""));

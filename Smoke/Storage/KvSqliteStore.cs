@@ -127,6 +127,41 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
         }
     }
 
+    /// <summary>Every key in the table, without the values.</summary>
+    public IReadOnlyList<string> Keys()
+    {
+        lock (_lock)
+        {
+            try
+            {
+                using var command = _db.CreateCommand();
+                command.CommandText = "SELECT key FROM kv ORDER BY key";
+                var found = new List<string>();
+                using var reader = command.ExecuteReader();
+                while (reader.Read()) found.Add(reader.GetString(0));
+                return found;
+            }
+            catch (SqliteException ex) { throw new KvUnavailableException($"The stored keys could not be read: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>The stored text measured in bytes, not characters - the file store reports the file's length.</summary>
+    public long Size(string key)
+    {
+        var name = KvKeys.Normalize(key);
+        lock (_lock)
+        {
+            try
+            {
+                using var command = _db.CreateCommand();
+                command.CommandText = "SELECT length(CAST(value AS BLOB)) FROM kv WHERE key = $key";
+                command.Parameters.AddWithValue("$key", name);
+                return command.ExecuteScalar() is long bytes ? bytes : 0;
+            }
+            catch (SqliteException ex) { throw new KvUnavailableException($"'{key}' could not be measured: {ex.Message}"); }
+        }
+    }
+
     /// <summary>
     /// Copies one JSON file per key into the table, keeping each file's text exactly as it is, and leaves the files
     /// where they are - they are how the same workspace is read again if the database is ever damaged. A folder is

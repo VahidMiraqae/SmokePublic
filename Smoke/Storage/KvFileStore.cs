@@ -146,6 +146,42 @@ public sealed class KvFileStore : IKvStore
             throw new KvUnavailableException($"'{key}' could not be read when Smoke started, so it is not saved. Close any program that has the file open, then restart Smoke.");
     }
 
+    /// <summary>
+    /// The keys in the folder, from the file names rather than from the in-memory copy: a file that cannot be parsed
+    /// is still a stored item, exactly as it was when the transfer page listed the folder itself. Dot-prefixed names
+    /// are marker files (the SQLite import marker, for example), never keys.
+    /// </summary>
+    public IReadOnlyList<string> Keys()
+    {
+        var found = new List<string>();
+        try
+        {
+            if (!Directory.Exists(_dir)) return found;
+            foreach (var file in Directory.GetFiles(_dir, "*.json"))
+                if (!Path.GetFileName(file).StartsWith('.'))
+                    found.Add(Path.GetFileNameWithoutExtension(file));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new KvUnavailableException($"The stored files in '{_dir}' could not be read: {ex.Message}");
+        }
+        return found;
+    }
+
+    /// <summary>The size of the stored file in bytes, or 0 when the key has no file.</summary>
+    public long Size(string key)
+    {
+        var path = PathFor(key);
+        try { return File.Exists(path) ? new FileInfo(path).Length : 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new KvUnavailableException($"'{key}' could not be measured: {ex.Message}");
+        }
+    }
+
+    /// <summary>A folder needs nothing to close; the store keeps no handle open.</summary>
+    public void Dispose() { }
+
     private static JsonElement Parse(string? text)
     {
         using var doc = JsonDocument.Parse(text ?? "null");
