@@ -77,7 +77,7 @@ public sealed class WorkspaceSnapshot : BackgroundService
                 Keep, skip, CacheFolders, cancel);
 
             // A database that has lost pages is worth saying out loud; the app otherwise keeps writing into it.
-            var damaged = Snapshot.UnreadableDatabases(local).ToList();
+            var damaged = Snapshot.UnreadableDatabases(local, skip, CacheFolders).ToList();
             if (damaged.Count > 0) ErrorLog.Write("WorkspaceSnapshot", "databases that do not pass quick_check: " + string.Join("; ", damaged));
 
             if (result.UnreadableDatabases.Count > 0)
