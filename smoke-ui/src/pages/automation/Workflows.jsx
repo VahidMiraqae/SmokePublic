@@ -20,6 +20,9 @@ function resultLabel(status) {
 
 // Workflows are jobs nobody schedules: they have no triggers, so they can only
 // be started by hand. Same table, same runner, so starting one is starting a job.
+// Both tabs read the same rows on purpose: the Jobs tab lists every job and its
+// schedule, this one lists the same records as flows. Nothing is duplicated, and
+// editing one is editing the other.
 function isWorkflow(job) {
   return (job.triggerCount ?? 0) === 0
 }
@@ -46,8 +49,9 @@ export default function Workflows() {
   }
 
   async function handleStart(id) {
+    // The run endpoint only creates the session, so there is no outcome to report here.
     await run(() => managerApi.runJob(id), {
-      onSuccess: () => { toast('Workflow started'); load() },
+      onSuccess: () => { toast('Workflow started - follow it in the Sessions tab'); load() },
     })
   }
 

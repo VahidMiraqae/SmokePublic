@@ -39,10 +39,11 @@ function sleep(ms) {
   return new Promise((resolve) => { setTimeout(resolve, ms) })
 }
 
-// The run endpoint answers as soon as the session is created, so results are read back from
-// the progress endpoint. It reports `status: "Running"` until the session has a result, and
-// its task rows appear as each step finishes, so polling fills the panel step by step.
-// Bounded so a long or stuck flow stops the loop; the session stays openable from the panel.
+// The run endpoint answers with the session id as soon as the session row exists, so results
+// are read back from the progress endpoint while the run is still in flight. That endpoint
+// reports `status: "Running"` until the session has a result, and its task rows appear as each
+// step finishes, so polling fills the panel step by step. Bounded so a long or stuck flow stops
+// the loop; the session stays openable from the panel.
 async function waitForRun(sessionId, payload, onPartial, isAlive) {
   let summary = null
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
@@ -145,7 +146,9 @@ export default function FlowDesigner() {
   }
 
   function duplicateStep(index) {
-    const copy = { ...steps[index], id: makeStep().id, taskId: null }
+    // Only the card id is new: the copy inherits every setting, and a save rewrites the
+    // whole task list, so the duplicate needs no id of its own.
+    const copy = { ...steps[index], id: makeStep().id }
     mutate([...steps.slice(0, index + 1), copy, ...steps.slice(index + 1)])
     setOpen((prev) => new Set(prev).add(copy.id))
   }
@@ -197,8 +200,8 @@ export default function FlowDesigner() {
     return workflowId ?? saved?.id ?? null
   }
 
-  // Start saves first: the run endpoint works from the stored definition, and the
-  // progress endpoint is the only place the per-step results appear.
+  // Start saves first: the run endpoint works from the stored definition. It hands back the
+  // session id up front, and the progress endpoint is where the per-step results appear.
   async function start() {
     const payload = toJobPayload({ ...meta, prevJob, steps })
     const savedId = await save(payload)
@@ -217,7 +220,7 @@ export default function FlowDesigner() {
         setRunResult(summary)
         if (summary?.failed) toast('Workflow failed', 'error')
         else if (summary?.failedCount > 0) toast(`Workflow finished with ${summary.failedCount} failed step${summary.failedCount === 1 ? '' : 's'}`, 'error')
-        else if (summary?.pendingCount > 0) toast('Workflow is still running - use Open session to follow the steps')
+        else if (summary?.pendingCount > 0) toast('Workflow is still running - follow it on the Sessions tab')
         else if (summary?.ok) toast('Workflow finished')
       },
       onError: (e) => toast(`Could not run the workflow: ${e?.message || 'unknown error'}`, 'error'),
@@ -280,7 +283,7 @@ export default function FlowDesigner() {
             </div>
           </div>
           <div className="form-checks">
-            <label>
+            <label title="Only decides whether the schedule and manual triggers fire it. The Play button runs the workflow whether it is enabled or not.">
               <input
                 type="checkbox"
                 checked={meta.enabled}
@@ -288,6 +291,8 @@ export default function FlowDesigner() {
               />
               Enabled
             </label>
+            {/* Manual runs ignore Enabled, so say so here rather than blocking the Play button. */}
+            <span className="hint-text">Enabled gates the triggers; Play always runs it</span>
             <span className="text-secondary">
               {flowLabel(flow)}
               {dirty ? ' · unsaved changes' : ''}
@@ -344,9 +349,17 @@ export default function FlowDesigner() {
             <div className="flow-connector" />
             <div className="flow-endpoint">End</div>
           </div>
+
+          {/* The canvas only ever writes Parallel groups, which is what it draws: a branch is a block
+              that starts with the step above it and finishes before the next one. The backend also has
+              Sequential groups, which start together but chain one after another inside the block, and
+              that shape needs its own control here, so the designer does not produce it. */}
+          <div className="flow-note">
+            Flagged steps start with the one above and all finish before the next step starts.
+          </div>
         </div>
 
-        {runResult && <RunResult summary={runResult} onOpen={() => navigate(`/automation/sessions/${runResult.sessionId}`)} />}
+        {runResult && <RunResult summary={runResult} onOpen={() => navigate('/automation?tab=sessions')} />}
       </PageShell>
     </ResizablePage>
   )
@@ -470,8 +483,9 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
                 min="0"
                 value={step.timeoutSeconds}
                 onChange={(e) => onField('timeoutSeconds', e.target.value)}
-                placeholder="0 = no timeout"
+                placeholder="300"
               />
+              <div className="hint">Clearing the field keeps the default 300; only 0 means no timeout.</div>
             </div>
             <div className="field">
               <label>Retries</label>
@@ -532,8 +546,15 @@ function RunResult({ summary, onOpen }) {
             {counts.length > 0 ? ` · ${counts.join(' · ')}` : ''}
           </span>
           {summary.sessionId && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onOpen}>
-              Open session
+            // There is no page for one session; the Sessions tab already opens a session
+            // selected by id, so this jumps there rather than pretending to open a record.
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onOpen}
+              title="Open this run in the automation Sessions tab"
+            >
+              Open in Sessions
             </button>
           )}
         </div>
