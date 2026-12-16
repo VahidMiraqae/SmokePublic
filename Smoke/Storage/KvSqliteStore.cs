@@ -15,6 +15,9 @@ namespace Smoke.Storage;
 /// One connection stays open for the life of the store, in WAL mode, so readers never block the writer and a second
 /// process opening the same file waits instead of failing. Writes are transactions, which is what makes the
 /// read-modify-write in <see cref="Update"/> atomic rather than only guarded by an in-process lock.
+/// A row whose text is not valid JSON is invisible to <see cref="Get"/> and left out of <see cref="All"/>, exactly as
+/// an unparsable file is invisible to the file store. Unlike a file it is never renamed or removed, so
+/// <see cref="Keys"/> and <see cref="Size"/> still report it and <see cref="Put"/> replaces it in place.
 /// </remarks>
 public sealed class KvSqliteStore : IKvStore, IDisposable
 {
@@ -27,7 +30,10 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
     public KvSqliteStore(string databasePath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-        _db = new SqliteConnection($"Data Source={databasePath};Pooling=true");
+        // Pooling is off on purpose: a pooled connection stays open after Dispose, and Smoke deletes and moves whole
+        // workspace folders (deleting a workspace, restoring a snapshot) after closing the store it opened there - a
+        // lingering handle turns that into a sharing violation. Only one store per workspace is open at a time anyway.
+        _db = new SqliteConnection($"Data Source={databasePath};Pooling=false");
         _db.Open();
         Execute("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
         Execute("""
@@ -56,7 +62,13 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             command.CommandText = "SELECT key, value FROM kv ORDER BY key";
             var found = new Dictionary<string, JsonElement>();
             using var reader = command.ExecuteReader();
-            while (reader.Read()) found[reader.GetString(0)] = ParseSafe(reader.GetString(1));
+            while (reader.Read())
+            {
+                // A row whose text cannot be parsed is left out completely, as a file that cannot be parsed is: the app
+                // reads the key as absent and sync never offers it as a section, so a damaged value can never be
+                // pushed to GitHub as "null" over the copy that is really there. The row itself is left alone.
+                if (TryParse(reader.GetString(1), out var value)) found[reader.GetString(0)] = value;
+            }
             return found;
         }
     }
@@ -70,9 +82,11 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             command.CommandText = "SELECT value FROM kv WHERE key = $key";
             command.Parameters.AddWithValue("$key", name);
             var stored = command.ExecuteScalar() as string;
-            return stored is null
-                ? (Parse(null), KvKeys.Tag(null))
-                : (ParseSafe(stored), KvKeys.Tag(stored));
+            // Text that does not parse reads exactly as an absent key: no value and the tag of nothing. A writer that
+            // does hold the tag of the damaged text can still write over it, because PutIfMatch compares the stored
+            // text itself, never what Get reported.
+            if (stored is null || !TryParse(stored, out var value)) return (Parse(null), KvKeys.Tag(null));
+            return (value, KvKeys.Tag(stored));
         }
     }
 
@@ -241,12 +255,13 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
         return doc.RootElement.Clone();
     }
 
-    // A row whose text cannot be parsed (hand-edited, or written by a broken build) reads as no value rather than
-    // throwing, which is what the JSON store does with a file it cannot parse. Its tag still describes the stored
-    // text, so a writer holding that tag is not told the value changed when it did not.
-    private static JsonElement ParseSafe(string text)
+    // True when the stored text is JSON, and gives the value when it is. A row whose text cannot be parsed (hand-
+    // edited, or written by a broken build) reads as nothing at all to Get and is left out of All, which is what the
+    // JSON store does with a file it cannot parse. The row is never changed or deleted, only set aside from being
+    // read: Keys and Size still report the key, and Put replaces the text and makes the value visible again.
+    private static bool TryParse(string text, out JsonElement value)
     {
-        try { return Parse(text); }
-        catch (JsonException) { return Parse(null); }
+        try { value = Parse(text); return true; }
+        catch (JsonException) { value = default; return false; }
     }
 }

@@ -16,13 +16,16 @@ namespace Smoke.Storage;
 public static class KvStores
 {
     /// <summary>
-    /// False keeps the key/value data in one JSON file per key, as it has always been. True reads and writes the same
-    /// workspace from <c>smoke.db</c> instead, importing the JSON folder the first time. Every place that used to read
+    /// The engine that is live: the key/value data is read and written in <c>smoke.db</c>. Every place that used to read
     /// &lt;workspace&gt;\data as files (workspace transfer, the legacy AShort rename, and writing sync settings into a
-    /// workspace that is not the one in use) now goes through <see cref="Open"/>, so switching is this one line.
-    /// Flipping it back is safe either way, because importing copies the files rather than moving them.
+    /// workspace that is not the one in use) goes through <see cref="Open"/>, so the engine is chosen in this one line.
+    /// The JSON folder stays in &lt;workspace&gt;\data beside the database as the fallback: <see
+    /// cref="KvSqliteStore.ImportFiles"/> copies each value once, byte for byte, and leaves the file where it is, so the
+    /// tags of the imported values are the tags of the files they came from. Turning this flag back to false is the
+    /// rollback - those files are still there, unchanged, and hold every value that was in them when the folder was
+    /// imported.
     /// </summary>
-    public static readonly bool UseSqlite = false;
+    public static readonly bool UseSqlite = true;
 
     /// <summary>The database file of a workspace's key/value store.</summary>
     public static string DatabaseFor(string workspaceRoot) => KvSqliteStore.DatabaseFor(workspaceRoot);
