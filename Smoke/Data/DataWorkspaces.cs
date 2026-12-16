@@ -235,6 +235,11 @@ public static class DataWorkspaces
             Save(reg);
             var folder = Path.Combine(LocalBase, "workspaces", id);
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+
+            // A workspace's snapshots are kept outside its folder so that deleting the workspace cannot destroy the
+            // copies that would let it be rebuilt. They still belong to that workspace, so they go with it.
+            var copies = Smoke.Storage.Snapshot.FolderFor(LocalBase, id);
+            if (Directory.Exists(copies)) Directory.Delete(copies, recursive: true);
         }
     }
 
