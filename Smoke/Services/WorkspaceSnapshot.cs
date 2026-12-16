@@ -32,8 +32,12 @@ public sealed class WorkspaceSnapshot : BackgroundService
     /// <summary>Snapshot when this much space is free on the drive; below it, copying is the wrong thing to do.</summary>
     private const long MinFreeBytes = 1L * 1024 * 1024 * 1024;
 
-    /// <summary>Smoke's own regenerable caches: rebuilt from the real files, so copying them costs disk and protects nothing.</summary>
-    private static readonly string[] CacheFolders = ["gallery-thumbs", "Hosts"];
+    /// <summary>
+    /// Smoke's own regenerable caches: rebuilt from the real files, so copying them costs disk and protects nothing.
+    /// WebView2 is the shared browser profile behind the top bar and search window, and it lives at the workspace
+    /// root, so it would otherwise be the largest thing in every copy.
+    /// </summary>
+    private static readonly string[] CacheFolders = ["gallery-thumbs", "Hosts", "WebView2"];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
