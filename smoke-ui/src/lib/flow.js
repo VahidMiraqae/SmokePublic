@@ -27,9 +27,24 @@ export const SCRIPT_TYPES = {
   FILE: 'File',
 }
 
+// Guards the designer only. The backend checks the job name and that it has at least one
+// task, and puts no ceiling on the step count or on these timeout/retry ranges.
 const MAX_STEPS = 50
 
+// What a step starts with, and what an emptied Timeout field falls back to. Only an explicit
+// 0 means "no timeout" (JobRunner.cs treats 0 that way), so clearing the field must not
+// silently turn the timeout off.
+const DEFAULT_TIMEOUT_SECONDS = 300
+
 let nextStepId = 1
+
+// The timeout input is a number field, so clearing it leaves an empty string, and Number('')
+// is 0, which would mean no timeout. Empty or unusable values keep the default.
+function timeoutSecondsOf(value) {
+  if (value === '' || value === null || value === undefined) return DEFAULT_TIMEOUT_SECONDS
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : DEFAULT_TIMEOUT_SECONDS
+}
 
 // One step of a flow. Everything the designer edits lives on the step itself (flat on
 // purpose, unlike the nested config the API expects), so step fields map 1:1 to the payload.
@@ -50,7 +65,7 @@ export function makeStep(type = TASK_TYPES.RUN_COMMAND, parallel = false) {
     // shared
     successExitCodes: '0',
     outputNames: '',
-    timeoutSeconds: 300,
+    timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
     critical: true,
     // JobRunner treats maxAttempts as extra tries after the first failure (0 = no retry).
     retries: 0,
@@ -60,7 +75,10 @@ export function makeStep(type = TASK_TYPES.RUN_COMMAND, parallel = false) {
 
 // Existing job tasks -> designer steps. Task order decides the sequence; inside a group the
 // first task stays unflagged (it anchors the branch) and the rest are flagged, which builds
-// the identical group again on re-save.
+// the identical group again on re-save. A Sequential group is deliberately not drawn as a
+// branch: the canvas has no control for that shape, so its tasks are read back as ordinary
+// steps in their stored order, which runs the same chain. Re-saving replaces the group with
+// no group, so a hand-written Sequential group does not survive a trip through the designer.
 export function stepsFromJob(job) {
   const byGroup = new Map()
   for (const g of job?.groups || []) {
@@ -90,7 +108,7 @@ export function stepsFromJob(job) {
       workingDirectory: cfg.workingDirectory || '',
       successExitCodes: cfg.successExitCodes || '0',
       outputNames: (cfg.outputs || []).map(o => o?.name).filter(Boolean).join(', '),
-      timeoutSeconds: task?.timeoutSeconds ?? 300,
+      timeoutSeconds: task?.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
       critical: task?.critical !== false,
       retries: task?.retry?.maxAttempts ?? 0,
       retryDelay: task?.retry?.delaySeconds ?? 0,
@@ -194,6 +212,11 @@ export function flowLabel({ stepCount, groupCount }) {
 // Flat step list -> the job payload. Orders are 1-based and a group's members are adjacent
 // in the order sequence. Group and task ids are left to the server (JobRepository.CreateJob
 // rewrites both with new guids), so a payload only carries the structure.
+// The only group shape written here is Parallel + FailFast, which is what the canvas draws:
+// the members start together and the block finishes before the next step starts. The backend
+// also understands Sequential groups, where the members start together but then chain one
+// after another inside the block, and that needs a control of its own here, so the designer
+// never produces it.
 export function toJobPayload({ name, description, enabled, prevJob, steps }) {
   const list = steps || []
   const tasks = []
@@ -238,7 +261,7 @@ export function toJobPayload({ name, description, enabled, prevJob, steps }) {
         order,
         groupId,
         critical: step.critical !== false,
-        timeoutSeconds: step.timeoutSeconds || 0,
+        timeoutSeconds: timeoutSecondsOf(step.timeoutSeconds),
         retry: { maxAttempts: step.retries || 0, delaySeconds: step.retryDelay || 0 },
         type: isPs ? TASK_TYPES.POWERSHELL_SCRIPT : TASK_TYPES.RUN_COMMAND,
         config,
@@ -349,7 +372,9 @@ function truncate(text) {
 // stdErr, orderInSession); they differ in where the job verdict sits - the detail endpoint
 // says `result`, the progress endpoint says `status` and falls back to "Running".
 // `payload` is the job that was run: rows are keyed by task name, so the panel keeps the
-// designed order and can show steps the run never reached.
+// designed order and can show steps the run never reached. Task name is the only link the
+// session keeps to a step - the backend's TaskLogRecord has no task id - so renaming a step
+// after a run leaves that run's rows unmatched, and the panel shows its old name.
 export function summarizeSession(session, payload) {
   const records = session?.tasks || []
   const byName = new Map()

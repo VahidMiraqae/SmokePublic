@@ -900,6 +900,7 @@ tbody tr.running,
    together. Kept flat like the rest of the app - borders, one accent, no shadow. */
 .flow-canvas { display: flex; flex-direction: column; margin-bottom: 16px; }
 .flow-endpoint { align-self: center; padding: 4px 14px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 12px; color: var(--text-secondary); background: var(--surface); }
+.flow-note { margin: 4px 0 12px; font-size: 12px; color: var(--text-secondary); }
 .flow-segment { display: flex; flex-direction: column; }
 .flow-connector { width: 2px; height: 16px; background: var(--border-strong); margin: 0 auto; }
 .flow-step { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 8px 10px; }

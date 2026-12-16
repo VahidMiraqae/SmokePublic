@@ -3,6 +3,8 @@ using AutomationService.Models;
 using AutomationService.Data;
 using AutomationService.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace AutomationService.Controllers;
 
@@ -18,15 +20,25 @@ public class JobsController : ControllerBase
     private readonly SessionRepository _sessionRepo;
     private readonly JobRunner _jobRunner;
     private readonly TriggerManager? _triggerManager;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<JobsController> _logger;
 
     /// <summary>
     /// Initializes the jobs controller with required dependencies.
     /// </summary>
-    public JobsController(JobRepository jobRepo, SessionRepository sessionRepo, JobRunner jobRunner, TriggerManager? triggerManager = null)
+    public JobsController(
+        JobRepository jobRepo,
+        SessionRepository sessionRepo,
+        JobRunner jobRunner,
+        IServiceScopeFactory scopeFactory,
+        ILogger<JobsController> logger,
+        TriggerManager? triggerManager = null)
     {
         _jobRepo = jobRepo;
         _sessionRepo = sessionRepo;
         _jobRunner = jobRunner;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
         _triggerManager = triggerManager;
     }
 
@@ -76,7 +88,9 @@ public class JobsController : ControllerBase
     /// any missing children will be deleted. Triggers are rescheduled after the update.
     /// </summary>
     /// <param name="id">The job ID to update.</param>
-    /// <param name="job">The complete new job definition.</param>
+    /// <param name="job">The complete new job definition. Every child is recreated with a new ID: a
+    /// group ID in the payload only labels that group for this request, so tasks that reference it
+    /// stay together and the stored IDs are always server-generated.</param>
     [HttpPut("{id}")]
     public IActionResult Update(string id, [FromBody] JobDefinition job)
     {
@@ -90,10 +104,15 @@ public class JobsController : ControllerBase
     }
 
     /// <summary>Deletes a self-deleting job once its run has finished and been recorded.</summary>
-    private void DeleteIfSelfDeleting(JobDefinition job)
+    private void DeleteIfSelfDeleting(JobDefinition job) => DeleteIfSelfDeleting(job, _jobRepo);
+
+    /// <summary>
+    /// Same, for runs that outlive the request: they pass the repository from their own scope.
+    /// </summary>
+    private void DeleteIfSelfDeleting(JobDefinition job, JobRepository jobRepo)
     {
         if (!job.DeleteAfterRun) return;
-        _jobRepo.DeleteJob(job.Id);
+        jobRepo.DeleteJob(job.Id);
         _triggerManager?.OnJobDeleted(job.Id);
     }
 
@@ -144,16 +163,19 @@ public class JobsController : ControllerBase
     }
 
     /// <summary>
-    /// Triggers an immediate manual execution of the job. Returns a session ID that can be used to check results.
+    /// Starts a manual execution of the job and returns as soon as the session has been created.
+    /// The run continues in the background: the session ID can be polled through
+    /// GET /api/v1/sessions/{sessionId}/progress while the job is still executing, and the session
+    /// row carries no result until the run finishes. A disabled job still runs - Enabled only
+    /// gates triggers - so a manual run can test a job that is switched off.
     /// </summary>
     /// <param name="id">The job ID to run.</param>
     [HttpPost("{id}/run")]
-    public async Task<IActionResult> Run(string id)
+    public IActionResult Run(string id)
     {
         var job = _jobRepo.GetJob(id);
         if (job == null)
             return NotFound(new { error = new { code = "ERR_JOB_NOT_FOUND", message = "Job not found." } });
-        var trigger = new TriggerInfo { TriggerType = "Manual" };
         var sessionRecord = new SessionRecord
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -162,10 +184,48 @@ public class JobsController : ControllerBase
         };
         var context = CreateContext(sessionRecord.Id, job, "Manual");
         _sessionRepo.CreateSession(sessionRecord);
-        var sessionResult = await _jobRunner.ExecuteAsync(job, trigger, context);
-        _sessionRepo.UpdateSession(sessionRecord.Id, sessionResult.Result, DateTime.UtcNow.ToString("O"), sessionResult.TaskLogs);
-        DeleteIfSelfDeleting(job);
+        RunInBackground(job, sessionRecord.Id, context);
         return Accepted(new { sessionId = sessionRecord.Id });
+    }
+
+    /// <summary>
+    /// Executes a started session off the request thread. Repositories and JobRunner are scoped to
+    /// the request, so the continuation builds its own scope: reusing the injected ones after the
+    /// response would write to a database context that has already been disposed.
+    /// </summary>
+    private void RunInBackground(JobDefinition job, string sessionId, SessionContext context)
+    {
+        var scopeFactory = _scopeFactory;
+        var logger = _logger;
+        _ = Task.Run(async () =>
+        {
+            using var scope = scopeFactory.CreateScope();
+            var jobRunner = scope.ServiceProvider.GetRequiredService<JobRunner>();
+            var sessionRepo = scope.ServiceProvider.GetRequiredService<SessionRepository>();
+            try
+            {
+                var trigger = new TriggerInfo { TriggerType = "Manual" };
+                // Each finished task is stored as it finishes, so the progress endpoint has something
+                // to show before the run ends; UpdateSession then writes the complete list.
+                var sessionResult = await jobRunner.ExecuteAsync(job, trigger, context, log => sessionRepo.AddTaskLog(sessionId, log));
+                sessionRepo.UpdateSession(sessionId, sessionResult.Result, DateTime.UtcNow.ToString("O"), sessionResult.TaskLogs);
+                DeleteIfSelfDeleting(job, scope.ServiceProvider.GetRequiredService<JobRepository>());
+            }
+            catch (Exception ex)
+            {
+                // The session already exists, so record a verdict: a row left without one reads as
+                // a run that is still going.
+                logger.LogError(ex, "Manual run of job {JobId} failed", job.Id);
+                try
+                {
+                    sessionRepo.UpdateSession(sessionId, "Failure", DateTime.UtcNow.ToString("O"), new List<TaskLogRecord>());
+                }
+                catch (Exception inner)
+                {
+                    logger.LogError(inner, "Could not record the failed manual run of job {JobId}", job.Id);
+                }
+            }
+        });
     }
 
     /// <summary>

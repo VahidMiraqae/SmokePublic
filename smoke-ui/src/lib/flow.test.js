@@ -348,6 +348,20 @@ describe('toJobPayload', () => {
     assert.deepEqual(payload.tasks.map(t => t.name), ['same', 'same (2)'])
   })
 
+  test('an emptied timeout keeps the default, only 0 turns it off', () => {
+    // The number field clears to '', and Number('') is 0, which the backend reads as
+    // "no timeout" - so clearing the field must not silently remove the limit.
+    const payload = toJobPayload({
+      name: 'x',
+      steps: [
+        step('a', { command: 'dir', timeoutSeconds: '' }),
+        step('b', { command: 'dir', timeoutSeconds: 0 }),
+        step('c', { command: 'dir', timeoutSeconds: '45' }),
+      ],
+    })
+    assert.deepEqual(payload.tasks.map(t => t.timeoutSeconds), [300, 0, 45])
+  })
+
   test('unnamed steps are numbered in payload order', () => {
     const payload = toJobPayload({ name: 'x', steps: [step(''), step('')] })
     assert.deepEqual(payload.tasks.map(t => t.name), ['Step 1', 'Step 2'])

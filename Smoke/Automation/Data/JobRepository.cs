@@ -163,8 +163,11 @@ public class JobRepository
         foreach (var task in job.Tasks)
         {
             task.Id = Guid.NewGuid().ToString("N");
+            // Same rule as UpdateJob: only a label declared by this request's groups becomes a
+            // real group id, anything else leaves the task ungrouped.
             var mappedGroupId = task.GroupId != null && groupIdMap.TryGetValue(task.GroupId, out var newGid)
-                ? newGid : task.GroupId;
+                ? newGid : null;
+            task.GroupId = mappedGroupId;
             _db.Tasks.Add(new TaskEntity
             {
                 Id = task.Id,
@@ -222,12 +225,20 @@ public class JobRepository
         _db.Groups.RemoveRange(existingGroups);
         _db.Triggers.RemoveRange(existingTriggers);
 
+        // Group ids in the payload are labels for this request only: they tie a task to its
+        // group, but their value is never stored. TaskGroupEntity.Id is a primary key shared by
+        // every job, so keeping a caller's id (the flow designer names its groups flow-group-1,
+        // flow-group-2, ...) makes the second branched workflow collide on insert. Mint a Guid
+        // per group and rewrite each task to match, exactly like CreateJob does.
+        var groupIdMap = new Dictionary<string, string>();
         foreach (var group in job.Groups)
         {
-            if (string.IsNullOrEmpty(group.Id)) group.Id = Guid.NewGuid().ToString("N");
+            var newId = Guid.NewGuid().ToString("N");
+            if (!string.IsNullOrEmpty(group.Id)) groupIdMap[group.Id] = newId;
+            group.Id = newId;
             _db.Groups.Add(new TaskGroupEntity
             {
-                Id = group.Id,
+                Id = newId,
                 JobId = jobId,
                 ExecutionMode = group.ExecutionMode,
                 FailureBehavior = group.FailureBehavior
@@ -237,6 +248,11 @@ public class JobRepository
         foreach (var task in job.Tasks)
         {
             if (string.IsNullOrEmpty(task.Id)) task.Id = Guid.NewGuid().ToString("N");
+            // A task whose group label is missing from the payload has nothing to join, so it
+            // stays ungrouped rather than keeping a reference no job row can resolve.
+            var mappedGroupId = task.GroupId != null && groupIdMap.TryGetValue(task.GroupId, out var newGid)
+                ? newGid : null;
+            task.GroupId = mappedGroupId;
             _db.Tasks.Add(new TaskEntity
             {
                 Id = task.Id,
