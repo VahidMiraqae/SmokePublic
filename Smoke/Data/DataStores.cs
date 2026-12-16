@@ -11,150 +11,26 @@ internal static class AppDir
     public static string Root => DataWorkspaces.LocalRoot;
 }
 
-/// <summary>Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under %LocalAppData%\Smoke\data.</summary>
+/// <summary>
+/// Generic per-key JSON documents (todos, timers, clocks, saved requests, ...) under the active workspace's data
+/// folder. The storage itself is <see cref="Smoke.Storage.KvFileStore"/>, which takes its folder as a constructor
+/// argument; this is the process-wide instance over &lt;workspace&gt;\data, so callers keep using KvStore directly.
+/// </summary>
 public static class KvStore
 {
-    private static readonly string Dir = Path.Combine(AppDir.Root, "data");
-    private static readonly object Lock = new();
-    // Files that All() could not read. Writes to them are refused, so an in-memory copy that never saw the file cannot replace it.
-    // Kept until the process restarts, because a later read would not tell whether a page that loaded without the file is still open.
-    private static readonly HashSet<string> Unreadable = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Smoke.Storage.KvFileStore Store = new(Path.Combine(AppDir.Root, "data"));
 
-    // In-memory copy of every readable file, keyed by file name without extension. Loaded once; writes keep it current.
-    private sealed record Entry(string Text, string Tag, JsonElement Value);
-    private static Dictionary<string, Entry>? _map;
+    public static Dictionary<string, JsonElement> All() => Store.All();
 
-    private static string NameFor(string key)
-    {
-        var safe = new string(key.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_').ToArray());
-        if (safe.Length == 0 || safe.Length > 100) throw new ArgumentException("Invalid key.");
-        return safe;
-    }
+    public static (JsonElement Value, string Tag) Get(string key) => Store.Get(key);
 
-    private static string PathFor(string key) => Path.Combine(Dir, NameFor(key) + ".json");
+    public static string Put(string key, JsonElement value) => Store.Put(key, value);
 
-    public static Dictionary<string, JsonElement> All()
-    {
-        lock (Lock)
-            return Map().ToDictionary(kv => kv.Key, kv => kv.Value.Value);
-    }
+    public static string PutIfMatch(string key, JsonElement value, string tag) => Store.PutIfMatch(key, value, tag);
 
-    /// <summary>Reads every file once. Unparseable files are set aside; unreadable ones are marked so writes to them are refused.</summary>
-    private static Dictionary<string, Entry> Map()
-    {
-        if (_map is not null) return _map;
-        var map = new Dictionary<string, Entry>();
-        if (Directory.Exists(Dir))
-        {
-            foreach (var f in Directory.GetFiles(Dir, "*.json"))
-            {
-                try
-                {
-                    var text = File.ReadAllText(f);
-                    map[Path.GetFileNameWithoutExtension(f)] = new Entry(text, Tag(text), Parse(text));
-                }
-                catch (JsonException) { JsonFile.SetAside(f); }
-                catch { Unreadable.Add(Path.GetFullPath(f)); } // locked or unreadable right now
-            }
-        }
-        _map = map;
-        return map;
-    }
+    public static void Remove(string key) => Store.Remove(key);
 
-    /// <summary>Keeps the in-memory copy in step with a file just written. Text that does not parse is dropped, so Get reads the file as before.</summary>
-    private static void Remember(string key, string text)
-    {
-        var name = NameFor(key);
-        try { Map()[name] = new Entry(text, Tag(text), Parse(text)); }
-        catch (JsonException) { Map().Remove(name); }
-    }
-
-    /// <summary>Stores the value and returns its version tag.</summary>
-    public static string Put(string key, JsonElement value)
-    {
-        lock (Lock)
-        {
-            var path = PathFor(key);
-            RefuseIfUnreadable(key, path);
-            var text = value.GetRawText();
-            JsonFile.WriteAtomic(path, text);
-            Remember(key, text);
-            return Tag(text);
-        }
-    }
-
-    /// <summary>Returns the stored value (null when absent) and a version tag that changes whenever the stored text changes.</summary>
-    public static (JsonElement Value, string Tag) Get(string key)
-    {
-        lock (Lock)
-        {
-            if (Map().TryGetValue(NameFor(key), out var hit)) return (hit.Value, hit.Tag);
-            var path = PathFor(key);
-            var text = File.Exists(path) ? File.ReadAllText(path) : null;
-            if (text is null) return (Parse(null), Tag(null));
-            try { return (Parse(text), Tag(text)); }
-            catch (JsonException) { JsonFile.SetAside(path); return (Parse(null), Tag(null)); }
-        }
-    }
-
-    /// <summary>Writes only if the stored text still has the version the caller read, and returns the new version tag. Otherwise throws <see cref="KvConflictException"/>.</summary>
-    public static string PutIfMatch(string key, JsonElement value, string tag)
-    {
-        lock (Lock)
-        {
-            var path = PathFor(key);
-            RefuseIfUnreadable(key, path);
-            var current = File.Exists(path) ? File.ReadAllText(path) : null;
-            if (!string.Equals(Tag(current), tag, StringComparison.OrdinalIgnoreCase)) throw new KvConflictException();
-            var text = value.GetRawText();
-            JsonFile.WriteAtomic(path, text);
-            Remember(key, text);
-            return Tag(text);
-        }
-    }
-
-    /// <summary>Deletes the stored value. Does nothing when the key is absent.</summary>
-    public static void Remove(string key)
-    {
-        lock (Lock)
-        {
-            var path = PathFor(key);
-            RefuseIfUnreadable(key, path);
-            if (File.Exists(path)) File.Delete(path);
-            Map().Remove(NameFor(key));
-        }
-    }
-
-    /// <summary>Read-modify-write under the store lock. The callback gets the stored text (null when absent) and returns the new text, or null to leave the file unchanged.</summary>
-    public static void Update(string key, Func<string?, string?> change)
-    {
-        lock (Lock)
-        {
-            var path = PathFor(key);
-            RefuseIfUnreadable(key, path);
-            var current = File.Exists(path) ? File.ReadAllText(path) : null;
-            var next = change(current);
-            if (next is not null)
-            {
-                JsonFile.WriteAtomic(path, next);
-                Remember(key, next);
-            }
-        }
-    }
-
-    private static void RefuseIfUnreadable(string key, string path)
-    {
-        if (Unreadable.Contains(Path.GetFullPath(path)))
-            throw new KvUnavailableException($"'{key}' could not be read when Smoke started, so it is not saved. Close any program that has the file open, then restart Smoke.");
-    }
-
-    private static string Tag(string? text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? "")));
-
-    private static JsonElement Parse(string? text)
-    {
-        using var doc = JsonDocument.Parse(text ?? "null");
-        return doc.RootElement.Clone();
-    }
+    public static void Update(string key, Func<string?, string?> change) => Store.Update(key, change);
 }
 
 public sealed class KvConflictException : Exception
