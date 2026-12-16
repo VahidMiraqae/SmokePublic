@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.IO;
 
 namespace Smoke.Services;
 
@@ -59,8 +58,7 @@ public static class ToastService
         }
         catch (Exception ex)
         {
-            try { File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "error.log"), $"{DateTime.Now}: {ex.Message}\n"); }
-            catch { }
+            try { ErrorLog.Write("toast", ex); } catch { }
         }
     }
 
