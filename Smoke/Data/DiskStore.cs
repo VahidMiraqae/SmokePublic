@@ -19,6 +19,16 @@ public static class DiskStore
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    // The cleared-folder log is append-only and the page reads only its newest lines, so the file is trimmed once it
+    // gets large: the newest MaxChanges records are kept. Trimming renumbers the ids (they are line numbers), which the
+    // page only uses to key a row.
+    private const int MaxChanges = 500;
+    private const long TrimOverBytes = 256 * 1024;
+
+    // One record per line, unlike sizes.json: Changes() reads the file line by line, so an indented record can never
+    // be parsed back. sizes.json keeps its indentation because the whole file is read at once.
+    private static readonly JsonSerializerOptions LineJson = new(JsonSerializerDefaults.Web);
+
     private static string Folder
     {
         get
@@ -58,9 +68,30 @@ public static class DiskStore
         lock (Gate)
         {
             var change = new Change(0, DateTime.Now, what, detail);
-            var line = JsonSerializer.Serialize(change, Json) + Environment.NewLine;
-            try { File.AppendAllText(ChangesPath, line); }
+            var line = JsonSerializer.Serialize(change, LineJson) + Environment.NewLine;
+            try
+            {
+                File.AppendAllText(ChangesPath, line);
+                Trim();
+            }
             catch (IOException) { }
+        }
+    }
+
+    /// <summary>Rewrites the log with only its newest lines, but only once it has grown worth the rewrite. Best
+    /// effort: the records it keeps are all the page ever reads, so a trim that fails only delays the cleanup.</summary>
+    private static void Trim()
+    {
+        try
+        {
+            if (new FileInfo(ChangesPath).Length <= TrimOverBytes) return;
+            var lines = File.ReadAllLines(ChangesPath);
+            if (lines.Length <= MaxChanges) return;
+            JsonFile.WriteAtomic(ChangesPath, string.Join(Environment.NewLine, lines[^MaxChanges..]) + Environment.NewLine);
+        }
+        catch (Exception ex)
+        {
+            Smoke.Services.ErrorLog.WriteOnce("DiskLogTrim", ex);
         }
     }
 
