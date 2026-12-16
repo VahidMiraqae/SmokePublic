@@ -1,0 +1,197 @@
+using System.IO;
+using System.Text.Json;
+using Smoke.Data;
+using Smoke.Storage;
+using Xunit;
+
+namespace Smoke.Tests;
+
+/// <summary>
+/// The contract the key/value store has to keep, whatever it is stored in: the stored text comes back byte for byte,
+/// its tag is the hash of that text and changes only when the text changes, a write with a stale tag is refused, and
+/// a file that cannot be parsed is set aside instead of overwritten. Smoke's sync and the browser's If-Match both
+/// compare these tags, so the tests are written against the text and the tag, not against the file layout.
+/// </summary>
+public class KvFileStoreTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "smoke-kv-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly KvFileStore _store;
+
+    public KvFileStoreTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _store = new KvFileStore(_dir);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+    }
+
+    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+
+    private string FileFor(string key) => Path.Combine(_dir, key + ".json");
+
+    [Fact]
+    public void Put_then_Get_returns_the_same_text()
+    {
+        const string text = """{"items":[{"id":"a","text":"buy milk","due":"2026-01-01"}]}""";
+        var tag = _store.Put("smoke.todos", Json(text));
+
+        var (value, readTag) = _store.Get("smoke.todos");
+
+        Assert.Equal(text, value.GetRawText());
+        Assert.Equal(tag, readTag);
+        Assert.Equal(KvFileStore.Tag(text), tag);
+    }
+
+    [Fact]
+    public void A_key_that_was_never_written_reads_as_null_with_the_empty_text_tag()
+    {
+        var (value, tag) = _store.Get("smoke.never");
+
+        Assert.Equal(JsonValueKind.Null, value.ValueKind);
+        Assert.Equal(KvFileStore.Tag(null), tag);
+    }
+
+    [Fact]
+    public void The_tag_changes_when_the_text_changes_and_not_when_the_same_text_is_written_again()
+    {
+        var first = _store.Put("smoke.timers", Json("""[{"id":"a","total":60}]"""));
+        var same = _store.Put("smoke.timers", Json("""[{"id":"a","total":60}]"""));
+        var other = _store.Put("smoke.timers", Json("""[{"id":"a","total":90}]"""));
+
+        Assert.Equal(first, same);
+        Assert.NotEqual(first, other);
+    }
+
+    [Fact]
+    public void PutIfMatch_refuses_a_write_over_a_change_it_did_not_see()
+    {
+        var stale = _store.Put("smoke.snippets", Json("""[{"id":"a"}]"""));
+        _store.Put("smoke.snippets", Json("""[{"id":"a"},{"id":"b"}]""")); // another window saved first
+
+        Assert.Throws<KvConflictException>(() =>
+            _store.PutIfMatch("smoke.snippets", Json("""[{"id":"a"},{"id":"c"}]"""), stale));
+
+        // The value that won is still the stored one.
+        Assert.Equal("""[{"id":"a"},{"id":"b"}]""", _store.Get("smoke.snippets").Value.GetRawText());
+    }
+
+    [Fact]
+    public void PutIfMatch_writes_when_the_caller_holds_the_current_tag()
+    {
+        var tag = _store.Put("smoke.snippets", Json("""[{"id":"a"}]"""));
+        var next = _store.PutIfMatch("smoke.snippets", Json("""[{"id":"a"},{"id":"b"}]"""), tag);
+
+        Assert.Equal("""[{"id":"a"},{"id":"b"}]""", _store.Get("smoke.snippets").Value.GetRawText());
+        Assert.Equal(KvFileStore.Tag("""[{"id":"a"},{"id":"b"}]"""), next);
+    }
+
+    [Fact]
+    public void Update_receives_the_stored_text_and_null_leaves_the_file_alone()
+    {
+        var tag = _store.Put("smoke.lan", Json("""{"sections":["todos"]}"""));
+
+        _store.Update("smoke.lan", current => current!.Replace("todos", "notes"));
+        Assert.Equal("""{"sections":["notes"]}""", _store.Get("smoke.lan").Value.GetRawText());
+
+        _store.Update("smoke.lan", _ => null);
+        Assert.Equal("""{"sections":["notes"]}""", _store.Get("smoke.lan").Value.GetRawText());
+
+        // A key with no file reaches the callback as null.
+        string? seen = "not null";
+        _store.Update("smoke.missing", current => { seen = current; return null; });
+        Assert.Null(seen);
+    }
+
+    [Fact]
+    public void All_lists_every_readable_key()
+    {
+        _store.Put("smoke.a", Json("""{"n":1}"""));
+        _store.Put("smoke.b", Json("""{"n":2}"""));
+
+        var all = _store.All();
+
+        Assert.Equal(new[] { "smoke.a", "smoke.b" }, all.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal("""{"n":2}""", all["smoke.b"].GetRawText());
+    }
+
+    [Fact]
+    public void Remove_deletes_the_file_and_a_second_remove_does_nothing()
+    {
+        _store.Put("smoke.stopwatches", Json("[]"));
+        _store.Remove("smoke.stopwatches");
+
+        Assert.False(File.Exists(FileFor("smoke.stopwatches")));
+        Assert.Equal(JsonValueKind.Null, _store.Get("smoke.stopwatches").Value.ValueKind);
+        _store.Remove("smoke.stopwatches");
+        Assert.DoesNotContain("smoke.stopwatches", _store.All().Keys);
+    }
+
+    [Fact]
+    public void A_second_store_over_the_same_folder_reads_what_the_first_wrote()
+    {
+        _store.Put("smoke.clocks.zones", Json("""["Europe/London"]"""));
+
+        var reopened = new KvFileStore(_dir);
+
+        Assert.Equal("""["Europe/London"]""", reopened.Get("smoke.clocks.zones").Value.GetRawText());
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_is_never_written_over() // the source of the server's 423
+    {
+        var path = FileFor("smoke.usage");
+        File.WriteAllText(path, """{"five":{"used":40}}""");
+
+        // Held without sharing, so the store cannot read it when it loads the folder.
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            _store.All(); // loads the folder and records the file as unreadable
+
+            Assert.Throws<KvUnavailableException>(() => _store.Put("smoke.usage", Json("""{"five":{"used":60}}""")));
+            Assert.Throws<KvUnavailableException>(() => _store.Remove("smoke.usage"));
+        }
+
+        // The bytes on disk are still the ones the store could not read.
+        Assert.Equal("""{"five":{"used":40}}""", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Text_that_does_not_parse_is_set_aside_rather_than_replaced()
+    {
+        var path = FileFor("smoke.prayer");
+        File.WriteAllText(path, "{ this is not json");
+
+        var (value, tag) = _store.Get("smoke.prayer");
+
+        Assert.Equal(JsonValueKind.Null, value.ValueKind);
+        Assert.Equal(KvFileStore.Tag(null), tag);
+        Assert.False(File.Exists(path));
+        Assert.Single(Directory.GetFiles(_dir, "smoke.prayer.json.corrupt-*"));
+    }
+
+    [Theory]
+    [InlineData("smoke.http.saved")]
+    [InlineData("smoke-topbar")]
+    [InlineData("a.b_c-1")]
+    public void A_key_that_needs_no_cleaning_is_the_file_name(string key)
+    {
+        _store.Put(key, Json("[]"));
+
+        Assert.True(File.Exists(Path.Combine(_dir, key + ".json")));
+        Assert.Equal("[]", _store.Get(key).Value.GetRawText());
+    }
+
+    [Fact]
+    public void An_unsafe_character_in_a_key_becomes_an_underscore_and_an_empty_key_is_refused()
+    {
+        _store.Put("bad/key/../name", Json("[]"));
+
+        Assert.Single(Directory.GetFiles(_dir, "*.json"));
+        Assert.True(File.Exists(Path.Combine(_dir, "bad_key_.._name.json")));
+        Assert.Throws<ArgumentException>(() => _store.Put("", Json("[]")));
+        Assert.Throws<ArgumentException>(() => _store.Put(new string('x', 101), Json("[]")));
+    }
+}
