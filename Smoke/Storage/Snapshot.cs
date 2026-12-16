@@ -38,13 +38,24 @@ public static class Snapshot
     /// </summary>
     private const string PartialSuffix = ".partial";
 
-    /// <summary>When a database cannot be read: the reason, which is worth a line in the error log.</summary>
-    public static IEnumerable<string> UnreadableDatabases(string dir)
+    /// <summary>
+    /// When a database cannot be read: the reason, which is worth a line in the error log. Folders the snapshot does
+    /// not copy (browser profiles, regenerable caches, the backups and other workspaces) are not checked either - a
+    /// program's own working files being locked is not damage to Smoke's data.
+    /// </summary>
+    public static IEnumerable<string> UnreadableDatabases(string dir, IEnumerable<string>? skipDirs = null,
+        IEnumerable<string>? skipNames = null)
     {
         if (!Directory.Exists(dir)) yield break;
+        var skip = (skipDirs ?? []).Select(Path.GetFullPath).ToList();
+        var caches = (skipNames ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.GetFiles(dir, "*.db", SearchOption.AllDirectories))
+        {
+            if (skip.Any(ancestor => IsUnder(file, ancestor))) continue;
+            if (IsCacheFile(Path.GetRelativePath(dir, file), caches)) continue;
             if (Check(file) is { } reason)
                 yield return Path.GetFileName(file) + ": " + reason;
+        }
     }
 
     /// <summary>Where the record of the last snapshot run lives, and where "when did it last run" is read from.</summary>
@@ -248,7 +259,11 @@ public static class Snapshot
             var answer = Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture);
             return string.Equals(answer, "ok", StringComparison.OrdinalIgnoreCase) ? null : answer;
         }
-        catch (SqliteException ex) { return ex.Message; }
+        catch (SqliteException ex)
+        {
+            // BUSY (5) and LOCKED (6) mean somebody else holds the file, not that it lost pages - say which it is.
+            return ex.SqliteErrorCode is 5 or 6 ? "in use by another program, not checked: " + ex.Message : ex.Message;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }
 

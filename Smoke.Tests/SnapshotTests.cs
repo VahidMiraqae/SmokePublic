@@ -117,6 +117,19 @@ public class SnapshotTests : IDisposable
     }
 
     [Fact]
+    public void A_database_in_a_folder_the_snapshot_skips_is_not_checked()
+    {
+        // A browser profile holds databases another program has locked; being locked is not damage to Smoke's data.
+        File.WriteAllText(Path.Combine(_data, "broken.db"), "this is not a database");
+        var profile = Path.Combine(_data, "WebView2", "EBWebView", "Default");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(Path.Combine(profile, "declarative_performance_observer.db"), "this is not a database");
+
+        Assert.Single(Snapshot.UnreadableDatabases(_data, null, ["WebView2"]).ToList());
+        Assert.Equal(2, Snapshot.UnreadableDatabases(_data).Count()); // without the skip list, as it used to be
+    }
+
+    [Fact]
     public void Only_the_newest_snapshots_are_kept()
     {
         File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
