@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using Microsoft.Extensions.Hosting;
 using Smoke.Data;
@@ -45,27 +44,26 @@ public sealed class WorkspaceSnapshot : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (Due()) Take(stoppingToken);
+            if (Due(Folder())) Take(stoppingToken);
             try { await Task.Delay(CheckEvery, stoppingToken); } catch (OperationCanceledException) { return; }
         }
     }
 
-    /// <summary>True when the last snapshot is older than a day, or there has never been one.</summary>
-    private static bool Due()
+    private static string Folder() =>
+        Snapshot.FolderFor(DataWorkspaces.LocalBasePath, DataWorkspaces.ActiveId);
+
+    /// <summary>True when the last completed snapshot is older than a day, or there never was one.</summary>
+    private static bool Due(string folder)
     {
-        var last = File.Exists(Marker)
-            ? DateTime.TryParse(File.ReadAllText(Marker), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
-                ? parsed
-                : DateTime.MinValue
-            : DateTime.MinValue;
-        return DateTime.UtcNow - last >= TimeSpan.FromHours(20);
+        var last = Snapshot.LastRunUtc(folder);
+        return last is null || DateTime.UtcNow - last.Value >= TimeSpan.FromHours(20);
     }
 
     private static void Take(CancellationToken cancel)
     {
         try
         {
-            var folder = Snapshot.FolderFor(DataWorkspaces.LocalBasePath, DataWorkspaces.ActiveId);
+            var folder = Folder();
             if (!EnoughSpace(folder)) return;
 
             // The default workspace's folder holds every other workspace, and all of them sit inside the shared
@@ -87,14 +85,13 @@ public sealed class WorkspaceSnapshot : BackgroundService
             if (result.Skipped.Count > 0)
                 ErrorLog.Write("WorkspaceSnapshot", $"{result.Skipped.Count} file(s) could not be read: {string.Join(", ", result.Skipped.Take(10))}");
 
-            File.WriteAllText(Marker, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            // Written last, and only for a copy that finished: it is both the schedule's memory and what the app
+            // shows as "the last copy".
+            Snapshot.WriteMarker(folder, result.Folder, result.UnreadableDatabases.Count, result.Skipped.Count);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ErrorLog.Write("WorkspaceSnapshot", ex); }
     }
-
-    private static string Marker => Path.Combine(
-        Snapshot.FolderFor(DataWorkspaces.LocalBasePath, DataWorkspaces.ActiveId), "last.txt");
 
     private static bool EnoughSpace(string folder)
     {

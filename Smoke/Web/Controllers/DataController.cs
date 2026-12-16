@@ -88,6 +88,31 @@ public class DataController : ControllerBase
         return Ok(new { ok = true, keys = file.Data.Count, notes = file.Notes.Count, shortcuts = file.Shortcuts.Count - skipped });
     }
 
+    /// <summary>
+    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, and every copy still on
+    /// disk. Restore is by hand - copy the folder back over the workspace - so this only has to say what exists.
+    /// </summary>
+    [HttpGet("/api/backup/snapshots")]
+    public IActionResult Snapshots()
+    {
+        var folder = Smoke.Storage.Snapshot.FolderFor(DataWorkspaces.LocalBasePath, DataWorkspaces.ActiveId);
+        return Ok(new
+        {
+            folder,
+            last = Smoke.Storage.Snapshot.LastRun(folder),
+            copies = Smoke.Storage.Snapshot.Copies(folder)
+                .Select(c => new
+                {
+                    folder = c.Folder,
+                    takenAtUtc = c.TakenAt,
+                    bytes = c.Bytes,
+                    files = c.Files,
+                    unreadableFiles = c.UnreadableFiles,
+                    unreadableDatabases = c.UnreadableDatabases,
+                }),
+        });
+    }
+
     // --- notification history ---
     [HttpGet("/api/notifications")]
     public IActionResult Notifications() => Ok(new { items = NotificationLog.All() });

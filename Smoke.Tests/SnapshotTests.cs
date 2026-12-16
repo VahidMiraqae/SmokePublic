@@ -155,8 +155,10 @@ public class SnapshotTests : IDisposable
         Snapshot.Take(parent, new[] { ("self", _data) }, keep: 3, skipDirs: new[] { parent });
         var second = Snapshot.Take(parent, new[] { ("self", _data) }, keep: 3, skipDirs: new[] { parent });
 
+        // Each completed copy carries its own info.json record; everything else in it is a copied file.
         var copied = Directory.GetFiles(second.Folder, "*", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(second.Folder, f))
+            .Where(f => f != "info.json")
             .ToArray();
 
         Assert.Equal(new[] { Path.Combine("self", "smoke.a.json") }, copied);
@@ -175,6 +177,75 @@ public class SnapshotTests : IDisposable
         Assert.Equal("a file that happens to be called Hosts",
             File.ReadAllText(Path.Combine(result.Folder, "data", "notes", "Hosts")));
         Assert.False(File.Exists(Path.Combine(result.Folder, "data", "Hosts", "8080", "app.dll")));
+    }
+
+    [Fact]
+    public void The_last_completed_copy_is_recorded_and_the_copies_on_disk_are_listed_newest_first()
+    {
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1234");
+
+        Assert.Null(Snapshot.LastRunUtc(_backups));
+        Assert.Empty(Snapshot.Copies(_backups));
+
+        var first = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+        Snapshot.WriteMarker(_backups, first.Folder, 0, 0);
+        Thread.Sleep(1100); // folder names are second-precise
+        File.WriteAllText(Path.Combine(_data, "smoke.b.json"), "56789");
+        var second = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+        Snapshot.WriteMarker(_backups, second.Folder, 0, 0);
+
+        var last = Snapshot.LastRunUtc(_backups)!.Value;
+        Assert.True((DateTime.UtcNow - last).TotalMinutes < 1);
+
+        var listed = Snapshot.Copies(_backups);
+        Assert.Equal(2, listed.Count);
+        Assert.Equal(second.Folder, listed[0].Folder);
+        Assert.Equal(2, listed[0].Files); // the newer copy holds both json files
+        Assert.Equal(1, listed[1].Files); // the older one was taken before the second file existed
+        Assert.Equal(9, listed[0].Bytes); // "1234" and "56789", with nothing added on the way in
+    }
+
+    [Fact]
+    public void A_copy_that_never_finished_is_never_listed_as_one_of_the_copies()
+    {
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
+        var taken = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+
+        Directory.CreateDirectory(Path.Combine(_backups, Snapshot.Stamp() + ".partial"));
+
+        Assert.Equal(1, Snapshot.Copies(_backups).Count);
+        Assert.Equal(taken.Folder, Snapshot.Copies(_backups)[0].Folder);
+    }
+
+    [Fact]
+    public void A_run_starts_from_empty_rather_than_from_a_half_copy_left_by_a_killed_run()
+    {
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
+        var stale = Path.Combine(_backups, Snapshot.Stamp() + ".partial");
+        Directory.CreateDirectory(stale);
+        File.WriteAllText(Path.Combine(stale, "something-left-behind.json"), "from the killed run");
+
+        var taken = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+
+        Assert.False(File.Exists(Path.Combine(taken.Folder, "something-left-behind.json")));
+        Assert.Empty(Directory.GetDirectories(_backups, "*.partial"));
+        Assert.Equal(1, Snapshot.Copies(_backups).Count);
+    }
+
+    [Fact]
+    public void A_copy_reports_what_the_run_recorded_about_it()
+    {
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1234");
+        MakeDatabase("smoke.db", 2);
+
+        Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+        var listed = Snapshot.Copies(_backups);
+
+        var copy = listed[0];
+        Assert.Equal(2, copy.Files); // the json file and the database
+        Assert.True(copy.Bytes > "1234".Length);
+        Assert.Equal(0, copy.UnreadableFiles);
+        Assert.Equal(0, copy.UnreadableDatabases);
     }
 
     [Fact]
