@@ -359,7 +359,7 @@ export default function FlowDesigner() {
           </div>
         </div>
 
-        {runResult && <RunResult summary={runResult} onOpen={() => navigate('/automation?tab=sessions')} />}
+        {runResult && <RunResult summary={runResult} onOpen={() => navigate(`/automation?tab=sessions&session=${runResult.sessionId}`)} />}
       </PageShell>
     </ResizablePage>
   )
@@ -546,8 +546,8 @@ function RunResult({ summary, onOpen }) {
             {counts.length > 0 ? ` · ${counts.join(' · ')}` : ''}
           </span>
           {summary.sessionId && (
-            // There is no page for one session; the Sessions tab already opens a session
-            // selected by id, so this jumps there rather than pretending to open a record.
+            // The Sessions tab opens the run named in ?session=, so this lands on the row
+            // for this run instead of a list where you have to find it.
             <button
               type="button"
               className="btn btn-secondary btn-sm"
