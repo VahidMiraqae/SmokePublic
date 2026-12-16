@@ -197,6 +197,40 @@ public class KvFileStoreTests : IDisposable
     }
 
     [Fact]
+    public void Text_that_does_not_parse_reads_as_absent_and_is_left_out_of_All()
+    {
+        // Same contract as KvSqliteStoreTests.An_unparsable_value_reads_as_absent_yet_stays_stored: the bytes are
+        // written by hand, because every write through the store parses the value first. ASCII, so Size is a byte
+        // count that cannot be argued about.
+        const string broken = "not json";
+        var path = FileFor("smoke.http.saved");
+        File.WriteAllText(path, broken);
+
+        // Until something reads it the item is still there: listed, measured, and readable as raw text for a copy.
+        Assert.Contains("smoke.http.saved", _store.Keys());
+        Assert.Equal(broken.Length, _store.Size("smoke.http.saved"));
+        Assert.Equal(broken, _store.StoredText("smoke.http.saved"));
+
+        // Reading it says there is nothing at all - no value, and the tag of nothing - so a page sees an empty item
+        // and sync never offers the section, never pushes "null" over the copy on GitHub.
+        var (value, tag) = _store.Get("smoke.http.saved");
+
+        Assert.Equal(JsonValueKind.Null, value.ValueKind);
+        Assert.Equal(KvKeys.Tag(null), tag);
+        Assert.DoesNotContain("smoke.http.saved", _store.All().Keys);
+
+        // The bytes themselves are never replaced: they are set aside under another name, and a later Put of valid
+        // JSON makes the key an ordinary, visible one again.
+        Assert.Single(Directory.GetFiles(_dir, "smoke.http.saved.json.corrupt-*"));
+        var put = _store.Put("smoke.http.saved", Json("""{"ok":true}"""));
+
+        Assert.Equal("""{"ok":true}""", _store.Get("smoke.http.saved").Value.GetRawText());
+        Assert.Equal(put, _store.Get("smoke.http.saved").Tag);
+        Assert.Contains("smoke.http.saved", _store.All().Keys);
+        Assert.Contains("smoke.http.saved", _store.Keys());
+    }
+
+    [Fact]
     public void A_file_that_cannot_be_read_is_never_written_over() // the source of the server's 423
     {
         var path = FileFor("smoke.usage");

@@ -242,22 +242,52 @@ public class KvSqliteStoreTests : IDisposable
     }
 
     [Fact]
-    public void Text_that_does_not_parse_reads_as_no_value_and_does_not_throw()
+    public void An_unparsable_value_reads_as_absent_yet_stays_stored()
     {
-        // Only a hand-edited row can look like this: every write goes through a parsed value.
-        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_db}");
-        connection.Open();
-        var insert = connection.CreateCommand();
-        insert.CommandText = "INSERT INTO kv (key, value, updated_at) VALUES ('smoke.http.saved', $v, $at)";
-        insert.Parameters.AddWithValue("$v", "not json");
-        insert.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
-        insert.ExecuteNonQuery();
+        // Same contract as KvFileStoreTests.Text_that_does_not_parse_reads_as_absent_and_is_left_out_of_All. The row
+        // is written by hand with its own SQL, because every write through the store parses the value first. The text
+        // is ASCII, so Size's byte count cannot be argued about.
+        const string broken = "not json";
+        StoredByHand("smoke.http.saved", broken);
 
+        // It is a stored item: listed, measured, and readable as raw text for a copy or a rename.
+        Assert.Contains("smoke.http.saved", _store.Keys());
+        Assert.Equal(broken.Length, _store.Size("smoke.http.saved"));
+        Assert.Equal(broken, _store.StoredText("smoke.http.saved"));
+
+        // Reading it says there is nothing at all - no value, and the tag of nothing - so a page sees an empty item
+        // and sync never offers the section, never pushes "null" over the copy on GitHub.
         var (value, tag) = _store.Get("smoke.http.saved");
 
         Assert.Equal(JsonValueKind.Null, value.ValueKind);
-        Assert.Equal(KvKeys.Tag("not json"), tag); // the tag still describes the stored text
-        Assert.Equal(JsonValueKind.Null, _store.All()["smoke.http.saved"].ValueKind);
+        Assert.Equal(KvKeys.Tag(null), tag);
+        Assert.DoesNotContain("smoke.http.saved", _store.All().Keys);
+
+        // A row is never set aside, rewritten or deleted by being read, so it is still listed and still measurable.
+        Assert.Equal(broken, _store.StoredText("smoke.http.saved"));
+        Assert.Contains("smoke.http.saved", _store.Keys());
+        Assert.Equal(broken.Length, _store.Size("smoke.http.saved"));
+
+        // A later Put of valid JSON replaces the text in place and makes the key visible again.
+        var put = _store.Put("smoke.http.saved", Json("""{"ok":true}"""));
+
+        Assert.Equal("""{"ok":true}""", _store.Get("smoke.http.saved").Value.GetRawText());
+        Assert.Equal(put, _store.Get("smoke.http.saved").Tag);
+        Assert.Contains("smoke.http.saved", _store.All().Keys);
+        Assert.Contains("smoke.http.saved", _store.Keys());
+    }
+
+    /// <summary>Puts text in the table straight from SQL, as a hand-edited database or a broken build would have.</summary>
+    private void StoredByHand(string key, string text)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_db}");
+        connection.Open();
+        var insert = connection.CreateCommand();
+        insert.CommandText = "INSERT INTO kv (key, value, updated_at) VALUES ($key, $value, $at)";
+        insert.Parameters.AddWithValue("$key", key);
+        insert.Parameters.AddWithValue("$value", text);
+        insert.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+        insert.ExecuteNonQuery();
     }
 
     [Fact]
