@@ -798,9 +798,8 @@ public sealed class DataSync
     /// <summary>Writes a workspace's sync settings before Smoke switches into it, so the first sync there already knows the account.</summary>
     private static void WriteConfigFor(string workspaceId, SyncConfig config)
     {
-        var dir = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data");
-        Directory.CreateDirectory(dir);
-        JsonFile.WriteAtomic(Path.Combine(dir, ConfigKey + ".json"), JsonSerializer.Serialize(Stored(config)));
+        using var store = Smoke.Storage.KvStores.Open(DataWorkspaces.LocalRootFor(workspaceId));
+        store.Put(ConfigKey, JsonSerializer.SerializeToElement(Stored(config)));
     }
 
     /// <summary>Clears what was last seen on each side for one workspace, so its next sync starts fresh. Its sections stay.</summary>
@@ -814,11 +813,17 @@ public sealed class DataSync
             SaveConfig(active);
             return;
         }
-        var path = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data", ConfigKey + ".json");
-        var stored = File.Exists(path) ? JsonSerializer.Deserialize<SyncConfig>(File.ReadAllText(path)) ?? new SyncConfig() : new SyncConfig();
+        // Read and written through the store of that workspace, which is what knows where its settings live. The text
+        // is read as it is kept, so a settings file that cannot be parsed is left where it is (the parse throws) rather
+        // than being replaced by an empty one. A workspace with no settings yet starts from an empty config, as before.
+        using var store = Smoke.Storage.KvStores.Open(DataWorkspaces.LocalRootFor(workspaceId));
+        var text = Smoke.Storage.KvStores.StoredText(store, ConfigKey);
+        var stored = text is null
+            ? new SyncConfig()
+            : JsonSerializer.Deserialize<SyncConfig>(JsonDocument.Parse(text).RootElement.GetRawText()) ?? new SyncConfig();
         stored.States = new();
         stored.LastSync = null;
-        WriteConfigFor(workspaceId, stored);
+        store.Put(ConfigKey, JsonSerializer.SerializeToElement(Stored(stored)));
     }
 
     private static void ResetAllSyncState()

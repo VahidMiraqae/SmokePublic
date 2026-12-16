@@ -130,6 +130,63 @@ public class KvFileStoreTests : IDisposable
     }
 
     [Fact]
+    public void Keys_is_empty_for_a_store_with_nothing_in_it()
+    {
+        Assert.Empty(_store.Keys());
+    }
+
+    [Fact]
+    public void Keys_lists_every_key_and_stops_listing_it_after_a_remove()
+    {
+        _store.Put("smoke.a", Json("""{"n":"abc"}"""));
+        _store.Put("smoke.b", Json("""{"n":"abc"}"""));
+
+        // Marker files beside the stored items are never keys.
+        File.WriteAllText(Path.Combine(_dir, ".imported-to-sqlite"), DateTime.UtcNow.ToString("O"));
+
+        Assert.Equal(new[] { "smoke.a", "smoke.b" }, _store.Keys().OrderBy(k => k, StringComparer.Ordinal).ToArray());
+
+        _store.Remove("smoke.a");
+        Assert.Equal(new[] { "smoke.b" }, _store.Keys().ToArray());
+    }
+
+    [Fact]
+    public void Size_of_a_key_that_was_never_written_is_zero()
+    {
+        Assert.Equal(0, _store.Size("smoke.never"));
+    }
+
+    [Fact]
+    public void Size_counts_the_bytes_stored_for_a_key()
+    {
+        _store.Put("smoke.sizes", Json("""{"n":"abc"}""")); // 11 ASCII bytes, exactly what was written
+
+        Assert.Equal(11, _store.Size("smoke.sizes"));
+
+        _store.Put("smoke.sizes", Json("""{"n":"abcd"}"""));
+        Assert.Equal(12, _store.Size("smoke.sizes"));
+    }
+
+    [Fact]
+    public void StoredText_reads_the_stored_text_without_parsing_it_or_setting_it_aside()
+    {
+        const string text = """{"b": 1, "a": [2, 3]}""";
+        _store.Put("smoke.raw", Json(text));
+
+        Assert.Equal(text, _store.StoredText("smoke.raw"));
+
+        // Text that does not parse stays where it is: a copy or a rename must not lose it.
+        var path = FileFor("smoke.broken");
+        File.WriteAllText(path, "{ this is not json");
+        Assert.Equal("{ this is not json", _store.StoredText("smoke.broken"));
+        Assert.True(File.Exists(path));
+        Assert.Empty(Directory.GetFiles(_dir, "smoke.broken.json.corrupt-*"));
+
+        Assert.Null(_store.StoredText("smoke.never"));
+        Assert.False(File.Exists(FileFor("smoke.never"))); // reading a missing key writes nothing
+    }
+
+    [Fact]
     public void A_second_store_over_the_same_folder_reads_what_the_first_wrote()
     {
         _store.Put("smoke.clocks.zones", Json("""["Europe/London"]"""));

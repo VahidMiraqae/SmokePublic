@@ -17,13 +17,12 @@ public static class KvStores
 {
     /// <summary>
     /// False keeps the key/value data in one JSON file per key, as it has always been. True reads and writes the same
-    /// workspace from <c>smoke.db</c> instead, importing the JSON folder the first time. It is off until the four
-    /// places that read &lt;workspace&gt;\data as files go through a store instead (workspace transfer, the legacy
-    /// AShort rename, and writing sync settings into a workspace that is not the one in use); with those behind this
-    /// factory, switching is this one line. Flipping it back is safe either way, because importing copies the files
-    /// rather than moving them.
+    /// workspace from <c>smoke.db</c> instead, importing the JSON folder the first time. Every place that used to read
+    /// &lt;workspace&gt;\data as files (workspace transfer, the legacy AShort rename, and writing sync settings into a
+    /// workspace that is not the one in use) now goes through <see cref="Open"/>, so switching is this one line.
+    /// Flipping it back is safe either way, because importing copies the files rather than moving them.
     /// </summary>
-    public const bool UseSqlite = false;
+    public static readonly bool UseSqlite = false;
 
     /// <summary>The database file of a workspace's key/value store.</summary>
     public static string DatabaseFor(string workspaceRoot) => KvSqliteStore.DatabaseFor(workspaceRoot);
@@ -49,5 +48,17 @@ public static class KvStores
             ErrorLog.Write("KvStore", ex);
             return new KvFileStore(dir);
         }
+    }
+
+    /// <summary>
+    /// The stored text of a key exactly as it is kept, without parsing it. Reading a value the usual way sets aside
+    /// text that cannot be parsed, which is right when the app is about to replace it and wrong when the caller only
+    /// wants to copy or rename the item - then the text has to survive the read untouched, tag and all.
+    /// </summary>
+    public static string? StoredText(this IKvStore store, string key)
+    {
+        string? text = null;
+        store.Update(key, current => { text = current; return null; }); // returning null writes nothing
+        return text;
     }
 }
