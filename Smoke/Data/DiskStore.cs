@@ -38,7 +38,9 @@ public static class DiskStore
         {
             if (!File.Exists(SizesPath)) return null;
             try { return JsonSerializer.Deserialize<Sizes>(File.ReadAllText(SizesPath), Json); }
-            catch (Exception ex) when (ex is IOException or JsonException) { return null; }
+            catch (IOException) { return null; } // locked or unreadable right now; a later read tries again
+            // Text that does not parse is set aside, so the write below cannot overwrite what is there.
+            catch (JsonException) { try { JsonFile.SetAside(SizesPath); } catch (IOException) { } return null; }
         }
     }
 
@@ -47,7 +49,7 @@ public static class DiskStore
         lock (Gate)
         {
             var sizes = new Sizes(DateTime.Now, items);
-            File.WriteAllText(SizesPath, JsonSerializer.Serialize(sizes, Json));
+            JsonFile.WriteAtomic(SizesPath, JsonSerializer.Serialize(sizes, Json));
         }
     }
 
