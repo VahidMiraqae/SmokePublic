@@ -202,6 +202,8 @@ export const dataApi = {
   putIfMatch: (key, value, tag) =>
     request(backends.smoke, `/api/data/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(value), headers: { 'If-Match': tag } }),
   importBackup: (file) => request(backends.smoke, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
+  // The copies Smoke keeps on this PC: when each was taken, how big it is, and what it had to leave out.
+  snapshots: () => request(backends.smoke, '/api/backup/snapshots'),
 }
 
 export const syncApi = {
