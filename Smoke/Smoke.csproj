@@ -51,6 +51,11 @@
     <ProjectReference Include="..\Svm.Common\Svm.Common.csproj" />
   </ItemGroup>
 
+  <!-- Smoke.Tests covers the storage helpers that are internal to this assembly (JsonFile, the store primitives). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Smoke.Tests" />
+  </ItemGroup>
+
 
   <!--
     In Release, build the React UI and refresh wwwroot. Runs before AssignTargetPaths

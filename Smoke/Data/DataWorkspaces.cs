@@ -40,6 +40,13 @@ public static class DataWorkspaces
     private static string LocalBase => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
 
+    /// <summary>
+    /// %LocalAppData%\Smoke: the root that holds every workspace's folder and the shared registry. Needed by anything
+    /// that works beside the workspaces rather than inside one - snapshots, for example, which must not be deleted
+    /// together with the workspace they were taken from.
+    /// </summary>
+    public static string LocalBasePath => LocalBase;
+
     private static string RegistryPath => Path.Combine(LocalBase, "workspaces.json");
 
     /// <summary>Local data root (%LocalAppData%\Smoke) of the active workspace.</summary>
@@ -228,6 +235,11 @@ public static class DataWorkspaces
             Save(reg);
             var folder = Path.Combine(LocalBase, "workspaces", id);
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+
+            // A workspace's snapshots are kept outside its folder so that deleting the workspace cannot destroy the
+            // copies that would let it be rebuilt. They still belong to that workspace, so they go with it.
+            var copies = Smoke.Storage.Snapshot.FolderFor(LocalBase, id);
+            if (Directory.Exists(copies)) Directory.Delete(copies, recursive: true);
         }
     }
 

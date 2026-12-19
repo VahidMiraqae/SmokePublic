@@ -93,6 +93,8 @@ export const smokeApi = {
   getTopbarNotify: () => request(backends.smoke, '/api/topbar/notify'),
   setTopbarNotify: (owner, enabled) =>
     request(backends.smoke, `/api/topbar/notify/${owner}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  setTopbarIcon: (key, enabled) =>
+    request(backends.smoke, `/api/topbar/hidden/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
 
 // --- Hoster client (runs on the Smoke backend) ---
@@ -148,6 +150,9 @@ export const workspacesApi = {
   remove: (w) => request(backends.smoke, '/api/workspaces/delete', { method: 'POST', body: workspaceBody(w) }),
   // remoteId: the GitHub workspace to merge into, or null to create a new one named after the workspace.
   link: (w, remoteId) => request(backends.smoke, '/api/workspaces/link', { method: 'POST', body: workspaceBody(w, { remoteId, name: w.name }) }),
+  transferItems: (from) => request(backends.smoke, `/api/workspaces/transfer?from=${encodeURIComponent(from)}`),
+  transfer: (from, keys, move) =>
+    request(backends.smoke, '/api/workspaces/transfer', { method: 'POST', body: JSON.stringify({ from, keys, move }) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---
@@ -197,6 +202,8 @@ export const dataApi = {
   putIfMatch: (key, value, tag) =>
     request(backends.smoke, `/api/data/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(value), headers: { 'If-Match': tag } }),
   importBackup: (file) => request(backends.smoke, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
+  // The copies Smoke keeps on this PC: when each was taken, how big it is, and what it had to leave out.
+  snapshots: () => request(backends.smoke, '/api/backup/snapshots'),
 }
 
 export const syncApi = {
@@ -381,6 +388,19 @@ export const shareApi = {
     `${backends.smoke.base}/api/share/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}${inline ? '&inline=true' : ''}`,
   zipUrl: (id, path) =>
     `${backends.smoke.base}/api/share/zip?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`,
+}
+
+// ShareIt: offering one item of this machine's data to another Smoke on the LAN. The offer itself travels over the
+// peer channel; this client only asks this machine to send, and answers the offers it was sent.
+export const shareItApi = {
+  state: () => request(backends.smoke, '/api/shareit/state'),
+  items: (moduleId) => request(backends.smoke, `/api/shareit/items?module=${encodeURIComponent(moduleId)}`),
+  send: (peerId, moduleId, itemId) =>
+    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId }) }),
+  accept: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
+  decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
+  install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),
+  forget: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/forget`, { method: 'POST' }),
 }
 
 // Uploads use XHR: FormData must not carry a JSON content type, and it reports progress.

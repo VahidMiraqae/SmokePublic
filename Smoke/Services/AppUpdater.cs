@@ -10,6 +10,9 @@ namespace Smoke.Services;
 
 public sealed record UpdateInfo(string Current, string? Latest, bool Available, string? ReleaseUrl);
 
+/// <summary>One published release, for the release notes list in Settings.</summary>
+public sealed record ReleaseNote(string Version, string? Title, string Body, string Url, string? PublishedAt);
+
 /// <summary>
 /// Checks the public SmokeReleases repo for a newer Smoke, downloads its zip, verifies the SHA256 from
 /// SHA256SUMS.txt, and replaces Smoke.exe after this process exits. A small PowerShell helper waits for
@@ -176,6 +179,37 @@ public static class AppUpdater
 
         var pageUrl = root.TryGetProperty("html_url", out var page) ? page.GetString() ?? "" : "";
         return new Release(Normalize(parsed), pageUrl, zipName, zipUrl, sumsUrl);
+    }
+
+    /// <summary>
+    /// The published releases, newest first, with the notes written on each one. Settings lists these under
+    /// Updates, so a user can see what a version changes before or after installing it. A tag that is not a
+    /// version number is skipped: it is not a Smoke release.
+    /// </summary>
+    public static async Task<IReadOnlyList<ReleaseNote>> NotesAsync(int take, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get,
+            $"https://api.github.com/repos/{Repo}/releases?per_page={Math.Clamp(take, 1, 20)}");
+        req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var res = await Http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        var notes = new List<ReleaseNote>();
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+            var tag = release.TryGetProperty("tag_name", out var tagEl) && tagEl.ValueKind == JsonValueKind.String
+                ? tagEl.GetString() ?? "" : "";
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var parsed)) continue;
+            notes.Add(new ReleaseNote(
+                Normalize(parsed).ToString(3),
+                release.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null,
+                release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() ?? "" : "",
+                release.TryGetProperty("html_url", out var page) && page.ValueKind == JsonValueKind.String ? page.GetString() ?? "" : "",
+                release.TryGetProperty("published_at", out var published) && published.ValueKind == JsonValueKind.String ? published.GetString() : null));
+        }
+        return notes;
     }
 
     private static async Task DownloadAsync(string url, string path, CancellationToken ct)

@@ -49,8 +49,10 @@ public sealed class WebHost : IAsyncDisposable
             sp => new Smoke.Search.Services.GoogleSearch(sp.GetRequiredService<Smoke.Search.Services.IInteractiveSearch>()));
         builder.Services.AddHostedService<Smoke.Turns.Services.TurnsIndicators>();
         builder.Services.AddSingleton<Smoke.Json.JsonFileStore>();
-        builder.Services.AddSingleton<Smoke.Shortcuts.ShortcutStore>();
-        builder.Services.AddSingleton<Smoke.Notes.NotesStore>();
+        var shortcuts = new Smoke.Shortcuts.ShortcutStore();
+        var notes = new Smoke.Notes.NotesStore();
+        builder.Services.AddSingleton(shortcuts);
+        builder.Services.AddSingleton(notes);
         builder.Services.AddSingleton<Smoke.Sync.DataSync>();
 
         // AI gateway dashboard. It reads the server over SSH only when the page asks.
@@ -70,6 +72,22 @@ public sealed class WebHost : IAsyncDisposable
         var game = new Smoke.Peers.GameFeature(peerIdentity, peerRegistry);
         builder.Services.AddSingleton(game);
         builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(game);
+
+        // ShareIt: one machine offers one item of its data to another, and nothing is added to the receiving machine
+        // until somebody there agrees. The modules are the places a shared copy can be written, so sharing another
+        // Smoke module through ShareIt means adding one of these three.
+        var shareitStore = new Smoke.ShareIt.ShareItStore();
+        builder.Services.AddSingleton(shareitStore);
+        var shareitModules = new Smoke.ShareIt.ShareModuleRegistry(new Smoke.ShareIt.IShareModule[]
+        {
+            new Smoke.ShareIt.NotesShareModule(notes),
+            new Smoke.ShareIt.ShortcutsShareModule(shortcuts),
+            new Smoke.ShareIt.InstallerShareModule(shareitStore),
+        });
+        builder.Services.AddSingleton(shareitModules);
+        var shareit = new Smoke.Peers.ShareItFeature(shareitStore, shareitModules, peerIdentity, peerRegistry);
+        builder.Services.AddSingleton(shareit);
+        builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(shareit);
         builder.Services.AddSingleton(sp => new Smoke.Peers.PeerServer(
             sp.GetRequiredService<Smoke.Peers.PeerIdentity>(),
             sp.GetServices<Smoke.Peers.IPeerFeature>()));
@@ -94,6 +112,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TriggerManager>());
         builder.Services.AddHostedService<LogCleaner>();
         builder.Services.AddHostedService<Smoke.Sync.SyncScheduler>();
+        builder.Services.AddHostedService<Smoke.Services.WorkspaceSnapshot>();
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly);

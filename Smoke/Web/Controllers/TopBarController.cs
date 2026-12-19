@@ -215,9 +215,9 @@ public class TopBarController : ControllerBase
     [HttpGet("/api/topbar/indicators")]
     public IActionResult List() => Ok(TopBarStore.Snapshot());
 
-    // Owners (sections) whose indicators are hidden from the top bar.
+    // Owners (sections) whose indicators are hidden from the top bar, and the single icons the user hid by right-clicking them.
     [HttpGet("/api/topbar/notify")]
-    public IActionResult GetNotify() => Ok(new { muted = TopBarStore.MutedOwners() });
+    public IActionResult GetNotify() => Ok(new { muted = TopBarStore.MutedOwners(), hidden = TopBarStore.HiddenIcons() });
 
     // Turns one owner's top bar indicators on or off. Enabled = true shows them.
     [HttpPut("/api/topbar/notify/{owner}")]
@@ -229,6 +229,20 @@ public class TopBarController : ControllerBase
         }
         TopBarStore.SetMuted(owner, !request.Enabled);
         return Ok(new { ok = true, muted = TopBarStore.MutedOwners() });
+    }
+
+    // Turns one top bar icon on or off, by its key. Hiding it normally happens by right-clicking the icon itself;
+    // this is how Settings gives it back.
+    [HttpPut("/api/topbar/hidden/{key}")]
+    public IActionResult SetHidden(string key, [FromBody] TopBarNotifyRequest request)
+    {
+        if (!KeyRule.IsMatch(key))
+        {
+            return BadRequest(new { ok = false, error = "Unknown indicator key." });
+        }
+        if (request.Enabled) TopBarStore.ShowIcon(key);
+        else TopBarStore.HideIcon(key);
+        return Ok(new { ok = true, hidden = TopBarStore.HiddenIcons() });
     }
 
     // Checks the key format, the token, and that the key belongs to the token's owner.

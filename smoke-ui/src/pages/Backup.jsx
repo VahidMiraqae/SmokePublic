@@ -6,6 +6,10 @@ import { useToast } from '../components/Toast.jsx'
 
 const when = (t) => (t ? new Date(t).toLocaleString() : 'never')
 
+const size = (bytes) => bytes >= 1048576
+  ? `${(bytes / 1048576).toFixed(1)} MB`
+  : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
 export default function Backup() {
   const toast = useToast()
   const input = useRef(null)
@@ -13,6 +17,11 @@ export default function Backup() {
   const [sync, setSync] = useState(null)
   const [passphrase, setPassphrase] = useState('')
   const [accounts, setAccounts] = useState(null)
+  const [copies, setCopies] = useState(null)
+
+  useEffect(() => {
+    dataApi.snapshots().then(r => setCopies(r.copies || [])).catch(() => setCopies([]))
+  }, [])
 
   useEffect(() => {
     syncApi.status().then(setSync).catch(err => toast(`GitHub sync: ${err.message}`, 'error'))
@@ -123,6 +132,36 @@ export default function Backup() {
       <p className="text-secondary" style={{ marginTop: 12 }}>
         Import replaces todos, timers, clocks, stopwatches and saved requests with the file’s copy, and adds notes and shortcuts that are not already here. The vault is not included in backups.
       </p>
+
+      {copies && (
+        <div className="section">
+          <div className="section-title">Copies on this PC</div>
+          {copies.length === 0 ? (
+            <p className="text-secondary">No copy has been made yet. Smoke takes one about a day after it starts, and keeps the newest few.</p>
+          ) : (
+            <>
+              <p className="text-secondary" style={{ marginBottom: 8 }}>
+                Smoke keeps recent copies of this workspace here, including its databases. The newest was taken {when(copies[0].takenAtUtc)}.
+              </p>
+              <div className="check-list">
+                {copies.map(c => (
+                  <div key={c.folder} className="flex-between">
+                    <span>
+                      {when(c.takenAtUtc)}
+                      <span className="check-hint">
+                        {c.files} file(s), {size(c.bytes)}
+                        {(c.unreadableFiles > 0 || c.unreadableDatabases > 0)
+                          ? ` · left out: ${c.unreadableFiles} file(s), ${c.unreadableDatabases} database(s)`
+                          : ''}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {sync && (
         <div className="section">

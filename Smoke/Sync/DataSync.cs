@@ -82,6 +82,7 @@ public sealed class DataSync
         ["smoke.topbar.align"] = ("Top bar shortcut position", "Whether pinned shortcuts sit at the left, centre or right of the top bar."),
         ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
         ["smoke.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
+        ["smoke.topbar.hidden"] = ("Hidden top bar icons", "Top bar icons hidden one at a time by right-clicking them."),
         ["smoke.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
         ["smoke.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
         ["smoke.smtp.profiles"] = ("SMTP profiles", "Saved SMTP profiles. Includes passwords."),
@@ -142,8 +143,12 @@ public sealed class DataSync
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey && !LocalOnly(k)))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is never synced.</summary>
-    public static bool LocalOnly(string section) => section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Sections that stay on this PC: the gallery's folders and albums, and the ShareIt history, which names the
+    /// machines on this LAN and what they were handed.
+    /// </summary>
+    public static bool LocalOnly(string section) =>
+        section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) || section == Smoke.ShareIt.ShareItStore.Key;
 
     /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
     public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";
@@ -797,9 +802,8 @@ public sealed class DataSync
     /// <summary>Writes a workspace's sync settings before Smoke switches into it, so the first sync there already knows the account.</summary>
     private static void WriteConfigFor(string workspaceId, SyncConfig config)
     {
-        var dir = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data");
-        Directory.CreateDirectory(dir);
-        JsonFile.WriteAtomic(Path.Combine(dir, ConfigKey + ".json"), JsonSerializer.Serialize(Stored(config)));
+        using var store = Smoke.Storage.KvStores.Open(DataWorkspaces.LocalRootFor(workspaceId));
+        store.Put(ConfigKey, JsonSerializer.SerializeToElement(Stored(config)));
     }
 
     /// <summary>Clears what was last seen on each side for one workspace, so its next sync starts fresh. Its sections stay.</summary>
@@ -813,11 +817,17 @@ public sealed class DataSync
             SaveConfig(active);
             return;
         }
-        var path = Path.Combine(DataWorkspaces.LocalRootFor(workspaceId), "data", ConfigKey + ".json");
-        var stored = File.Exists(path) ? JsonSerializer.Deserialize<SyncConfig>(File.ReadAllText(path)) ?? new SyncConfig() : new SyncConfig();
+        // Read and written through the store of that workspace, which is what knows where its settings live. The text
+        // is read as it is kept, so a settings file that cannot be parsed is left where it is (the parse throws) rather
+        // than being replaced by an empty one. A workspace with no settings yet starts from an empty config, as before.
+        using var store = Smoke.Storage.KvStores.Open(DataWorkspaces.LocalRootFor(workspaceId));
+        var text = Smoke.Storage.KvStores.StoredText(store, ConfigKey);
+        var stored = text is null
+            ? new SyncConfig()
+            : JsonSerializer.Deserialize<SyncConfig>(JsonDocument.Parse(text).RootElement.GetRawText()) ?? new SyncConfig();
         stored.States = new();
         stored.LastSync = null;
-        WriteConfigFor(workspaceId, stored);
+        store.Put(ConfigKey, JsonSerializer.SerializeToElement(Stored(stored)));
     }
 
     private static void ResetAllSyncState()

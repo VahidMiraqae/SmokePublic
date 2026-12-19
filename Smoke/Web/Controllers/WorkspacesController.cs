@@ -11,6 +11,9 @@ public sealed record WorkspaceNameRequest(string? Name);
 /// <summary>A workspace named by its local id, its GitHub id, or both. A row with no local id exists only on GitHub.</summary>
 public sealed record WorkspaceRequest(string? Id, string? RemoteId, string? Name);
 
+/// <summary>Items to copy (or move) out of one local workspace into the one in use.</summary>
+public sealed record WorkspaceTransferRequest(string? From, List<string>? Keys, bool Move);
+
 /// <summary>
 /// Data workspaces: one list for this PC and, when connected, the GitHub account. A workspace is a local set of Smoke
 /// data and, when linked, the same workspace in the GitHub repository. Switching restarts Smoke.
@@ -67,6 +70,28 @@ public class WorkspacesController : ControllerBase
     [HttpPost("/api/workspaces/link")]
     public Task<IActionResult> Link([FromBody] WorkspaceRequest r) =>
         Run(() => _sync.LinkAsync(r.Id ?? string.Empty, r.RemoteId, r.Name));
+
+    /// <summary>What can travel from another workspace into the one in use, with what Smoke calls each item.</summary>
+    [HttpGet("/api/workspaces/transfer")]
+    public IActionResult TransferItems([FromQuery] string from)
+    {
+        try
+        {
+            return Ok(new { items = WorkspaceTransfer.Items(from) });
+        }
+        catch (Exception ex) when (IsKnown(ex)) { return Failure(ex); }
+    }
+
+    /// <summary>Copies or moves the chosen items into the workspace in use, then restarts Smoke so its pages read them.</summary>
+    [HttpPost("/api/workspaces/transfer")]
+    public Task<IActionResult> Transfer([FromBody] WorkspaceTransferRequest r) =>
+        RunThenRestart(() =>
+        {
+            if (string.IsNullOrEmpty(r.From) || r.From == DataWorkspaces.ActiveId)
+                throw new InvalidOperationException("Choose a workspace to copy from, other than the one in use.");
+            WorkspaceTransfer.Transfer(r.From, r.Keys ?? new List<string>(), r.Move);
+            return Task.CompletedTask;
+        });
 
     /// <summary>Every local workspace, then the GitHub workspaces this PC has no local copy of.</summary>
     private async Task<object> StateAsync()
