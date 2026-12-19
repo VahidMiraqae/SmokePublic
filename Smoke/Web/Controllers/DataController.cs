@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using Smoke.Data;
 using Smoke.Notes;
@@ -7,6 +8,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Smoke.Web.Controllers;
 
 public sealed record VaultRequest(string? Name, string? Username, string? Url, string? Notes, string? Secret);
+
+/// <summary>One of this workspace's copies, named by the folder the snapshots list returned.</summary>
+public sealed record RestoreRequest(string? Folder);
 
 public sealed class BackupFile
 {
@@ -90,7 +94,7 @@ public class DataController : ControllerBase
 
     /// <summary>
     /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, and every copy still on
-    /// disk. Restore is by hand - copy the folder back over the workspace - so this only has to say what exists.
+    /// disk.
     /// </summary>
     [HttpGet("/api/backup/snapshots")]
     public IActionResult Snapshots()
@@ -111,6 +115,28 @@ public class DataController : ControllerBase
                     unreadableDatabases = c.UnreadableDatabases,
                 }),
         });
+    }
+
+    /// <summary>
+    /// Arms a restore of one copy for the next start, then restarts Smoke: the copy replaces the databases the running
+    /// app holds open, so it can only happen before they are opened. The folder is checked against the copies of the
+    /// workspace in use, so no other path can be asked for.
+    /// </summary>
+    [HttpPost("/api/backup/restore")]
+    public IActionResult Restore([FromBody] RestoreRequest r)
+    {
+        try
+        {
+            Smoke.Storage.PendingRestore.Arm(DataWorkspaces.ActiveId, r.Folder ?? string.Empty);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException
+            or IOException or UnauthorizedAccessException)
+        {
+            return BadRequest(new { error = new { message = ex.Message } });
+        }
+
+        App.RestartSmoke();
+        return Ok(new { restarting = true });
     }
 
     // --- notification history ---

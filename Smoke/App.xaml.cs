@@ -21,7 +21,12 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        // First: moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs.
+        // First: a restore the Backup page armed, before any store, WebView2 or Automation code has the data folders
+        // open - it replaces the workspace's files and databases, so it is only possible while nothing holds them. It
+        // also runs before the name migration below, which would otherwise have moved those folders already.
+        ApplyPendingRestore();
+
+        // Moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs.
         Smoke.Data.LegacyNameMigration.Run();
 
         ProtocolRegistration.Register();
@@ -90,6 +95,40 @@ public partial class App : System.Windows.Application
     }
 
     public TopBarWindow? TopBar { get; private set; }
+
+    /// <summary>
+    /// Carries out the restore the Backup page armed for the workspace in use, if there is one. The marker is cleared
+    /// before the work starts, so a copy that cannot be restored leaves restore-failed.json behind instead of making
+    /// every later start try the same copy again; Smoke then carries on with whatever data is on disk.
+    /// </summary>
+    private static void ApplyPendingRestore()
+    {
+        // A restore renames the workspace folders aside before the copy is written back into them, so a process killed or
+        // the PC losing power in between leaves a workspace folder missing with its data in a .before-restore-* folder
+        // beside it. That is repaired first, before another restore is attempted, so a half-empty workspace can never be
+        // the one a new restore reads or overwrites.
+        foreach (var root in new[] { Smoke.Data.DataWorkspaces.LocalRoot, Smoke.Data.DataWorkspaces.RoamingRoot })
+            foreach (var line in Smoke.Storage.Snapshot.RecoverInterruptedRestores(root))
+                ErrorLog.Write("PendingRestore", line);
+
+        if (Smoke.Storage.PendingRestore.Peek() is not { } copy) return;
+
+        Smoke.Storage.PendingRestore.Clear();
+        try
+        {
+            var result = Smoke.Storage.Snapshot.Restore(copy,
+                Smoke.Data.DataWorkspaces.LocalRoot, Smoke.Data.DataWorkspaces.RoamingRoot);
+
+            ErrorLog.Write("PendingRestore",
+                $"restored {result.CopyFolder}. The data it replaced is kept in " +
+                $"{result.LocalAside ?? "(no local data was there)"} and {result.RoamingAside ?? "(no roaming data was there)"}.");
+        }
+        catch (Exception ex)
+        {
+            Smoke.Storage.PendingRestore.MarkFailed(copy);
+            ErrorLog.Write("PendingRestore", ex);
+        }
+    }
 
     /// <summary>Starts a new Smoke process that takes over once this one has exited, then exits this one.</summary>
     public static void RestartSmoke()
