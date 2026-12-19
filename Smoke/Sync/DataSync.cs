@@ -73,6 +73,7 @@ public sealed class DataSync
         ["shortcuts"] = ("Shortcuts", "Shortcut links and their folders."),
         ["shortcuts.folders"] = ("Shortcut folders", "The folder names used on the Shortcuts page. Travel with the shortcuts."),
         ["shortcuts.deleted"] = ("Deleted shortcuts", "Shortcuts you deleted, so they stay deleted on the other PC too. Travel with the shortcuts."),
+        ["smoke.multitask"] = ("Multitask pages", "The Multitask page: which Smoke pages sit side by side in each of its layouts."),
         ["smoke.todos"] = ("Todos", "Todo lists and their reminders."),
         ["smoke.timers"] = ("Countdown timers", "Saved countdown timers."),
         ["smoke.stopwatches"] = ("Stopwatches", "Stopwatches and their laps."),
