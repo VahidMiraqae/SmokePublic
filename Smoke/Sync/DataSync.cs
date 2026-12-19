@@ -150,13 +150,14 @@ public sealed class DataSync
 
     /// <summary>
     /// The keys that name a place on this PC: the gallery's folder settings and albums, the top bar's place on the
-    /// screen, and the JSON page's list of opened files and its pins. They mean nothing in another workspace or on
-    /// another machine, so they are neither synced nor transferred. Everything is named exactly, because the other
-    /// <c>smoke.topbar.*</c> keys (muted owners, hidden icons, app tokens) do travel with a workspace.
+    /// screen, the JSON page's list of opened files and its pins, and the ShareIt history, which names the machines
+    /// on this LAN and what they were handed. They mean nothing in another workspace or on another machine, so they
+    /// are neither synced nor transferred. Everything is named exactly, because the other <c>smoke.topbar.*</c> keys
+    /// (muted owners, hidden icons, app tokens) do travel with a workspace.
     /// </summary>
     public static bool MachineLocal(string key) =>
         key.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) ||
-        key is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links";
+        key is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links" or Smoke.ShareIt.ShareItStore.Key;
 
     /// <summary>
     /// What the GitHub sync must not offer as a section of its own: either it belongs to this PC (<see

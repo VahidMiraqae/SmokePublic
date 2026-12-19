@@ -392,6 +392,19 @@ export const shareApi = {
     `${backends.smoke.base}/api/share/zip?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`,
 }
 
+// ShareIt: offering one item of this machine's data to another Smoke on the LAN. The offer itself travels over the
+// peer channel; this client only asks this machine to send, and answers the offers it was sent.
+export const shareItApi = {
+  state: () => request(backends.smoke, '/api/shareit/state'),
+  items: (moduleId) => request(backends.smoke, `/api/shareit/items?module=${encodeURIComponent(moduleId)}`),
+  send: (peerId, moduleId, itemId) =>
+    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId }) }),
+  accept: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
+  decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
+  install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),
+  forget: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/forget`, { method: 'POST' }),
+}
+
 // Uploads use XHR: FormData must not carry a JSON content type, and it reports progress.
 // `items` are { file, rel } pairs; rel is the picked folder path (webkitRelativePath or a
 // dropped entry's path), which tells the server which folder the file belongs to.

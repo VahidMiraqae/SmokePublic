@@ -901,3 +901,20 @@ tbody tr.running,
 .gw-cols-traffic { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) 70px 56px; }
 .gw-cols-operator { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; }
 .gw-cols-operator .btn { justify-self: end; align-self: center; }
+
+/* --- ShareIt --- */
+.shareit-compose { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; max-width: 900px; }
+.shareit-compose-action { display: flex; align-items: flex-end; }
+.shareit-list { display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
+.shareit-offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.shareit-offer.pending { border-color: var(--accent); background: var(--accent-soft); }
+.shareit-offer-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.shareit-offer-who { font-weight: 600; }
+.shareit-offer-meta { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.shareit-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shareit-tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.shareit-tag.error { color: var(--danger); border-color: var(--danger); }
+.shareit-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; text-align: center; }
+.shareit-error { margin-bottom: 12px; }
+.shareit-note { display: flex; align-items: center; gap: 6px; margin-top: 18px; }
+.shareit-note svg { width: 14px; height: 14px; }
