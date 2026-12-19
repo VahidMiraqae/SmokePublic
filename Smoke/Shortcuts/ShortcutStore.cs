@@ -90,9 +90,17 @@ public sealed class ShortcutStore
         }
     }
 
-    public Shortcut Add(Shortcut input)
+    public Shortcut Add(Shortcut input) => AddInternal(input, checkTargetExists: true);
+
+    /// <summary>
+    /// Adds a shortcut shared by another Smoke. Its target is normally on the other PC only, so the path
+    /// check Add does is skipped; the Run button reports a missing target instead.
+    /// </summary>
+    public Shortcut AddShared(Shortcut input) => AddInternal(input, checkTargetExists: false);
+
+    private Shortcut AddInternal(Shortcut input, bool checkTargetExists)
     {
-        Validate(input);
+        Validate(input, checkTargetExists);
         input.Id = Guid.NewGuid().ToString("N");
         input.UpdatedUtc = DateTime.UtcNow;
         Change(() => _items.Add(input));
@@ -199,7 +207,7 @@ public sealed class ShortcutStore
         Process.Start(psi)?.Dispose();
     }
 
-    private static void Validate(Shortcut s)
+    private static void Validate(Shortcut s, bool checkTargetExists = true)
     {
         s.Name = s.Name?.Trim() ?? string.Empty;
         s.Target = s.Target?.Trim().Trim('"') ?? string.Empty;
@@ -217,7 +225,7 @@ public sealed class ShortcutStore
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                 throw new InvalidOperationException("Links must be http or https.");
         }
-        else if (!File.Exists(s.Target) && !Directory.Exists(s.Target) && s.Kind == "open")
+        else if (checkTargetExists && !File.Exists(s.Target) && !Directory.Exists(s.Target) && s.Kind == "open")
         {
             throw new InvalidOperationException("Path not found.");
         }
