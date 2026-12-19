@@ -278,10 +278,10 @@ public static class Snapshot
             // The Default workspace's local root is the folder that holds every workspace's copies, so moving it aside
             // moved the copy being restored too. Look for it where it actually is now.
             var source = Rehome(copy, moved);
-            CopyInto(Path.Combine(source, "local"), localRoot);
-            CopyInto(Path.Combine(source, "roaming"), roamingRoot);
+            CopyInto(Path.Combine(source, "local"), localRoot, stamp);
+            CopyInto(Path.Combine(source, "roaming"), roamingRoot, stamp);
 
-            KeepCopiesWhereTheyWere(copy, moved);
+            KeepCopiesWhereTheyWere(moved);
             return new RestoreResult(copy, localAside, roamingAside);
         }
         catch (Exception ex)
@@ -363,42 +363,103 @@ public static class Snapshot
         return copy;
     }
 
-    // One labelled folder of the copy, into the live root it was taken from. Missing parents are created: the live root
-    // was renamed aside, so it starts empty.
-    private static void CopyInto(string from, string to)
+    /// <summary>
+    /// One labelled folder of the copy, into the live root it was taken from. Missing parents are created: the live root
+    /// was renamed aside, so it starts empty. The files go into a sibling staging folder and only the completed folder
+    /// is renamed onto the live path, so the live root either holds the whole copy or does not exist at all: copying
+    /// straight into it would leave a root that exists but is half-populated when the process is killed halfway, and
+    /// <see cref="RecoverInterruptedRestores"/> deliberately ignores a root that exists, so the half workspace would be
+    /// taken as the real one. A failed attempt leaves the live root missing, which the next start repairs from the
+    /// aside folder.
+    /// </summary>
+    private static void CopyInto(string from, string to, string stamp)
     {
-        // The workspace folder always exists after a restore, even when the copy held nothing for that root: a missing
-        // folder would look to the next start like a restore that was cut off, and it would move the old data back and
-        // undo the restore the user asked for.
-        Directory.CreateDirectory(to);
-        if (!Directory.Exists(from)) return; // the root did not exist when this copy was taken
-        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        var live = Path.GetFullPath(to);
+        var staging = $"{live}.restoring-{stamp}";
+        for (var attempt = 2; Directory.Exists(staging); attempt++) staging = $"{live}.restoring-{stamp}-{attempt}";
+        try
         {
-            if (IsSideFile(file)) continue; // a copy holds none, and a stale one beside a restored .db would undo it
-            var dest = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            File.Copy(file, dest, overwrite: true);
-        }
-    }
+            Directory.CreateDirectory(staging);
+            if (Directory.Exists(from)) // the root did not exist when this copy was taken
+                foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+                {
+                    if (IsSideFile(file)) continue; // a copy holds none, and a stale one beside a restored .db would undo it
+                    var dest = Path.Combine(staging, Path.GetRelativePath(from, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Copy(file, dest, overwrite: true);
+                }
 
-    // Puts the shared copies back under the rebuilt root. Only the Default workspace's root contains them; for any
-    // other workspace the backups folder is outside its roots and was never moved. A restore that cannot do this still
-    // restored the data, so the copies simply stay inside the aside folder that the result names.
-    private static void KeepCopiesWhereTheyWere(string copy, List<(string Original, string Aside)> moved)
-    {
-        foreach (var (original, aside) in moved)
+            // The workspace folder always exists after a restore, even when the copy held nothing for that root: a missing
+            // folder would look to the next start like a restore that was cut off, and it would move the old data back and
+            // undo the restore the user asked for.
+            Directory.Move(staging, live);
+        }
+        catch
         {
-            var backups = Path.Combine(original, "backups");
-            if (!IsUnder(copy, backups)) continue;
-            try { Directory.Move(Path.Combine(aside, "backups"), backups); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+            // Nothing half-written may sit where the workspace belongs: with the live root missing instead, the next
+            // start puts back the data this restore renamed aside.
+            Discard(staging);
+            throw;
         }
     }
 
     /// <summary>
-    /// Puts every aside folder back where it was, so a failed restore leaves the workspace with its data in place. The
-    /// half-written live root goes first: it only holds what this attempt copied. Returns where data had to be left
-    /// when a folder could not be put back, or null when everything went back.
+    /// What belongs to this PC rather than to one workspace, and therefore sits inside the Default workspace's local
+    /// root: the folder holding every other workspace's data, and the two files that say which workspaces this PC has
+    /// and that the old-name migration has already run. The copies of every workspace live in the backups folder, which
+    /// is why deleting a workspace cannot delete them. A copy leaves the folders out and carries an older version of the
+    /// files, so a restore must never let the copy decide what this PC has.
+    /// </summary>
+    private static readonly string[] PerPcFolders = ["backups", "workspaces"];
+
+    private static readonly string[] PerPcFiles = ["workspaces.json", "migration.json"];
+
+    /// <summary>
+    /// Puts back the parts of a moved root that describe this PC rather than the workspace being restored - see
+    /// <see cref="PerPcFolders"/>. Only the Default workspace's local root contains them; for any other workspace the
+    /// existence checks simply find nothing. Nothing is deleted and nothing is silently overwritten: when the copy
+    /// itself wrote a folder of the same name, the restore is refused and the rollback leaves the workspace as it was.
+    /// A move that the disk refuses (a folder held open) leaves that part inside the aside folder the result names.
+    /// </summary>
+    private static void KeepCopiesWhereTheyWere(List<(string Original, string Aside)> moved)
+    {
+        // Decided before anything is moved: a refusal partway would leave part of this PC's data in a live root that
+        // the rollback is about to delete.
+        var putBack = new List<(string From, string To, bool FromTheCopy)>();
+        foreach (var (original, aside) in moved)
+        {
+            foreach (var name in PerPcFolders)
+            {
+                if (!Directory.Exists(Path.Combine(aside, name))) continue;
+                if (Directory.Exists(Path.Combine(original, name)))
+                    throw new InvalidOperationException(
+                        $"The copy holds its own {name} folder, so the one this PC had in {aside} could not be put " +
+                        "back without overwriting it. Nothing was changed.");
+                putBack.Add((Path.Combine(aside, name), Path.Combine(original, name), FromTheCopy: false));
+            }
+
+            foreach (var name in PerPcFiles)
+            {
+                if (!File.Exists(Path.Combine(aside, name))) continue;
+                // What stands at the live path now is the older version the copy just wrote, and the copy still holds
+                // it, so this PC's current version wins and nothing is lost by moving it in.
+                putBack.Add((Path.Combine(aside, name), Path.Combine(original, name), FromTheCopy: true));
+            }
+        }
+
+        foreach (var (from, to, fromTheCopy) in putBack)
+            try
+            {
+                if (fromTheCopy) File.Move(from, to, overwrite: true);
+                else Directory.Move(from, to);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+    }
+
+    /// <summary>
+    /// Puts every aside folder back where it was, so a failed restore leaves the workspace with its data in place. A
+    /// half-written live root (one a copy step got as far as writing) goes first: it only holds what this attempt
+    /// copied. Returns where data had to be left when a folder could not be put back, or null when everything went back.
     /// </summary>
     private static string? Rollback(List<(string Original, string Aside)> moved)
     {

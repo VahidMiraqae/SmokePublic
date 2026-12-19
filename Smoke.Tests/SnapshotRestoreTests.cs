@@ -149,6 +149,110 @@ public class SnapshotRestoreTests : IDisposable
     }
 
     /// <summary>
+    /// The Default workspace's local root is also the folder that holds every other workspace's data, the copies, and
+    /// the two files that describe this PC rather than the workspace. A copy leaves the folders out and carries an older
+    /// version of the files, so a restore must put this PC's versions back instead of the copy's.
+    /// </summary>
+    [Fact]
+    public void A_restore_of_the_Default_workspace_keeps_the_other_workspaces_and_this_pc_list()
+    {
+        var baseDir = Path.Combine(_root, "Pc", "Smoke");
+        var backups = Path.Combine(baseDir, "backups", "default");
+        var other = Path.Combine(baseDir, "workspaces", "ws2", "local");
+        Directory.CreateDirectory(other);
+        Put(baseDir, "notes.json", "old");
+        Put(other, "keep.json", "untouched");
+        Put(baseDir, "workspaces.json", "old list");
+        Put(baseDir, "migration.json", "not yet run");
+
+        var copy = Snapshot.Take(backups, new[] { ("local", baseDir) }, keep: 3,
+            skipDirs: new[] { backups, Path.Combine(baseDir, "workspaces") }).Folder;
+
+        // The workspace moves on, and so does this PC: a copy of the workspace, a workspace created since, and the
+        // migration finished.
+        Put(baseDir, "notes.json", "new");
+        Put(baseDir, "workspaces.json", "new");
+        Put(baseDir, "migration.json", "done");
+
+        SqliteConnection.ClearAllPools();
+        Snapshot.Restore(copy, baseDir, _roaming);
+
+        // The workspace's own file is the one from the copy.
+        Assert.Equal("old", File.ReadAllText(Path.Combine(baseDir, "notes.json")));
+
+        // This PC's list of workspaces, its migration marker and the other workspaces' folders are the current ones.
+        // The old marker in the copy would otherwise run the name migration over the restored data again.
+        Assert.Equal("new", File.ReadAllText(Path.Combine(baseDir, "workspaces.json")));
+        Assert.Equal("done", File.ReadAllText(Path.Combine(baseDir, "migration.json")));
+        Assert.Equal("untouched", File.ReadAllText(Path.Combine(baseDir, "workspaces", "ws2", "local", "keep.json")));
+
+        // The list the Backup page showed still points at real copies, at the paths it named.
+        var stillThere = Assert.Single(Snapshot.Copies(backups));
+        Assert.Equal(copy, stillThere.Folder);
+    }
+
+    /// <summary>
+    /// The copy back cannot always finish: a file of the copy can be held by another program. What the failure leaves
+    /// behind is what matters - the live root either holds the whole workspace or does not exist at all. Writing the
+    /// copy straight into the live root left a root that existed with half the copy in it, which no later start can
+    /// tell apart from a finished workspace.
+    /// </summary>
+    [Fact]
+    public void A_restore_whose_copy_cannot_be_written_leaves_no_half_populated_root()
+    {
+        var parent = Path.GetDirectoryName(_local)!;
+        Put(_local, "notes.json", "live");
+        Put(_local, "keep.json", "live too");
+
+        var copy = Take();
+        // The workspace moves on after the copy was taken: a restore that fails must not quietly drop this file, and a
+        // half-written root is exactly how it would drop it.
+        Put(_local, "added-after.json", "newer than the copy");
+
+        SqliteConnection.ClearAllPools();
+        IOException failure;
+        using (var held = new FileStream(Path.Combine(copy, "local", "notes.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+            failure = Assert.Throws<IOException>(() => Snapshot.Restore(copy, _local, _roaming));
+
+        Assert.Contains("notes.json", failure.Message);
+
+        // Nothing half-written was left where the workspace belongs, and the folder it was being written into is gone.
+        Assert.Empty(Directory.GetDirectories(parent, "local.restoring-*"));
+
+        // The workspace is the whole one it was: the rollback put back the folder the restore had renamed aside, and
+        // nothing from the copy stands in it.
+        Assert.Equal("live", File.ReadAllText(Path.Combine(_local, "notes.json")));
+        Assert.Equal("live too", File.ReadAllText(Path.Combine(_local, "keep.json")));
+        Assert.Equal("newer than the copy", File.ReadAllText(Path.Combine(_local, "added-after.json")));
+    }
+
+    /// <summary>
+    /// The folder a copy is written into before it becomes the workspace. A process killed while it is being filled
+    /// leaves it behind, so it must never be taken for the workspace itself, and the next start must still find the
+    /// aside folder and put the data back.
+    /// </summary>
+    [Fact]
+    public void A_staging_folder_left_beside_a_missing_workspace_is_never_taken_for_the_workspace()
+    {
+        Put(_local, "notes.json", "live");
+
+        var aside = _local + ".before-restore-" + Snapshot.Stamp();
+        var staging = _local + ".restoring-" + Snapshot.Stamp();
+        Directory.Move(_local, aside);
+        // What a kill halfway through the copy step leaves: the half-filled folder, and no workspace.
+        Directory.CreateDirectory(staging);
+        Put(staging, "notes.json", "half of the copy");
+
+        var lines = Snapshot.RecoverInterruptedRestores(_local);
+
+        Assert.Single(lines);
+        Assert.Equal("live", File.ReadAllText(Path.Combine(_local, "notes.json")));
+        Assert.False(Directory.Exists(aside));
+        // The half folder is not the workspace and not put back; it holds nothing that was not in the copy.
+        Assert.Equal("half of the copy", File.ReadAllText(Path.Combine(staging, "notes.json")));
+    }
+
+    /// <summary>
     /// The hole between moving the live root aside and copying the data back: a start that ends in that gap has no
     /// workspace folder at all, only the .before-restore-* folder the restore left beside it.
     /// </summary>
