@@ -39,8 +39,9 @@ public sealed class AppendTable : IDisposable
         {
             _db.Open();
             // The timeout first: setting the log mode is the one statement here that can want the write lock, and it
-            // should wait for it rather than fail at once.
-            Execute("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;");
+            // should wait for it rather than fail at once. synchronous stays at FULL: what the log tables hold is
+            // history the user cannot rebuild, so a recorded row is on the disk before the write is called done.
+            Execute("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
             Execute($"""
                 CREATE TABLE IF NOT EXISTS "{_table}" (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

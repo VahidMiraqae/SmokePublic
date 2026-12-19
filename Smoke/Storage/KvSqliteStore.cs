@@ -35,7 +35,11 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
         // lingering handle turns that into a sharing violation. Only one store per workspace is open at a time anyway.
         _db = new SqliteConnection($"Data Source={databasePath};Pooling=false");
         _db.Open();
-        Execute("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
+        // WAL so a reader never blocks the writer, and synchronous left at FULL on purpose: a committed setting is on
+        // the disk, not in the cache. WAL makes a commit cheap in other ways, and dropping to NORMAL with WAL does not
+        // fsync the log at commit, which would quietly cost the last few settings on a power cut - so the level is
+        // written down here rather than left to the default.
+        Execute("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;");
         Execute("""
             CREATE TABLE IF NOT EXISTS kv (
                 key TEXT PRIMARY KEY,
