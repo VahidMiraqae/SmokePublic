@@ -21,14 +21,6 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        // First: a restore the Backup page armed, before any store, WebView2 or Automation code has the data folders
-        // open - it replaces the workspace's files and databases, so it is only possible while nothing holds them. It
-        // also runs before the name migration below, which would otherwise have moved those folders already.
-        ApplyPendingRestore();
-
-        // Moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs.
-        Smoke.Data.LegacyNameMigration.Run();
-
         ProtocolRegistration.Register();
 
         // Point an existing "start with Windows" entry at this exe, so it survives the rename or a moved install.
@@ -54,6 +46,18 @@ public partial class App : System.Windows.Application
             Shutdown();
             return;
         }
+
+        // A restore the Backup page armed, before any store, WebView2 or Automation code has the data folders open - it
+        // replaces the workspace's files and databases, so it is only possible while nothing holds them. It also runs
+        // before any name migration or the web host, which would otherwise have moved or opened those folders already.
+        // It has to come after the handover above: RestartSmoke starts the new process while this one is still alive,
+        // so until this process owns the mutex the old one still has the databases open and the renames a restore makes
+        // would fail with a sharing violation.
+        ApplyPendingRestore();
+
+        // Moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs - and
+        // after the restore above, which brings back the marker that says this migration already ran.
+        Smoke.Data.LegacyNameMigration.Run();
 
         // First instance: start the embedded web host.
         _ = System.Threading.Tasks.Task.Run(Smoke.Services.ToastStore.Cleanup);

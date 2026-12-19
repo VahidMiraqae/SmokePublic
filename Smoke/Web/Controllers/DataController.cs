@@ -3,6 +3,7 @@ using System.Text.Json;
 using Smoke.Data;
 using Smoke.Notes;
 using Smoke.Shortcuts;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Smoke.Web.Controllers;
@@ -125,6 +126,12 @@ public class DataController : ControllerBase
     [HttpPost("/api/backup/restore")]
     public IActionResult Restore([FromBody] RestoreRequest r)
     {
+        // The backup section can be shared on the LAN, but a restore throws away the data of the PC it runs on, so it
+        // is the one endpoint of that section this machine can start for itself only.
+        if (!LanAccess.IsLoopback(HttpContext.Connection.RemoteIpAddress))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { error = new { message = "A restore can only be started from this PC." } });
+
         try
         {
             Smoke.Storage.PendingRestore.Arm(DataWorkspaces.ActiveId, r.Folder ?? string.Empty);
