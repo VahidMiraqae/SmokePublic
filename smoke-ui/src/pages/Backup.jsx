@@ -18,9 +18,12 @@ export default function Backup() {
   const [passphrase, setPassphrase] = useState('')
   const [accounts, setAccounts] = useState(null)
   const [copies, setCopies] = useState(null)
+  const [copyFailure, setCopyFailure] = useState(null)
 
   useEffect(() => {
-    dataApi.snapshots().then(r => setCopies(r.copies || [])).catch(() => setCopies([]))
+    dataApi.snapshots()
+      .then(r => { setCopies(r.copies || []); setCopyFailure(r.failure || null) })
+      .catch(() => setCopies([]))
   }, [])
 
   useEffect(() => {
@@ -146,6 +149,12 @@ export default function Backup() {
       {copies && (
         <div className="section">
           <div className="section-title">Copies on this PC</div>
+          {copyFailure && (copies.length === 0 || new Date(copyFailure.failedAtUtc) > new Date(copies[0].takenAtUtc)) && (
+            <p className="text-secondary" style={{ marginBottom: 8 }}>
+              The last attempt made no copy ({when(copyFailure.failedAtUtc)}): {copyFailure.reason}.
+              {copyFailure.error ? ` (${copyFailure.error})` : ''} Smoke tries again within half an hour.
+            </p>
+          )}
           {copies.length === 0 ? (
             <p className="text-secondary">No copy has been made yet. Smoke takes one about a day after it starts, and keeps the newest few.</p>
           ) : (

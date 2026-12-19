@@ -104,6 +104,38 @@ public static class Snapshot
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>
+    /// Where a snapshot attempt that produced nothing leaves its reason. Without it a failing run is invisible: the copy
+    /// folders are written only by a run that got somewhere, so the Backup page keeps showing the last good copy - or
+    /// "no copy has been made yet" - while the attempt that failed every half hour sits only in the error log, which no
+    /// page reads. It is a file like the success marker, so an attempt that failed at startup is still remembered after
+    /// a restart, and it is cleared by the next attempt that produces a copy.
+    /// </summary>
+    public static string FailurePath(string parent) => Path.Combine(parent, "failed.json");
+
+    /// <summary>Records why a snapshot attempt produced no copy, and cleans up the half-filled folder it left behind.</summary>
+    public static void WriteFailure(string parent, string reason) => WriteFailure(parent, reason, null);
+
+    public static void WriteFailure(string parent, string reason, Exception? error)
+    {
+        JsonFile.WriteAtomic(FailurePath(parent), JsonSerializer.Serialize(new
+        {
+            failedAtUtc = DateTime.UtcNow,
+            reason,
+            error = error is null ? null : error.GetType().Name + ": " + error.Message,
+        }));
+        RemovePartials(parent); // the attempt is over; nothing of it belongs beside the copies
+    }
+
+    /// <summary>The last snapshot attempt that produced no copy, or null when the newest attempt finished.</summary>
+    public static JsonElement? LastFailure(string parent) => Read(FailurePath(parent));
+
+    /// <summary>Forgets a failed attempt, because a later one produced a copy.</summary>
+    public static void ClearFailure(string parent)
+    {
+        try { File.Delete(FailurePath(parent)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
     /// <summary>One snapshot on disk: its folder, when it was taken, how much it holds, and what it could not read.</summary>
     public sealed record Copy(string Folder, DateTime TakenAt, long Bytes, int Files, int UnreadableFiles, int UnreadableDatabases);
 
@@ -601,7 +633,7 @@ public static class Snapshot
         || path.EndsWith("-shm", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith("-journal", StringComparison.OrdinalIgnoreCase);
 
-    private static void RemovePartials(string parent)
+    internal static void RemovePartials(string parent)
     {
         try
         {
