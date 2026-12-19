@@ -142,6 +142,18 @@ public class DataController : ControllerBase
     }
 
     /// <summary>
+    /// The background failures Smoke recorded for this workspace, newest first. They used to be a file nobody read.
+    /// Local only: the entries quote paths and stack traces of this PC.
+    /// </summary>
+    [HttpGet("/api/backup/errors")]
+    public IActionResult Errors(int take = 100)
+    {
+        if (!LanAccess.IsLoopback(HttpContext.Connection.RemoteIpAddress))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = new { message = "The error log is only read on this PC." } });
+        return Ok(new { entries = Smoke.Services.ErrorLog.Read(Math.Clamp(take, 1, 500)) });
+    }
+
+    /// <summary>
     /// Arms a restore of one copy for the next start, then restarts Smoke: the copy replaces the databases the running
     /// app holds open, so it can only happen before they are opened. The folder is checked against the copies of the
     /// workspace in use, so no other path can be asked for.
