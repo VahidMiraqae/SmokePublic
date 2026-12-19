@@ -143,8 +143,12 @@ public sealed class DataSync
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey && !LocalOnly(k)))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is never synced.</summary>
-    public static bool LocalOnly(string section) => section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Sections that stay on this PC: the gallery's folders and albums, and the ShareIt history, which names the
+    /// machines on this LAN and what they were handed.
+    /// </summary>
+    public static bool LocalOnly(string section) =>
+        section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) || section == Smoke.ShareIt.ShareItStore.Key;
 
     /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
     public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";

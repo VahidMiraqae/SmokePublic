@@ -1,0 +1,441 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Smoke.Peers;
+using Smoke.ShareIt;
+using Xunit;
+
+namespace Smoke.Tests;
+
+/// <summary>
+/// Runs ShareIt between two real peer listeners on loopback: one machine offers a note or an installer file, the
+/// other is asked to agree. Nothing may be written on the receiving side until somebody agrees there.
+/// </summary>
+public sealed class ShareItFeatureTests : IAsyncLifetime
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "smoke-shareit-tests", Guid.NewGuid().ToString("N"));
+
+    private PeerIdentity _idA = null!;
+    private PeerIdentity _idB = null!;
+    private Smoke.Storage.IKvStore _kvA = null!;
+    private Smoke.Storage.IKvStore _kvB = null!;
+    private ShareItStore _storeA = null!;
+    private ShareItStore _storeB = null!;
+    private FakeNotesModule _notesA = null!;
+    private FakeNotesModule _notesB = null!;
+    private ShareModuleRegistry _modulesA = null!;
+    private ShareModuleRegistry _modulesB = null!;
+    private ShareItFeature _shareA = null!;
+    private ShareItFeature _shareB = null!;
+    private PeerServer _serverA = null!;
+    private PeerServer _serverB = null!;
+    private int _portB;
+
+    public async Task InitializeAsync()
+    {
+        Directory.CreateDirectory(_root);
+        _idA = new PeerIdentity(Path.Combine(_root, "a"));
+        _idA.Rename("Alice");
+        _idB = new PeerIdentity(Path.Combine(_root, "b"));
+        _idB.Rename("Bob");
+
+        // Each machine gets its own store, as it would in its own workspace: the history is a stored key, so the two
+        // sides must not share one.
+        _kvA = Smoke.Storage.KvStores.Open(Path.Combine(_root, "a"));
+        _storeA = new ShareItStore(_kvA, Path.Combine(_root, "a"));
+        _kvB = Smoke.Storage.KvStores.Open(Path.Combine(_root, "b"));
+        _storeB = new ShareItStore(_kvB, Path.Combine(_root, "b"));
+        _notesA = new FakeNotesModule();
+        _notesB = new FakeNotesModule();
+        _modulesA = Modules(_storeA, _notesA);
+        _modulesB = Modules(_storeB, _notesB);
+
+        var registryA = new PeerRegistry();
+        var registryB = new PeerRegistry();
+        _shareA = new ShareItFeature(_storeA, _modulesA, _idA, registryA);
+        _shareB = new ShareItFeature(_storeB, _modulesB, _idB, registryB);
+
+        var portA = FreePort();
+        _portB = FreePort();
+        _serverA = new PeerServer(_idA, new[] { _shareA }, portA, "127.0.0.1");
+        _serverB = new PeerServer(_idB, new[] { _shareB }, _portB, "127.0.0.1");
+        Assert.Null(await _serverA.StartAsync());
+        Assert.Null(await _serverB.StartAsync());
+
+        registryA.Seen(_idB.Id, "Bob", "127.0.0.1", _portB);
+        registryB.Seen(_idA.Id, "Alice", "127.0.0.1", portA);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _serverA.DisposeAsync();
+        await _serverB.DisposeAsync();
+        _kvA.Dispose();
+        _kvB.Dispose();
+        try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+    }
+
+    [Fact]
+    public async Task An_offer_waits_on_both_machines_until_the_member_answers()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1");
+
+        Assert.Equal(ShareStatus.Waiting, sent.Status);
+        Assert.Null(sent.Error);
+
+        var outgoing = _storeA.FindOutgoing(sent.Id);
+        Assert.Equal("Bob", outgoing!.PeerName);
+        Assert.Equal("Notes", outgoing.ModuleTitle);
+        Assert.Equal("Shopping list", outgoing.Title);
+
+        var offer = Assert.Single(_storeB.Pending());
+        Assert.Equal(sent.Id, offer.Id);
+        Assert.Equal("Alice", offer.PeerName);
+        Assert.Equal("Shopping list", offer.Title);
+        Assert.Contains("milk", offer.Data);
+        Assert.Equal(ShareDecision.Pending, offer.Decision);
+        Assert.Empty(_notesB.Applied);
+    }
+
+    [Fact]
+    public async Task Agreeing_adds_the_data_on_the_receiving_pc_and_tells_the_sender()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1");
+
+        var agreed = await _shareB.AcceptAsync(sent.Id);
+
+        Assert.Equal(ShareDecision.Accepted, agreed.Decision);
+        Assert.Equal("Shopping list", agreed.ResultLabel);
+        Assert.NotNull(agreed.DecidedUtc);
+        Assert.Empty(_storeB.Pending());
+
+        var applied = Assert.Single(_notesB.Applied);
+        Assert.Equal("Alice", applied.PeerName);
+        Assert.Equal("Shopping list", applied.Title);
+
+        var outgoing = _storeA.FindOutgoing(sent.Id);
+        Assert.Equal(ShareStatus.Accepted, outgoing!.Status);
+        Assert.NotNull(outgoing.AnsweredUtc);
+    }
+
+    [Fact]
+    public async Task Declining_adds_nothing_on_the_receiving_pc()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1");
+
+        var declined = await _shareB.DeclineAsync(sent.Id);
+
+        Assert.Equal(ShareDecision.Declined, declined.Decision);
+        Assert.Empty(_notesB.Applied);
+        Assert.Equal(ShareStatus.Declined, _storeA.FindOutgoing(sent.Id)!.Status);
+    }
+
+    [Fact]
+    public async Task Answering_the_same_offer_twice_is_refused()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1");
+        await _shareB.AcceptAsync(sent.Id);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareB.DeclineAsync(sent.Id));
+        Assert.Single(_notesB.Applied);
+        Assert.Equal(ShareStatus.Accepted, _storeA.FindOutgoing(sent.Id)!.Status);
+    }
+
+    [Fact]
+    public async Task An_installer_waits_in_the_pending_folder_and_is_only_kept_once_agreed()
+    {
+        var bytes = Encoding.UTF8.GetBytes(new string('M', 4096));
+        var sent = await _shareA.SendAsync(_idB.Id, "installers", FileAt("setup.exe", bytes));
+
+        var offer = Assert.Single(_storeB.Pending());
+        Assert.Equal("setup.exe", offer.FileName);
+        Assert.Equal(bytes.LongLength, offer.FileSize);
+        Assert.True(File.Exists(Path.Combine(_storeB.PendingFolderFor(sent.Id), "setup.exe")));
+
+        var agreed = await _shareB.AcceptAsync(sent.Id);
+
+        var kept = _storeB.InstallerPathFor(agreed);
+        Assert.StartsWith(_storeB.InstallersFolder, kept);
+        Assert.True(File.Exists(kept));
+        Assert.Equal(bytes, File.ReadAllBytes(kept));
+        Assert.False(Directory.Exists(_storeB.PendingFolderFor(sent.Id)));
+
+        // The file this PC kept can be offered on to a third machine.
+        Assert.Contains(_modulesB.Find("installers").Items(), item => item.Title == "setup.exe");
+    }
+
+    [Fact]
+    public async Task Declining_an_installer_throws_its_file_away()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "installers", FileAt("setup.exe", Encoding.UTF8.GetBytes("installer")));
+        Assert.True(Directory.Exists(_storeB.PendingFolderFor(sent.Id)));
+
+        var declined = await _shareB.DeclineAsync(sent.Id);
+
+        Assert.False(Directory.Exists(_storeB.PendingFolderFor(sent.Id)));
+        Assert.False(File.Exists(_storeB.InstallerPathFor(declined)));
+        Assert.Empty(_storeB.Pending());
+    }
+
+    [Fact]
+    public async Task The_install_button_refuses_a_file_this_pc_never_kept()
+    {
+        var noteOffer = await _shareA.SendAsync(_idB.Id, "notes", "n1");
+        await _shareB.AcceptAsync(noteOffer.Id);
+        Assert.Throws<InvalidOperationException>(() => _shareB.Install(noteOffer.Id));
+
+        var fileOffer = await _shareA.SendAsync(_idB.Id, "installers", FileAt("tool.msi", Encoding.UTF8.GetBytes("msi")));
+        await _shareB.AcceptAsync(fileOffer.Id);
+        File.Delete(_storeB.InstallerPathFor(_storeB.FindReceived(fileOffer.Id)!));
+        Assert.Throws<InvalidOperationException>(() => _shareB.Install(fileOffer.Id));
+
+        Assert.Throws<KeyNotFoundException>(() => _shareB.Install("nobody"));
+    }
+
+    [Fact]
+    public async Task Forgetting_an_agreed_installer_takes_the_file_out_again()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "installers", FileAt("setup.exe", Encoding.UTF8.GetBytes("exe")));
+        await _shareB.AcceptAsync(sent.Id);
+        var kept = _storeB.InstallerPathFor(_storeB.FindReceived(sent.Id)!);
+        Assert.True(File.Exists(kept));
+
+        _storeB.Forget(sent.Id);
+
+        Assert.False(File.Exists(kept));
+        Assert.Null(_storeB.FindReceived(sent.Id));
+    }
+
+    [Fact]
+    public async Task Two_members_offering_the_same_file_name_keep_their_own_copy()
+    {
+        var fromAlice = await _shareA.SendAsync(_idB.Id, "installers", FileAt("setup.exe", Encoding.UTF8.GetBytes("from alice")));
+        var strangerOffer = Offer(new
+        {
+            moduleId = "installers",
+            title = "setup.exe",
+            fileName = "setup.exe",
+            fileData = Convert.ToBase64String(Encoding.UTF8.GetBytes("from stranger")),
+        });
+        await _shareB.HandleAsync(strangerOffer);
+
+        var a = await _shareB.AcceptAsync(fromAlice.Id);
+        var b = await _shareB.AcceptAsync(strangerOffer.Id);
+
+        Assert.Equal("from alice", Encoding.UTF8.GetString(File.ReadAllBytes(_storeB.InstallerPathFor(a))));
+        Assert.Equal("from stranger", Encoding.UTF8.GetString(File.ReadAllBytes(_storeB.InstallerPathFor(b))));
+        Assert.Equal(2, _modulesB.Find("installers").Items().Count(item => item.Title == "setup.exe"));
+    }
+
+    [Fact]
+    public async Task An_offer_for_a_module_or_a_file_this_smoke_does_not_take_is_refused()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "vault",
+            title = "Keys",
+            data = "{}",
+        })));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "notes",
+            title = "   ",
+            data = "{}",
+        })));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "notes",
+            title = "Empty",
+            data = "",
+        })));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "installers",
+            title = "notes.txt",
+            fileName = "notes.txt",
+            fileData = Convert.ToBase64String(Encoding.UTF8.GetBytes("text")),
+        })));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "installers",
+            title = "broken.exe",
+            fileName = "broken.exe",
+            fileData = "not base64",
+        })));
+
+        Assert.Empty(_storeB.Feed().Incoming);
+        Assert.Empty(_notesB.Applied);
+    }
+
+    [Fact]
+    public async Task An_installer_bigger_than_one_peer_message_can_carry_is_refused_before_it_is_decoded()
+    {
+        var tooBig = new string('A', (int)(InstallerShareModule.MaxFileBytes / 3 * 4 + 100));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(Offer(new
+        {
+            moduleId = "installers",
+            title = "huge.exe",
+            fileName = "huge.exe",
+            fileData = tooBig,
+        })));
+
+        Assert.Empty(_storeB.Pending());
+    }
+
+    [Fact]
+    public async Task An_offer_is_only_stored_once_and_an_answer_needs_a_share_this_smoke_sent()
+    {
+        var envelope = Offer(new { moduleId = "notes", title = "Once", data = """{"body":"x"}""" });
+        await _shareB.HandleAsync(envelope);
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(envelope));
+        Assert.Single(_storeB.Feed().Incoming);
+
+        var stranger = Answer(ShareItFeature.AcceptKind, Guid.NewGuid().ToString("N"));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _shareA.HandleAsync(stranger));
+
+        var wrongKind = Answer("shareit.push", Guid.NewGuid().ToString("N"));
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(wrongKind));
+
+        var badId = new PeerEnvelope("short", ShareItFeature.OfferKind, _idA.Id, "Alice", DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { moduleId = "notes", title = "x", data = "{}" }, PeerProtocol.JsonOptions));
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(badId));
+    }
+
+    [Fact]
+    public async Task An_offer_that_is_never_answered_expires_and_loses_its_pending_file()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        _storeB.AddReceived(new ReceivedShare
+        {
+            Id = id,
+            PeerId = _idA.Id,
+            PeerName = "Alice",
+            Module = "installers",
+            ModuleTitle = "Installers",
+            Title = "setup.exe",
+            FileName = "setup.exe",
+            ReceivedUtc = DateTime.UtcNow - ShareItStore.PendingOfferLifetime - TimeSpan.FromMinutes(1),
+        });
+        var folder = _storeB.PendingFolderFor(id);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "setup.exe"), "left over");
+
+        var expired = Assert.Single(_storeB.Feed().Incoming);
+
+        Assert.Equal(ShareDecision.Expired, expired.Decision);
+        Assert.Equal("This offer was not answered in time.", expired.Error);
+        Assert.False(Directory.Exists(folder));
+
+        // A late answer must not add data that was already thrown away.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareB.AcceptAsync(id));
+        Assert.Empty(_notesB.Applied);
+    }
+
+    [Fact]
+    public async Task A_share_that_cannot_be_captured_or_reaches_nobody_is_not_left_in_the_history()
+    {
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _shareA.SendAsync("nobody", "notes", "n1"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareA.SendAsync(_idB.Id, "notes", "gone"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareA.SendAsync(_idB.Id, "installers", FileAt("notes.txt", Encoding.UTF8.GetBytes("text"))));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareA.SendAsync(_idB.Id, "vault", "n1"));
+
+        var feed = _storeA.Feed();
+        Assert.Empty(feed.Outgoing);
+        Assert.Empty(feed.Incoming);
+    }
+
+    [Fact]
+    public async Task Answering_an_offer_from_a_member_this_pc_no_longer_sees_still_answers_locally()
+    {
+        // Offered by somebody that is not in this machine's member list, so the answer has nowhere to go.
+        await _shareB.HandleAsync(Offer(new { moduleId = "notes", title = "From a stranger", data = """{"body":"x"}""" }));
+        var offer = Assert.Single(_storeB.Pending());
+        Assert.NotEqual(_idA.Id, offer.PeerId);
+
+        var agreed = await _shareB.AcceptAsync(offer.Id);
+
+        Assert.Equal(ShareDecision.Accepted, agreed.Decision);
+        Assert.Single(_notesB.Applied);
+    }
+
+    [Fact]
+    public async Task The_peer_listener_refuses_share_kinds_it_does_not_handle()
+    {
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_portB}") };
+
+        var wrongKind = new PeerEnvelope(Guid.NewGuid().ToString("N"), "shareit.push", _idA.Id, "Alice",
+            DateTime.UtcNow, JsonSerializer.SerializeToElement(new { }, PeerProtocol.JsonOptions));
+        var wrongKindResponse = await http.PostAsJsonAsync("/peer/envelope", wrongKind, PeerProtocol.JsonOptions);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongKindResponse.StatusCode);
+
+        var otherFeature = new PeerEnvelope(Guid.NewGuid().ToString("N"), "chat.text", _idA.Id, "Alice",
+            DateTime.UtcNow, JsonSerializer.SerializeToElement(new { text = "x" }, PeerProtocol.JsonOptions));
+        var otherResponse = await http.PostAsJsonAsync("/peer/envelope", otherFeature, PeerProtocol.JsonOptions);
+        Assert.Equal(HttpStatusCode.NotFound, otherResponse.StatusCode);
+
+        Assert.Empty(_storeB.Feed().Incoming);
+    }
+
+    // --- Helpers -------------------------------------------------------------------
+
+    private static ShareModuleRegistry Modules(ShareItStore store, FakeNotesModule notes) =>
+        new(new IShareModule[] { notes, new InstallerShareModule(store) });
+
+    /// <summary>A file in this test's own folder, as the ShareIt page would be given its path.</summary>
+    private string FileAt(string name, byte[] bytes)
+    {
+        var path = Path.Combine(_root, name);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private PeerEnvelope Offer(object payload) => new(
+        Guid.NewGuid().ToString("N"), ShareItFeature.OfferKind, "strangerpeer", "Stranger", DateTime.UtcNow,
+        JsonSerializer.SerializeToElement(payload, PeerProtocol.JsonOptions));
+
+    private PeerEnvelope Answer(string kind, string id) => new(
+        id, kind, _idA.Id, "Alice", DateTime.UtcNow,
+        JsonSerializer.SerializeToElement(new { shareId = id }, PeerProtocol.JsonOptions));
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    /// <summary>
+    /// Stands in for the notes module: the real one writes to this machine's own notes.json, and a test must not
+    /// touch the notes the user has. Apply only records that it ran, which is what the agree step decides.
+    /// </summary>
+    private sealed class FakeNotesModule : IShareModule
+    {
+        public List<ReceivedShare> Applied { get; } = new();
+
+        public string Id => "notes";
+        public string Title => "Notes";
+        public bool TakesPath => false;
+
+        public IReadOnlyList<ShareItem> Items() => new[] { new ShareItem("n1", "Shopping list", "note") };
+
+        public ShareCapture Capture(string itemId) => itemId == "n1"
+            ? new ShareCapture("Shopping list", "note", """{"title":"Shopping list","body":"milk"}""", null, null)
+            : throw new InvalidOperationException("That note is gone.");
+
+        public string Apply(ReceivedShare share)
+        {
+            Applied.Add(share);
+            return share.Title;
+        }
+    }
+}
