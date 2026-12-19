@@ -9,9 +9,11 @@ namespace Smoke.Services;
 /// one small document in the workspace store, so the workspace backup and the version tags cover it like everything else.
 /// </summary>
 /// <remarks>
-/// It used to be a loose <c>topbar.json</c> in the workspace root (%LocalAppData%\Smoke). That file is copied into the
-/// store once per instance (see <see cref="KvStores.ImportRootFile"/>) and left where it is as the rollback. The document
-/// names a place on this screen, so it is never synced (<see cref="Smoke.Sync.DataSync.LocalOnly"/>).
+/// It used to be a loose <c>topbar.json</c> in the workspace root - which for the Default workspace is
+/// <c>%LocalAppData%\Smoke</c>, and no other workspace ever had one. That file is copied into the store once per
+/// instance (see <see cref="KvStores.ImportRootFile"/>) and left where it is as the rollback, and the memory that it was
+/// copied is kept in the same workspace, so an older workspace's bar position is never written into a newer one's store.
+/// The document names a place on this screen, so it is never synced (<see cref="Smoke.Sync.DataSync.LocalOnly"/>).
 /// </remarks>
 public sealed class TopBarLayoutStore
 {
@@ -22,7 +24,7 @@ public sealed class TopBarLayoutStore
 
     private readonly IKvStore _kv;
 
-    public TopBarLayoutStore() : this(Smoke.Data.KvStore.Shared, LegacyPath()) { }
+    public TopBarLayoutStore() : this(Smoke.Data.KvStore.Shared, Path.Combine(Smoke.Data.AppDir.Root, "topbar.json")) { }
 
     /// <summary>The store the document lives in, and the file it used to be - separate so a test can use a temporary workspace.</summary>
     internal TopBarLayoutStore(IKvStore store, string legacyPath)
@@ -30,12 +32,6 @@ public sealed class TopBarLayoutStore
         _kv = store;
         store.ImportRootFile(Key, legacyPath); // once per instance, never on every read
     }
-
-    /// <summary>The old document's place: the workspace root of the Default workspace, where the bar has always kept it.</summary>
-    private static string LegacyPath() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Smoke",
-        "topbar.json");
 
     /// <summary>The bar's saved place, or null when nothing is stored - the caller then centres the bar on the top edge.</summary>
     public SavedPosition? Load()
