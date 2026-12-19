@@ -22,6 +22,7 @@ const baseGroups = [
       { to: '/clocks', label: 'Clocks', icon: Clock },
       { to: '/prayer', label: 'Prayer', icon: Sunrise },
       { to: '/shortcuts', label: 'Shortcuts', icon: Rocket },
+      { to: '/shareit', label: 'ShareIt', icon: Send },
     ],
   },
   {

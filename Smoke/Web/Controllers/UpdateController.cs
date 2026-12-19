@@ -20,6 +20,19 @@ public class UpdateController : ControllerBase
         }
     }
 
+    [HttpGet("/api/update/notes")]
+    public async Task<IActionResult> Notes([FromQuery] int take = 10, CancellationToken ct = default)
+    {
+        try
+        {
+            return Ok(new { notes = await AppUpdater.NotesAsync(take, ct) });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = new { message = ExceptionFormat.Flatten(ex) } });
+        }
+    }
+
     [HttpPost("/api/update/install")]
     public async Task<IActionResult> Install(CancellationToken ct = default)
     {

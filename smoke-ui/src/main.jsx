@@ -54,6 +54,7 @@ const Trash = lazy(() => import('./pages/Trash.jsx'))
 const Share = lazy(() => import('./pages/Share.jsx'))
 const LanAccess = lazy(() => import('./pages/LanAccess.jsx'))
 const Multitask = lazy(() => import('./pages/Multitask.jsx'))
+const ShareIt = lazy(() => import('./pages/ShareIt.jsx'))
 
 import { initTheme } from './theme.js'
 import './index.css'
@@ -140,6 +141,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="disk" element={<Disk />} />
             <Route path="trash" element={<Trash />} />
             <Route path="share" element={<Share />} />
+            <Route path="shareit" element={<ShareIt />} />
             <Route path="lan" element={<LanAccess />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />

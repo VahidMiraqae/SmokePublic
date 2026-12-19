@@ -56,22 +56,70 @@ public static class TopBarStore
     private const int MaxTextLength = 200;
     private const string MessageOwner = "message";
     private const string MutedKey = "smoke.topbar.muted";
+    private const string HiddenKey = "smoke.topbar.hidden";
+    private const string MessagePrefix = "msg:";
 
     private static readonly object Gate = new();
     private static readonly List<TopBarIndicator> Items = new();
     private static HashSet<string>? _muted;
+    private static Dictionary<string, HiddenIcon>? _hidden;
+    private static readonly JsonSerializerOptions HiddenJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    /// <summary>An icon the user hid from the dock on its own, kept with the label and owner it had at the time.</summary>
+    public sealed record HiddenIcon(string Key, string Label, string Owner);
 
     public static event Action? Changed;
 
-    /// <summary>Live indicators (expired ones and those of muted owners are left out), in the order they were first set.</summary>
+    /// <summary>Live indicators (expired ones, those of muted owners and those the user hid are left out), in the order they were first set.</summary>
     public static IReadOnlyList<TopBarIndicator> Snapshot()
     {
         var now = DateTime.Now;
         lock (Gate)
         {
             var muted = Muted();
-            return Items.Where(i => Live(i, now) && !muted.Contains(i.Owner)).ToList();
+            var hidden = Hidden();
+            return Items.Where(i => Live(i, now) && !muted.Contains(i.Owner) && !hidden.ContainsKey(i.Key)).ToList();
         }
+    }
+
+    /// <summary>The icons the user hid one by one, with the label they had, so Settings can offer to show them again.</summary>
+    public static IReadOnlyList<HiddenIcon> HiddenIcons()
+    {
+        lock (Gate) return Hidden().Values.OrderBy(h => h.Key, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>A one-off message icon: its key is new every time, so hiding it would remember something that can never come back.</summary>
+    public static bool IsMessageKey(string key) => key.StartsWith(MessagePrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Hides one icon from the dock, whatever its owner sends. The indicator itself is kept, so showing it
+    /// again needs no help from the owner. One-off message icons are not hidden: they are dismissed.
+    /// </summary>
+    public static void HideIcon(string key)
+    {
+        if (IsMessageKey(key)) return;
+        lock (Gate)
+        {
+            var live = Items.FirstOrDefault(i => i.Key == key);
+            var map = Hidden();
+            if (live is null && !map.ContainsKey(key)) return;
+            map[key] = new HiddenIcon(key, live?.Label ?? map[key].Label, live?.Owner ?? map[key].Owner);
+            SaveHidden(map);
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Shows a hidden icon again. Returns false when it was not hidden. An expired indicator returns when its owner sends it next.</summary>
+    public static bool ShowIcon(string key)
+    {
+        lock (Gate)
+        {
+            var map = Hidden();
+            if (!map.Remove(key)) return false;
+            SaveHidden(map);
+        }
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>Owners whose indicators the user has hidden from the top bar (for example "prayer").</summary>
@@ -91,6 +139,33 @@ public static class TopBarStore
         }
         Changed?.Invoke();
     }
+
+    // Called under Gate. Loads the saved list once.
+    private static Dictionary<string, HiddenIcon> Hidden()
+    {
+        if (_hidden is not null) return _hidden;
+        var map = new Dictionary<string, HiddenIcon>(StringComparer.OrdinalIgnoreCase);
+        var (value, _) = KvStore.Get(HiddenKey);
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var e in value.EnumerateArray())
+            {
+                var key = e.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+                if (string.IsNullOrEmpty(key)) continue;
+                map[key] = new HiddenIcon(
+                    key,
+                    e.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()! : key,
+                    e.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString()! : "");
+            }
+        }
+        _hidden = map;
+        return map;
+    }
+
+    // Called under Gate.
+    private static void SaveHidden(Dictionary<string, HiddenIcon> map) =>
+        KvStore.Put(HiddenKey, JsonSerializer.SerializeToElement(
+            map.Values.OrderBy(h => h.Key, StringComparer.Ordinal).ToList(), HiddenJson));
 
     // Called under Gate. Loads the saved list once.
     private static HashSet<string> Muted()
@@ -191,7 +266,7 @@ public static class TopBarStore
         var clean = text.Trim();
         if (clean.Length > MaxTextLength) clean = clean[..MaxTextLength];
         var indicator = new TopBarIndicator(
-            Key: "msg:" + Guid.NewGuid().ToString("N"),
+            Key: MessagePrefix + Guid.NewGuid().ToString("N"),
             Owner: MessageOwner,
             Shape: TopBarShape.Diamond,
             Severity: severity,

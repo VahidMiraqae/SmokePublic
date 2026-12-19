@@ -1,4 +1,3 @@
-using System.IO;
 using System.Threading;
 using System.Windows;
 using Smoke.Services;
@@ -66,7 +65,7 @@ public partial class App : System.Windows.Application
                 $"The Smoke API could not start on {WebHost.BaseUrl}. " +
                 $"Another program may already be using port {WebHost.Port}. " +
                 $"Details: {ex.Message}";
-            WriteErrorLog(ex);
+            WriteErrorLog("web host start", ex);
         }
 
         Smoke.Data.ClipboardHistory.Start();
@@ -127,19 +126,7 @@ public partial class App : System.Windows.Application
     private static void OpenRoute(string route) =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WebHost.BaseUrl + route) { UseShellExecute = true });
 
-    private static void WriteErrorLog(Exception ex)
-    {
-        try
-        {
-            File.AppendAllText(
-                Path.Combine(AppContext.BaseDirectory, "error.log"),
-                $"{DateTime.Now:O}: Smoke web host failed to start: {ex}\n");
-        }
-        catch
-        {
-            // Logging is best effort.
-        }
-    }
+    private static void WriteErrorLog(string source, Exception ex) => ErrorLog.Write(source, ex);
 
     // The UI page a toast belongs to, or null when the link has no valid message id.
     private static string? RouteForToast(string protocolUri)
@@ -160,15 +147,15 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         // Close the top bar window (its WebView2 processes go with it), then end everything Smoke started.
-        try { TopBar?.Close(); } catch (Exception ex) { WriteErrorLog(ex); }
-        try { _webHost?.StopHostedApps(); } catch (Exception ex) { WriteErrorLog(ex); }
-        try { AutomationService.Services.TaskExecutor.KillAll(); } catch (Exception ex) { WriteErrorLog(ex); }
+        try { TopBar?.Close(); } catch (Exception ex) { WriteErrorLog("shutdown: top bar", ex); }
+        try { _webHost?.StopHostedApps(); } catch (Exception ex) { WriteErrorLog("shutdown: hosted apps", ex); }
+        try { AutomationService.Services.TaskExecutor.KillAll(); } catch (Exception ex) { WriteErrorLog("shutdown: automation", ex); }
 
         if (_webHost is not null)
         {
             // Wait on a thread-pool thread: blocking the UI thread here can deadlock with the host's shutdown.
             try { System.Threading.Tasks.Task.Run(async () => await _webHost.DisposeAsync()).Wait(TimeSpan.FromSeconds(10)); }
-            catch (Exception ex) { WriteErrorLog(ex); }
+            catch (Exception ex) { WriteErrorLog("shutdown: web host", ex); }
         }
 
         _trayIcon?.Dispose();
