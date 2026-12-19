@@ -177,6 +177,30 @@ public sealed class RootDocumentStoreTests : IDisposable
         Assert.Null(new TopBarLayoutStore(store, Path.Combine(root, "topbar.json")).Load());
     }
 
+    /// <summary>Two workspaces on one PC: the old file belongs to the workspace it sits in, so a workspace that never
+    /// had one is not seeded from another's, and the memory that the import happened is kept in the workspace that read
+    /// it. A shared path here would also mark the other workspace's import as done, losing its bar position for good.</summary>
+    [Fact]
+    public void One_workspaces_old_top_bar_file_is_never_read_into_another_workspace()
+    {
+        var home = NewWorkspace();
+        var work = NewWorkspace();
+        File.WriteAllText(Path.Combine(home, "topbar.json"), """{"Left":10,"Top":20,"Edge":"Left","Vertical":true}""");
+
+        // Work's own file does not exist, so Work starts with no saved place rather than Home's.
+        using (var store = OpenStore(work, sqlite: true))
+            Assert.Null(new TopBarLayoutStore(store, Path.Combine(work, "topbar.json")).Load());
+
+        // Home's import is still waiting: Work's start did not mark it as handled.
+        using (var store = OpenStore(home, sqlite: true))
+        {
+            var saved = new TopBarLayoutStore(store, Path.Combine(home, "topbar.json")).Load();
+            Assert.NotNull(saved);
+            Assert.Equal(10, saved!.Left);
+            Assert.Equal("Left", saved.Edge);
+        }
+    }
+
     // --- the notes and the shortcuts ---
 
     [Theory][InlineData(true)][InlineData(false)]
