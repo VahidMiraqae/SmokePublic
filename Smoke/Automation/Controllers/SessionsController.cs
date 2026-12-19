@@ -86,33 +86,40 @@ public class SessionsController : ControllerBase
             return BadRequest(new { error = new { code = "ERR_INVALID_DATE", message = "from and to must be ISO 8601 date-times." } });
         var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, null, 1, 10000, out _);
 
+        // A task can now print far more than the export is worth: the file gets the first part of each stream, and the
+        // sessions page is where the whole thing is read.
+        const int exportOutputChars = 4000;
+
         if (format == "txt")
         {
-            var lines = new List<string>();
+            // Streamed like the CSV: ten thousand sessions of output must not be built up in memory first.
+            Response.ContentType = "text/plain";
+            Response.Headers["Content-Disposition"] = "attachment; filename=sessions.txt";
+            await using var text = new System.IO.StreamWriter(Response.Body, new System.Text.UTF8Encoding(false), leaveOpen: true);
             for (var i = 0; i < sessions.Count; i += ExportBatchSize)
             {
                 var batch = sessions.Skip(i).Take(ExportBatchSize).Select(s => s.SessionId).ToList();
-                var details = _sessionRepo.GetSessionDetails(batch);
+                var details = _sessionRepo.GetSessionDetails(batch, exportOutputChars);
                 foreach (var id in batch)
                 {
                     if (!details.TryGetValue(id, out var detail)) continue;
-                    lines.Add($"Session: {detail.SessionId}");
-                    lines.Add($"Job: {detail.JobName} ({detail.JobId})");
-                    lines.Add($"Trigger: {detail.TriggerType}");
-                    lines.Add($"Result: {detail.Result ?? "Running"}");
-                    lines.Add($"Start: {detail.StartTime}  End: {detail.EndTime ?? "N/A"}");
-                    lines.Add("Tasks:");
+                    await text.WriteLineAsync($"Session: {detail.SessionId}");
+                    await text.WriteLineAsync($"Job: {detail.JobName} ({detail.JobId})");
+                    await text.WriteLineAsync($"Trigger: {detail.TriggerType}");
+                    await text.WriteLineAsync($"Result: {detail.Result ?? "Running"}");
+                    await text.WriteLineAsync($"Start: {detail.StartTime}  End: {detail.EndTime ?? "N/A"}");
+                    await text.WriteLineAsync("Tasks:");
                     foreach (var t in detail.Tasks)
                     {
-                        lines.Add($"  [{t.Result}] {t.TaskName}  Exit: {t.ExitCode?.ToString() ?? "-"}");
-                        if (!string.IsNullOrWhiteSpace(t.StdOut)) lines.Add($"    StdOut: {t.StdOut}");
-                        if (!string.IsNullOrWhiteSpace(t.StdErr)) lines.Add($"    StdErr: {t.StdErr}");
+                        await text.WriteLineAsync($"  [{t.Result}] {t.TaskName}  Exit: {t.ExitCode?.ToString() ?? "-"}");
+                        if (!string.IsNullOrWhiteSpace(t.StdOut)) await text.WriteLineAsync($"    StdOut: {t.StdOut}");
+                        if (!string.IsNullOrWhiteSpace(t.StdErr)) await text.WriteLineAsync($"    StdErr: {t.StdErr}");
                     }
-                    lines.Add("");
+                    await text.WriteLineAsync();
                 }
             }
-            var txt = string.Join(Environment.NewLine, lines);
-            return File(System.Text.Encoding.UTF8.GetBytes(txt), "text/plain", "sessions.txt");
+            await text.FlushAsync();
+            return new EmptyResult();
         }
         else
         {
@@ -124,7 +131,7 @@ public class SessionsController : ControllerBase
             for (var i = 0; i < sessions.Count; i += ExportBatchSize)
             {
                 var batch = sessions.Skip(i).Take(ExportBatchSize).Select(s => s.SessionId).ToList();
-                var details = _sessionRepo.GetSessionDetails(batch);
+                var details = _sessionRepo.GetSessionDetails(batch, exportOutputChars);
                 foreach (var id in batch)
                 {
                     if (!details.TryGetValue(id, out var detail)) continue;

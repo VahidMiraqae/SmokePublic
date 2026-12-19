@@ -89,7 +89,6 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddScoped<TaskExecutor>();
         builder.Services.AddScoped<JobRunner>();
         builder.Services.AddSingleton<NotificationService>();
-        builder.Services.AddSingleton<LogWriter>();
         builder.Services.AddSingleton<TriggerManager>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TriggerManager>());
         builder.Services.AddHostedService<LogCleaner>();

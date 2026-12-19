@@ -6,14 +6,12 @@ namespace AutomationService.Services;
 public class JobRunner
 {
     private readonly TaskExecutor _taskExecutor;
-    private readonly LogWriter? _logWriter;
     private readonly ILogger<JobRunner> _logger;
 
-    public JobRunner(TaskExecutor taskExecutor, ILogger<JobRunner> logger, LogWriter? logWriter = null)
+    public JobRunner(TaskExecutor taskExecutor, ILogger<JobRunner> logger)
     {
         _taskExecutor = taskExecutor;
         _logger = logger;
-        _logWriter = logWriter;
     }
 
     public async Task<SessionResult> ExecuteAsync(JobDefinition job, TriggerInfo trigger, SessionContext? context = null)
@@ -168,7 +166,6 @@ public class JobRunner
             }
 
             lastResult = tr;
-            _logWriter?.WriteTaskLog(context.Session.SessionId, task.Id, task.Name, tr.StdOut, tr.StdErr);
 
             if (tr.Success)
             {
