@@ -117,8 +117,8 @@ public class DataController : ControllerBase
     }
 
     /// <summary>
-    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, and every copy still on
-    /// disk.
+    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, every copy still on
+    /// disk, and the reason of the newest attempt that did not finish.
     /// </summary>
     [HttpGet("/api/backup/snapshots")]
     public IActionResult Snapshots()
@@ -128,6 +128,7 @@ public class DataController : ControllerBase
         {
             folder,
             last = Smoke.Storage.Snapshot.LastRun(folder),
+            failure = Smoke.Storage.Snapshot.LastFailure(folder),
             copies = Smoke.Storage.Snapshot.Copies(folder)
                 .Select(c => new
                 {

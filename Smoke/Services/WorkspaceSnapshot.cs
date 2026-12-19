@@ -61,9 +61,11 @@ public sealed class WorkspaceSnapshot : BackgroundService
 
     private static void Take(CancellationToken cancel)
     {
+        // Outside the try: an attempt that failed still has to be recorded where the copies live.
+        var folder = Folder();
+        string? completed = null; // set once a copy exists, so a later slip in this method is not reported as one
         try
         {
-            var folder = Folder();
             if (!EnoughSpace(folder)) return;
 
             // The default workspace's folder holds every other workspace, and all of them sit inside the shared
@@ -75,6 +77,7 @@ public sealed class WorkspaceSnapshot : BackgroundService
 
             var result = Snapshot.Take(folder, new[] { ("local", local), ("roaming", DataWorkspaces.RoamingRoot) },
                 Keep, skip, CacheFolders, cancel);
+            completed = result.Folder;
 
             // A database that has lost pages is worth saying out loud; the app otherwise keeps writing into it.
             var damaged = Snapshot.UnreadableDatabases(local, skip, CacheFolders).ToList();
@@ -86,11 +89,21 @@ public sealed class WorkspaceSnapshot : BackgroundService
                 ErrorLog.Write("WorkspaceSnapshot", $"{result.Skipped.Count} file(s) could not be read: {string.Join(", ", result.Skipped.Take(10))}");
 
             // Written last, and only for a copy that finished: it is both the schedule's memory and what the app
-            // shows as "the last copy".
+            // shows as "the last copy". The memory of a failed attempt goes with it.
             Snapshot.WriteMarker(folder, result.Folder, result.UnreadableDatabases.Count, result.Skipped.Count);
+            Snapshot.ClearFailure(folder);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ErrorLog.Write("WorkspaceSnapshot", ex); }
+        catch (Exception ex)
+        {
+            ErrorLog.Write("WorkspaceSnapshot", ex);
+            // The copy folders say nothing about an attempt that produced no copy, so the page would keep showing the
+            // last good one - or none at all - while the schedule went on retrying every half hour. Named where the
+            // copies are, the failure is something the user can be told. A run that already has a copy says nothing:
+            // what failed there was a note after the copy, not the copy.
+            if (completed is null)
+                try { Snapshot.WriteFailure(folder, "the copy did not finish", ex); } catch (Exception inner) { ErrorLog.Write("WorkspaceSnapshot", inner); }
+        }
     }
 
     private static bool EnoughSpace(string folder)
@@ -100,7 +113,9 @@ public sealed class WorkspaceSnapshot : BackgroundService
             var root = Path.GetPathRoot(Path.GetFullPath(folder));
             if (string.IsNullOrEmpty(root)) return true;
             if (new DriveInfo(root).AvailableFreeSpace >= MinFreeBytes) return true;
-            ErrorLog.Write("WorkspaceSnapshot", $"skipped: only {new DriveInfo(root).AvailableFreeSpace / (1024 * 1024)} MB free on {root}");
+            var reason = $"only {new DriveInfo(root).AvailableFreeSpace / (1024 * 1024)} MB free on {root}";
+            ErrorLog.Write("WorkspaceSnapshot", "skipped: " + reason);
+            try { Snapshot.WriteFailure(folder, reason); } catch (Exception inner) { ErrorLog.Write("WorkspaceSnapshot", inner); }
             return false;
         }
         catch (Exception)
