@@ -7,7 +7,7 @@ import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 
-const STORAGE_KEY = 'smoke.smtp.form'
+const STORAGE_KEY = 'smoke.smtp.form' // the form as it was left: stored with the workspace, so it is the same on another PC
 // Profiles live on the Smoke backend (data folder), not in the browser. The password is never part of a profile.
 const PROFILES_KEY = 'smoke.smtp.profiles'
 const ACTIVE_KEY = 'smoke.smtp.active'
@@ -31,13 +31,11 @@ const defaults = {
   timeoutSeconds: 20,
 }
 
+const kept = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+
 function load() {
-  try {
-    // The password is never persisted.
-    return { ...defaults, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'), password: '' }
-  } catch {
-    return defaults
-  }
+  // The password is never persisted, and a value of the wrong shape (hand-edited store) is ignored rather than spread.
+  return { ...defaults, ...kept(kvGet(STORAGE_KEY, null)), password: '' }
 }
 
 // Everything except the password, normalised against the defaults so profiles saved by an older version compare equal.
@@ -198,7 +196,7 @@ export default function Smtp() {
   async function start() {
     if (!valid || busy) return
     const { password, ...persist } = form
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(persist)) } catch { /* ignore */ }
+    kvSet(STORAGE_KEY, persist)
     setResult(null)
     await run(
       () => smtpApi.test({ ...form, from: fromAddress, port: Number(form.port) || 25, timeoutSeconds: Number(form.timeoutSeconds) || 20 }),

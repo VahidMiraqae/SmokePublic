@@ -3,10 +3,18 @@ import { dataApi, lanApi } from '../api.js'
 // App data lives on the Smoke backend (%LocalAppData%\Smoke\data), not in the
 // browser. initStore() loads everything once before the UI renders; reads are
 // then synchronous from memory and writes go to the server (debounced).
+// Keys that used to live in the browser. A plain name means the browser copy had the same name; a pair is
+// [server key, old browser name] for the ones that were renamed on the way in.
 const MIGRATE = [
   'smoke.timers', 'smoke.todos', 'smoke.topbar.shortcuts', 'smoke.clocks.zones',
   'smoke.clocks.format', 'smoke.clocks.tab', 'smoke.stopwatches', 'smoke.http.saved', 'smoke.snippets',
+  'smoke.smtp.form',
+  ['smoke.multitask', 'smoke.workspaces'], // the Multitask page's panes, named after the page rather than after the data workspaces
 ]
+
+// The server key of a migration entry, and the browser name its value was read from.
+const serverKey = (entry) => (Array.isArray(entry) ? entry[0] : entry)
+const oldKey = (entry) => (Array.isArray(entry) ? entry[1] : entry)
 
 const cache = {}
 const timers = {}
@@ -17,7 +25,7 @@ const attempts = {}           // key -> failed saves in a row, for the retry del
 const saving = {}             // key -> true while a save is in flight
 const blocked = {}            // key -> true after a version conflict; nothing more is written for it until reload
 const failed = new Set()      // keys whose last save failed
-const localCopies = new Set() // migrated keys: the old browser copy is removed once the server has confirmed the value
+const localCopies = new Map() // migrated keys: server key -> the browser name it came from, removed once the server confirms the value
 let reloadAsked = false
 
 // Rejects when the backend cannot be reached; main.jsx then shows an offline message instead of the app.
@@ -49,17 +57,18 @@ export async function initStore() {
   Object.assign(cache, await dataApi.getAll())
   // Versions are read once, at load. A later save is refused if another window changed the value since then.
   // A key that cannot be read gets no version; the server refuses writes to such a key anyway.
-  const keys = [...new Set([...Object.keys(cache), ...MIGRATE])]
+  const keys = [...new Set([...Object.keys(cache), ...MIGRATE.map(serverKey)])]
   const versions = await Promise.allSettled(keys.map((key) => dataApi.getVersioned(key)))
   versions.forEach((v, i) => { if (v.status === 'fulfilled') tags[keys[i]] = v.value.tag })
-  for (const key of MIGRATE) {
-    const old = localStorage.getItem(key)
+  for (const entry of MIGRATE) {
+    const key = serverKey(entry), from = oldKey(entry)
+    const old = localStorage.getItem(from)
     if (old === null) continue
-    if (key in cache) { localStorage.removeItem(key); continue } // the server already has data for this key
+    if (key in cache) { localStorage.removeItem(from); continue } // the server already has data for this key
     let value
-    try { value = JSON.parse(old) } catch { localStorage.removeItem(key); continue } // unreadable old value
+    try { value = JSON.parse(old) } catch { localStorage.removeItem(from); continue } // unreadable old value
     kvSet(key, value)
-    localCopies.add(key) // the old copy is removed only after the server confirms the save
+    localCopies.set(key, from) // the old copy is removed only after the server confirms the save
   }
 }
 
@@ -101,13 +110,20 @@ function confirmSaved(key, value, tag) {
   tags[key] = tag
   attempts[key] = 0
   if (pending[key] === value) delete pending[key]
-  if (localCopies.delete(key)) localStorage.removeItem(key)
+  const fromBrowser = localCopies.get(key)
+  if (fromBrowser !== undefined) {
+    localCopies.delete(key)
+    localStorage.removeItem(fromBrowser)
+  }
   if (failed.delete(key) && failed.size === 0) notify('Changes saved.', 'success')
 }
 
 async function save(key) {
   clearTimeout(retries[key])
   if (saving[key] || blocked[key] || !(key in pending)) return
+  // A visitor on the local network gets a read-only view: the backend refuses every write from another machine, so a
+  // change made here could only fail. The value stays on screen for the rest of this page's life.
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) { delete pending[key]; return }
   saving[key] = true
   const value = pending[key]
   let saved = false
