@@ -21,6 +21,10 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        // Nothing may open the workspace database before the pending restore below has run, so this start logs its
+        // failures to the file until the restore is over.
+        Smoke.Services.ErrorLog.PreferFile();
+
         ProtocolRegistration.Register();
 
         // Point an existing "start with Windows" entry at this exe, so it survives the rename or a moved install.
@@ -54,6 +58,10 @@ public partial class App : System.Windows.Application
         // so until this process owns the mutex the old one still has the databases open and the renames a restore makes
         // would fail with a sharing violation.
         ApplyPendingRestore();
+
+        // The folders on disk are now the ones this session will keep open, so the log can go back to the workspace
+        // database; the failures written during the restore are read into it by the next one.
+        Smoke.Services.ErrorLog.ResumeTable();
 
         // Moves the data and settings of the old AShort name before any store, WebView2 or Automation code runs - and
         // after the restore above, which brings back the marker that says this migration already ran.
@@ -202,6 +210,7 @@ public partial class App : System.Windows.Application
         }
 
         _trayIcon?.Dispose();
+        Smoke.Services.ErrorLog.Close(); // nothing of ours may hold the workspace folder once the mutex is released
         if (_ownsMutex) _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
