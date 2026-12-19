@@ -20,8 +20,8 @@ namespace Smoke.Json;
 /// </remarks>
 public sealed class JsonFileStore
 {
-    private const string LinksKey = "smoke.json.links";
-    private const string PinsKey = "smoke.json.pins";
+    private const string LinksKey = Smoke.Storage.RootDocuments.JsonLinksKey;
+    private const string PinsKey = Smoke.Storage.RootDocuments.JsonPinsKey;
 
     private static readonly JsonDocumentOptions Lenient = new()
     {

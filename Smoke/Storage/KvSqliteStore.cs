@@ -54,7 +54,7 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
         }
     }
 
-    public Dictionary<string, JsonElement> All()
+    public Dictionary<string, JsonElement> All() => Guard("the stored values", () =>
     {
         lock (_lock)
         {
@@ -71,9 +71,9 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             }
             return found;
         }
-    }
+    });
 
-    public (JsonElement Value, string Tag) Get(string key)
+    public (JsonElement Value, string Tag) Get(string key) => Guard($"'{key}'", () =>
     {
         var name = KvKeys.Normalize(key);
         lock (_lock)
@@ -88,9 +88,9 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             if (stored is null || !TryParse(stored, out var value)) return (Parse(null), KvKeys.Tag(null));
             return (value, KvKeys.Tag(stored));
         }
-    }
+    });
 
-    public string Put(string key, JsonElement value)
+    public string Put(string key, JsonElement value) => Guard($"'{key}'", () =>
     {
         var name = KvKeys.Normalize(key);
         var text = value.GetRawText();
@@ -101,9 +101,9 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             transaction.Commit();
         }
         return KvKeys.Tag(text);
-    }
+    });
 
-    public string PutIfMatch(string key, JsonElement value, string tag)
+    public string PutIfMatch(string key, JsonElement value, string tag) => Guard($"'{key}'", () =>
     {
         var name = KvKeys.Normalize(key);
         var text = value.GetRawText();
@@ -115,67 +115,87 @@ public sealed class KvSqliteStore : IKvStore, IDisposable
             transaction.Commit();
         }
         return KvKeys.Tag(text);
-    }
+    });
 
     public void Remove(string key)
     {
         var name = KvKeys.Normalize(key);
-        lock (_lock)
+        GuardWrite($"'{key}'", () =>
         {
-            using var command = _db.CreateCommand();
-            command.CommandText = "DELETE FROM kv WHERE key = $key";
-            command.Parameters.AddWithValue("$key", name);
-            command.ExecuteNonQuery();
-        }
+            lock (_lock)
+            {
+                using var command = _db.CreateCommand();
+                command.CommandText = "DELETE FROM kv WHERE key = $key";
+                command.Parameters.AddWithValue("$key", name);
+                command.ExecuteNonQuery();
+            }
+        });
     }
 
     public void Update(string key, Func<string?, string?> change)
     {
         var name = KvKeys.Normalize(key);
-        lock (_lock)
+        GuardWrite($"'{key}'", () =>
         {
-            using var transaction = _db.BeginTransaction();
-            var next = change(Current(name));
-            if (next is not null) Upsert(name, next);
-            transaction.Commit();
-        }
+            lock (_lock)
+            {
+                using var transaction = _db.BeginTransaction();
+                var next = change(Current(name));
+                if (next is not null) Upsert(name, next);
+                transaction.Commit();
+            }
+        });
     }
 
     /// <summary>Every key in the table, without the values.</summary>
-    public IReadOnlyList<string> Keys()
+    public IReadOnlyList<string> Keys() => Guard("the stored keys", () =>
     {
         lock (_lock)
         {
-            try
-            {
-                using var command = _db.CreateCommand();
-                command.CommandText = "SELECT key FROM kv ORDER BY key";
-                var found = new List<string>();
-                using var reader = command.ExecuteReader();
-                while (reader.Read()) found.Add(reader.GetString(0));
-                return found;
-            }
-            catch (SqliteException ex) { throw new KvUnavailableException($"The stored keys could not be read: {ex.Message}"); }
+            using var command = _db.CreateCommand();
+            command.CommandText = "SELECT key FROM kv ORDER BY key";
+            var found = new List<string>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) found.Add(reader.GetString(0));
+            return found;
         }
-    }
+    });
 
     /// <summary>The stored text measured in bytes, not characters - the file store reports the file's length.</summary>
-    public long Size(string key)
+    public long Size(string key) => Guard($"'{key}'", () =>
     {
         var name = KvKeys.Normalize(key);
         lock (_lock)
         {
-            try
-            {
-                using var command = _db.CreateCommand();
-                command.CommandText = "SELECT length(CAST(value AS BLOB)) FROM kv WHERE key = $key";
-                command.Parameters.AddWithValue("$key", name);
-                return command.ExecuteScalar() is long bytes ? bytes : 0;
-            }
-            catch (SqliteException ex) { throw new KvUnavailableException($"'{key}' could not be measured: {ex.Message}"); }
+            using var command = _db.CreateCommand();
+            command.CommandText = "SELECT length(CAST(value AS BLOB)) FROM kv WHERE key = $key";
+            command.Parameters.AddWithValue("$key", name);
+            return command.ExecuteScalar() is long bytes ? bytes : 0;
+        }
+    });
+
+    /// <summary>
+    /// A database that cannot be read or written is reported as Smoke's own failure, with the data left exactly as it
+    /// is. Nothing here answers "nothing" when the file is unreadable: a store that did would let the next save write
+    /// nothing over the user's notes, which is worse than a page that will not open.
+    /// </summary>
+    private static T Guard<T>(string what, Func<T> action)
+    {
+        try { return action(); }
+        catch (Exception ex) when (ex is SqliteException or IOException)
+        {
+            throw new KvUnavailableException($"{what} could not be read from the workspace database: {ex.Message}");
         }
     }
 
+    private static void GuardWrite(string what, Action action)
+    {
+        try { action(); }
+        catch (Exception ex) when (ex is SqliteException or IOException)
+        {
+            throw new KvUnavailableException($"{what} could not be written to the workspace database: {ex.Message}");
+        }
+    }
     /// <summary>
     /// Copies one JSON file per key into the table, keeping each file's text exactly as it is, and leaves the files
     /// where they are - they are how the same workspace is read again if the database is ever damaged. A folder is

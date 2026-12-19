@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Smoke.Data;
+using Smoke.Storage;
 
 namespace Smoke.Shortcuts;
 
@@ -24,27 +25,59 @@ public sealed class Shortcut
 /// Stores the user's shortcuts and launches them. Only stored shortcuts can be run
 /// (by id), so the API never executes a command supplied in a request.
 /// </summary>
+/// <remarks>
+/// The three documents (the shortcuts, their folders and their deletions) are stored items of the workspace:
+/// <c>shortcuts</c>, <c>shortcuts.folders</c> and <c>shortcuts.deleted</c>. They used to be the loose files
+/// <c>shortcuts.json</c>, <c>shortcut-folders.json</c> and <c>shortcuts-deleted.json</c> in the workspace root; those are
+/// copied into the store once per instance (see <see cref="Smoke.Storage.KvStores.ImportRootFile"/>) and left where they
+/// are as the rollback, never written again. Each key holds exactly what its file held - a bare JSON array - and not the
+/// <c>{"Items":[..],"Deleted":[..]}</c> shape the sync uses. The sync section named "shortcuts" is built from the
+/// in-memory copy (<see cref="Snapshot"/>), so its text, its hash and the file Smoke puts on GitHub are unchanged.
+/// </remarks>
 public sealed class ShortcutStore
 {
-    private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "shortcuts.json");
-
-    private static readonly string FoldersPath = Path.Combine(
-        Path.GetDirectoryName(StorePath)!, "shortcut-folders.json");
+    private const string ItemsKey = RootDocuments.ShortcutsKey;
+    private const string FoldersKey = RootDocuments.ShortcutsFoldersKey;
+    private const string DeletedKey = RootDocuments.ShortcutsDeletedKey;
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    private static readonly string DeletedPath = Path.Combine(Path.GetDirectoryName(StorePath)!, "shortcuts-deleted.json");
+    private readonly Smoke.Storage.IKvStore _kv;
+
+    // Where the three documents used to sit as loose files, next to the store rather than inside its data folder.
+    private readonly string _legacyRoot;
 
     private readonly object _lock = new();
     private readonly List<Shortcut> _items;
     private readonly List<string> _folders;
     private readonly List<Smoke.Sync.Tombstone> _deleted;
 
-    public ShortcutStore()
+    public ShortcutStore() : this(Smoke.Data.KvStore.Shared, Smoke.Data.AppDir.Root) { }
+
+    /// <summary>The store the documents live in, and the folder their old files sit in - separate so a test can use a temporary workspace.</summary>
+    internal ShortcutStore(Smoke.Storage.IKvStore store, string legacyRoot)
     {
-        _items = Load();
-        _folders = JsonFile.LoadOrDefault(FoldersPath, () => new List<string>());
-        _deleted = JsonFile.LoadOrDefault(DeletedPath, () => new List<Smoke.Sync.Tombstone>());
+        _kv = store;
+        _legacyRoot = legacyRoot;
+        ImportOnce(); // once per instance, never on every read: a later read would replace a newer value with the old file
+        _items = Load<Shortcut>(ItemsKey);
+        _folders = Load<string>(FoldersKey);
+        _deleted = Load<Smoke.Sync.Tombstone>(DeletedKey);
+    }
+
+    private void ImportOnce()
+    {
+        _kv.ImportRootFile(ItemsKey, Path.Combine(_legacyRoot, "shortcuts.json"));
+        _kv.ImportRootFile(FoldersKey, Path.Combine(_legacyRoot, "shortcut-folders.json"));
+        _kv.ImportRootFile(DeletedKey, Path.Combine(_legacyRoot, "shortcuts-deleted.json"));
+    }
+
+    /// <summary>Reads one key as the list its file used to hold. Nothing stored, or text that is not a list, gives an empty list.</summary>
+    private List<T> Load<T>(string key)
+    {
+        var (value, _) = _kv.Get(key);
+        if (value.ValueKind != JsonValueKind.Array) return new List<T>();
+        return JsonSerializer.Deserialize<List<T>>(value.GetRawText()) ?? new List<T>();
     }
 
     public IReadOnlyList<Shortcut> GetAll()
@@ -229,13 +262,7 @@ public sealed class ShortcutStore
     private static Shortcut Clone(Shortcut s) =>
         new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, UpdatedUtc = s.UpdatedUtc };
 
-    private static List<Shortcut> Load()
-    {
-        // An unreadable file is set aside by LoadOrDefault, so the next save cannot overwrite it.
-        return JsonFile.LoadOrDefault(StorePath, () => new List<Shortcut>());
-    }
-
-    // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the file.
+    // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the store.
     private void Change(Action apply)
     {
         lock (_lock)
@@ -255,13 +282,14 @@ public sealed class ShortcutStore
         }
     }
 
+    // Each key is written exactly as its file was written: an indented JSON array.
     private void Save()
     {
-        JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items, Indented));
-        JsonFile.WriteAtomic(DeletedPath, JsonSerializer.Serialize(_deleted, Indented));
+        _kv.Put(ItemsKey, JsonSerializer.SerializeToElement(_items, Indented));
+        _kv.Put(DeletedKey, JsonSerializer.SerializeToElement(_deleted, Indented));
     }
 
-    private void SaveFolders() => JsonFile.WriteAtomic(FoldersPath, JsonSerializer.Serialize(_folders, Indented));
+    private void SaveFolders() => _kv.Put(FoldersKey, JsonSerializer.SerializeToElement(_folders, Indented));
 
     private List<string> AllFolders() =>
         _folders.Concat(_items.Select(s => s.Folder))
