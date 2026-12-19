@@ -902,6 +902,31 @@ tbody tr.running,
 .gw-cols-operator { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; }
 .gw-cols-operator .btn { justify-self: end; align-self: center; }
 
+/* Workflow designer: steps as cards on a vertical line, parallel steps boxed
+   together. Kept flat like the rest of the app - borders, one accent, no shadow. */
+.flow-canvas { display: flex; flex-direction: column; margin-bottom: 16px; }
+.flow-endpoint { align-self: center; padding: 4px 14px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 12px; color: var(--text-secondary); background: var(--surface); }
+.flow-note { margin: 4px 0 12px; font-size: 12px; color: var(--text-secondary); }
+.flow-segment { display: flex; flex-direction: column; }
+.flow-connector { width: 2px; height: 16px; background: var(--border-strong); margin: 0 auto; }
+.flow-step { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 8px 10px; }
+.flow-step.open { border-color: var(--border-strong); }
+.flow-step-head { display: flex; align-items: center; gap: 8px; }
+.flow-step-number { flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 50%; font-size: 11px; color: var(--text-secondary); }
+.flow-step-title { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; border: none; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; padding: 0; }
+.flow-step-title svg { width: 14px; height: 14px; color: var(--text-secondary); transition: transform 120ms ease; }
+.flow-step-title svg.flip { transform: rotate(180deg); }
+.flow-tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.flow-step-summary { margin-top: 4px; padding-left: 28px; color: var(--text-secondary); font-family: Consolas, 'Courier New', monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-step-body { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.flow-branch { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: 10px; }
+.flow-branch-label { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--text-secondary); font-size: 12px; }
+.flow-branch-label svg { width: 14px; height: 14px; }
+.flow-branch-body { display: flex; flex-direction: column; gap: 8px; }
+.flow-result { padding: 8px 0; border-top: 1px solid var(--border); margin-top: 8px; }
+.flow-result-head { display: flex; align-items: center; gap: 8px; }
+.flow-result-output { margin-top: 6px; padding-left: 28px; }
+.flow-result-output pre { margin: 4px 0; padding: 8px; border-radius: var(--radius); background: var(--bg); font-family: Consolas, 'Courier New', monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; max-height: 240px; overflow: auto; }
 /* --- ShareIt --- */
 .shareit-compose { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; max-width: 900px; }
 .shareit-compose-action { display: flex; align-items: flex-end; }

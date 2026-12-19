@@ -16,7 +16,16 @@ public class JobRunner
         _logWriter = logWriter;
     }
 
-    public async Task<SessionResult> ExecuteAsync(JobDefinition job, TriggerInfo trigger, SessionContext? context = null)
+    /// <summary>
+    /// Runs a job. <paramref name="onTaskFinished"/> is called for every task log as soon as that
+    /// task is done, which is what lets a run be followed while it is still going; pass null to
+    /// collect the logs only. It fires once per group, not per task inside a parallel group.
+    /// </summary>
+    public async Task<SessionResult> ExecuteAsync(
+        JobDefinition job,
+        TriggerInfo trigger,
+        SessionContext? context = null,
+        Action<TaskLogRecord>? onTaskFinished = null)
     {
         context ??= new SessionContext
         {
@@ -38,6 +47,13 @@ public class JobRunner
         var result = new SessionResult { SessionId = context.Session.SessionId, Result = "Success", Context = context };
         int orderInSession = 0;
 
+        // Every log goes through here so the caller sees it at the same moment the run does.
+        void Record(TaskLogRecord log)
+        {
+            result.TaskLogs.Add(log);
+            onTaskFinished?.Invoke(log);
+        }
+
         var groups = BuildGroupOrder(job);
 
         foreach (var groupEntry in groups)
@@ -46,7 +62,7 @@ public class JobRunner
             {
                 var task = groupEntry.Tasks[0];
                 var taskLog = await ExecuteTaskWithRetry(task, orderInSession++, CancellationToken.None, context);
-                result.TaskLogs.Add(taskLog);
+                Record(taskLog);
                 PublishTaskOutputs(context, task, taskLog);
                 if (task.Critical && taskLog.Result == "Failed")
                 {
@@ -60,7 +76,7 @@ public class JobRunner
                 foreach (var task in groupEntry.Tasks)
                 {
                     var taskLog = await ExecuteTaskWithRetry(task, orderInSession++, CancellationToken.None, context);
-                    result.TaskLogs.Add(taskLog);
+                    Record(taskLog);
                     PublishTaskOutputs(context, task, taskLog);
                     if (task.Critical && taskLog.Result == "Failed")
                     {
@@ -111,7 +127,7 @@ public class JobRunner
                 }
 
                 foreach (var log in logs.OrderBy(l => l.OrderInSession))
-                    result.TaskLogs.Add(log);
+                    Record(log);
 
                 PublishParallelOutputs(context, logs);
 
@@ -119,7 +135,7 @@ public class JobRunner
                 {
                     if (!result.TaskLogs.Any(l => l.TaskId == task.Id))
                     {
-                        result.TaskLogs.Add(new TaskLogRecord
+                        Record(new TaskLogRecord
                         {
                             TaskId = task.Id,
                             TaskName = task.Name,
@@ -231,10 +247,21 @@ public class JobRunner
             if (task.GroupId != null && !processedGroupIds.Contains(task.GroupId))
             {
                 var group = job.Groups.FirstOrDefault(g => g.Id == task.GroupId);
-                var groupTasks = taskList.Where(t => t.GroupId == task.GroupId).OrderBy(t => t.Order).ToList();
-                entries.Add(new GroupEntry { Group = group, Tasks = groupTasks });
-                processedGroupIds.Add(task.GroupId);
-                i += groupTasks.Count;
+                // A task that points at a group this job does not have must not be treated as a
+                // group: a null Group makes the walk above run only Tasks[0], so every other task
+                // sharing the id would be skipped without a trace. Run each of them on its own.
+                if (group == null)
+                {
+                    entries.Add(new GroupEntry { Group = null, Tasks = new List<TaskDefinition> { task } });
+                    i++;
+                }
+                else
+                {
+                    var groupTasks = taskList.Where(t => t.GroupId == task.GroupId).OrderBy(t => t.Order).ToList();
+                    entries.Add(new GroupEntry { Group = group, Tasks = groupTasks });
+                    processedGroupIds.Add(task.GroupId);
+                    i += groupTasks.Count;
+                }
             }
             else if (task.GroupId == null)
             {
