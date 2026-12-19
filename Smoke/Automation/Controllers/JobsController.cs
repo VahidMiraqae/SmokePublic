@@ -202,23 +202,31 @@ public class JobsController : ControllerBase
             using var scope = scopeFactory.CreateScope();
             var jobRunner = scope.ServiceProvider.GetRequiredService<JobRunner>();
             var sessionRepo = scope.ServiceProvider.GetRequiredService<SessionRepository>();
+            // The steps that finished are kept here as well as in the database, because UpdateSession
+            // replaces the whole list: handing it an empty one for a run that threw would delete the
+            // output of every step that had already run, which is what a failed run needs shown.
+            var finished = new List<TaskLogRecord>();
             try
             {
                 var trigger = new TriggerInfo { TriggerType = "Manual" };
                 // Each finished task is stored as it finishes, so the progress endpoint has something
                 // to show before the run ends; UpdateSession then writes the complete list.
-                var sessionResult = await jobRunner.ExecuteAsync(job, trigger, context, log => sessionRepo.AddTaskLog(sessionId, log));
+                var sessionResult = await jobRunner.ExecuteAsync(job, trigger, context, log =>
+                {
+                    finished.Add(log);
+                    sessionRepo.AddTaskLog(sessionId, log);
+                });
                 sessionRepo.UpdateSession(sessionId, sessionResult.Result, DateTime.UtcNow.ToString("O"), sessionResult.TaskLogs);
                 DeleteIfSelfDeleting(job, scope.ServiceProvider.GetRequiredService<JobRepository>());
             }
             catch (Exception ex)
             {
                 // The session already exists, so record a verdict: a row left without one reads as
-                // a run that is still going.
+                // a run that is still going. The steps that did run keep their output.
                 logger.LogError(ex, "Manual run of job {JobId} failed", job.Id);
                 try
                 {
-                    sessionRepo.UpdateSession(sessionId, "Failure", DateTime.UtcNow.ToString("O"), new List<TaskLogRecord>());
+                    sessionRepo.UpdateSession(sessionId, "Failure", DateTime.UtcNow.ToString("O"), finished);
                 }
                 catch (Exception inner)
                 {
