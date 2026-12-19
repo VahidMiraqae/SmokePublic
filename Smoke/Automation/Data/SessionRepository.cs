@@ -148,14 +148,17 @@ public class SessionRepository
     }
 
     /// <summary>
-    /// Loads session details for the given ids in one batch per table. Ids with no session are left out.
+    /// Loads session details for the given ids in one batch per table. Ids with no session are left out. With
+    /// <paramref name="maxOutputChars"/> the task output is cut in the database itself, which is what an export of many
+    /// sessions needs - the whole text of thousands of tasks is not wanted in memory at once.
     /// </summary>
-    public Dictionary<string, SessionDetail> GetSessionDetails(IReadOnlyCollection<string> sessionIds)
+    public Dictionary<string, SessionDetail> GetSessionDetails(IReadOnlyCollection<string> sessionIds, int? maxOutputChars = null)
     {
         var sessions = _db.Sessions.Where(s => sessionIds.Contains(s.Id)).ToList();
         var jobIds = sessions.Select(s => s.JobId).Distinct().ToList();
         var jobNames = _db.Jobs.Where(j => jobIds.Contains(j.Id)).ToDictionary(j => j.Id, j => j.Name);
 
+        var cap = maxOutputChars ?? 0;
         var taskLogs = _db.TaskLogs
             .Where(tl => sessionIds.Contains(tl.SessionId))
             .OrderBy(tl => tl.OrderInSession)
@@ -167,8 +170,8 @@ public class SessionRepository
                 EndTime = tl.EndTime,
                 Result = tl.Result,
                 ExitCode = tl.ExitCode,
-                StdOut = tl.StdOut,
-                StdErr = tl.StdErr,
+                StdOut = cap == 0 || tl.StdOut == null || tl.StdOut.Length <= cap ? tl.StdOut : tl.StdOut.Substring(0, cap),
+                StdErr = cap == 0 || tl.StdErr == null || tl.StdErr.Length <= cap ? tl.StdErr : tl.StdErr.Substring(0, cap),
                 OrderInSession = tl.OrderInSession
             } })
             .ToList()
@@ -203,9 +206,55 @@ public class SessionRepository
         tx.Commit();
     }
 
-    private static string? Truncate(string? value, int max = 1024)
+    /// <summary>
+    /// Keeps the recorded task output inside <paramref name="maxChars"/> characters over the whole table by dropping the
+    /// text of the oldest tasks first. The session and its result stay; only the printout goes, and the row says where it
+    /// went. Without this, one chatty task on a busy schedule could fill the database between two cleanups, and every
+    /// nightly copy of the workspace would carry it.
+    /// </summary>
+    public void TrimTaskOutput(int maxChars)
     {
-        if (string.IsNullOrEmpty(value)) return value;
-        return value.Length <= max ? value : value[..max];
+        const string Dropped = "[the task's output was dropped to keep the log within its size limit]";
+
+        // The lengths are counted in the database; the text itself is not read.
+        var rows = _db.TaskLogs
+            .Where(t => t.StdOut != null || t.StdErr != null)
+            .OrderBy(t => t.Id)
+            .Select(t => new { t.Id, Chars = (t.StdOut == null ? 0 : t.StdOut.Length) + (t.StdErr == null ? 0 : t.StdErr.Length) })
+            .ToList();
+
+        var total = rows.Sum(r => (long)r.Chars);
+        if (total <= maxChars) return;
+
+        // Oldest first: the recent runs are the ones someone is looking at.
+        var excess = total - maxChars;
+        var ids = new List<int>();
+        foreach (var row in rows)
+        {
+            ids.Add(row.Id);
+            excess -= row.Chars;
+            if (excess <= 0) break;
+        }
+        if (ids.Count == 0) return;
+
+        _db.TaskLogs.Where(t => ids.Contains(t.Id))
+            .ExecuteUpdate(u => u.SetProperty(t => t.StdOut, Dropped).SetProperty(t => t.StdErr, Dropped));
+    }
+
+    /// <summary>
+    /// A task's output is kept in full up to <see cref="MaxOutputChars"/>: the Sessions page shows and searches this text,
+    /// and the per-day log file that used to hold the whole printout was never read by anyone. A printout longer than the
+    /// cap is cut and says so, because the database is copied every night and one chatty task must not fill it.
+    /// </summary>
+    private const int MaxOutputChars = 100_000;
+
+    private static string? Truncate(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= MaxOutputChars) return value;
+        // The cut is said out loud with the length it was cut from, so a reader can tell a long printout from a task that
+        // stopped by itself; the point of the cut is not moved back to keep half a character pair.
+        var cut = MaxOutputChars;
+        if (char.IsHighSurrogate(value[cut - 1])) cut--;
+        return value[..cut] + $"\n\n[output stopped after {cut} of {value.Length} characters]";
     }
 }
