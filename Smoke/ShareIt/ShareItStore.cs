@@ -86,9 +86,10 @@ internal sealed class ShareDocument
 }
 
 /// <summary>
-/// Keeps the ShareIt history (%LocalAppData%\Smoke\ShareIt\shares.json): what this machine sent and the offers
-/// it was asked about. Pending installer files wait in ShareIt\Pending until the user agrees, agreed files are
-/// moved to ShareIt\Installers, and declined offers take their file out again.
+/// Keeps the ShareIt history in the workspace store: what this machine sent and the offers it was asked about.
+/// The history is a key like any other, so a backup, an export and a workspace switch cover it; the installer
+/// files are the part that cannot go in a database. Pending files wait in ShareIt\Pending until the user agrees,
+/// agreed files are moved to ShareIt\Installers, and declined offers take their file out again.
 /// </summary>
 public sealed class ShareItStore
 {
@@ -99,17 +100,26 @@ public sealed class ShareItStore
     public static readonly TimeSpan PendingOfferLifetime = TimeSpan.FromMinutes(20);
     public const int MaxHistoryRows = 100;
 
+    /// <summary>The stored key holding the history. It names machines on this LAN, so it is never synced.</summary>
+    public const string Key = "smoke.shareit";
+
+    private readonly Smoke.Storage.IKvStore _store;
     private readonly string _root;
-    private readonly string _filePath;
     private readonly object _lock = new();
 
     private ShareDocument? _doc;
 
-    /// <param name="root">Folder holding shares.json, Pending and Installers. Defaults to %LocalAppData%\Smoke\ShareIt.</param>
+    /// <param name="root">Folder holding Pending and Installers. Defaults to %LocalAppData%\Smoke\ShareIt.</param>
     public ShareItStore(string? root = null)
+        : this(Smoke.Data.KvStore.Instance, root ?? Path.Combine(AppDir.Root, "ShareIt"))
     {
-        _root = root ?? Path.Combine(AppDir.Root, "ShareIt");
-        _filePath = Path.Combine(_root, "shares.json");
+    }
+
+    /// <summary>The history goes through the store of the workspace it belongs to.</summary>
+    internal ShareItStore(Smoke.Storage.IKvStore store, string root)
+    {
+        _store = store;
+        _root = root;
     }
 
     public string Root => _root;
@@ -277,12 +287,15 @@ public sealed class ShareItStore
     private ShareDocument Doc()
     {
         if (_doc != null) return _doc;
-        _doc = JsonFile.LoadOrDefault(_filePath, () => new ShareDocument());
+        var (value, _) = _store.Get(Key);
+        _doc = value.ValueKind == JsonValueKind.Object
+            ? JsonSerializer.Deserialize<ShareDocument>(value.GetRawText()) ?? new ShareDocument()
+            : new ShareDocument();
         Prune(_doc);
         return _doc;
     }
 
-    private void Save() => JsonFile.WriteAtomic(_filePath, JsonSerializer.Serialize(Doc()));
+    private void Save() => _store.Put(Key, JsonSerializer.SerializeToElement(Doc()));
 
     // Decided rows and failed sends are only history, so old ones and the oldest overflow are dropped. A file this
     // machine agreed to keep stays in the Installers folder: dropping history is not a reason to delete it.

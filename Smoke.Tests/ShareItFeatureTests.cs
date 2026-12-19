@@ -19,6 +19,8 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
 
     private PeerIdentity _idA = null!;
     private PeerIdentity _idB = null!;
+    private Smoke.Storage.IKvStore _kvA = null!;
+    private Smoke.Storage.IKvStore _kvB = null!;
     private ShareItStore _storeA = null!;
     private ShareItStore _storeB = null!;
     private FakeNotesModule _notesA = null!;
@@ -39,8 +41,12 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
         _idB = new PeerIdentity(Path.Combine(_root, "b"));
         _idB.Rename("Bob");
 
-        _storeA = new ShareItStore(Path.Combine(_root, "a"));
-        _storeB = new ShareItStore(Path.Combine(_root, "b"));
+        // Each machine gets its own store, as it would in its own workspace: the history is a stored key, so the two
+        // sides must not share one.
+        _kvA = Smoke.Storage.KvStores.Open(Path.Combine(_root, "a"));
+        _storeA = new ShareItStore(_kvA, Path.Combine(_root, "a"));
+        _kvB = Smoke.Storage.KvStores.Open(Path.Combine(_root, "b"));
+        _storeB = new ShareItStore(_kvB, Path.Combine(_root, "b"));
         _notesA = new FakeNotesModule();
         _notesB = new FakeNotesModule();
         _modulesA = Modules(_storeA, _notesA);
@@ -66,6 +72,8 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
     {
         await _serverA.DisposeAsync();
         await _serverB.DisposeAsync();
+        _kvA.Dispose();
+        _kvB.Dispose();
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
         catch (IOException) { }
     }
