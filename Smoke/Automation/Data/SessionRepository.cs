@@ -46,24 +46,39 @@ public class SessionRepository
             if (job != null && job.LastRunAt == session.StartTime)
                 job.LastRunStatus = result;
         }
+        // A run that reported each step as it finished already has these rows: the list written
+        // here is the complete one, so it replaces them instead of duplicating them.
+        _db.TaskLogs.Where(tl => tl.SessionId == sessionId).ExecuteDelete();
         foreach (var log in taskLogs)
         {
-            _db.TaskLogs.Add(new TaskLogEntity
-            {
-                SessionId = sessionId,
-                TaskId = log.TaskId,
-                TaskName = log.TaskName,
-                StartTime = log.StartTime,
-                EndTime = log.EndTime,
-                Result = log.Result,
-                ExitCode = log.ExitCode,
-                StdOut = Truncate(log.StdOut),
-                StdErr = Truncate(log.StdErr),
-                OrderInSession = log.OrderInSession
-            });
+            _db.TaskLogs.Add(ToTaskLogEntity(sessionId, log));
         }
         _db.SaveChanges();
     }
+
+    /// <summary>
+    /// Writes one finished task while the session is still running, so progress can be followed
+    /// during the run instead of only after it. UpdateSession replaces the whole list at the end.
+    /// </summary>
+    public void AddTaskLog(string sessionId, TaskLogRecord log)
+    {
+        _db.TaskLogs.Add(ToTaskLogEntity(sessionId, log));
+        _db.SaveChanges();
+    }
+
+    private static TaskLogEntity ToTaskLogEntity(string sessionId, TaskLogRecord log) => new TaskLogEntity
+    {
+        SessionId = sessionId,
+        TaskId = log.TaskId,
+        TaskName = log.TaskName,
+        StartTime = log.StartTime,
+        EndTime = log.EndTime,
+        Result = log.Result,
+        ExitCode = log.ExitCode,
+        StdOut = Truncate(log.StdOut),
+        StdErr = Truncate(log.StdErr),
+        OrderInSession = log.OrderInSession
+    };
 
     public List<SessionSummary> GetSessions(string? jobId, DateTime? from, DateTime? to, string? result, string? q, int page, int pageSize, out int total)
     {
@@ -187,6 +202,13 @@ public class SessionRepository
             Tasks = taskLogs.TryGetValue(session.Id, out var tasks) ? tasks : new List<TaskLogRecord>()
         });
     }
+
+    /// <summary>
+    /// Number of tasks a job has, which is how many task logs a session of that job can produce.
+    /// A running session only has logs for tasks that already finished, so this is the honest
+    /// denominator for progress while a run is in flight. Zero once the job is gone.
+    /// </summary>
+    public int GetScheduledTaskCount(string jobId) => _db.Tasks.Count(t => t.JobId == jobId);
 
     public void DeleteSessionsOlderThan(DateTime date)
     {

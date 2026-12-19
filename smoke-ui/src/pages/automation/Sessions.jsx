@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { FileSpreadsheet, FileText, ChevronDown, ChevronUp } from 'lucide-react'
 import { managerApi, backends, absoluteUrl } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
@@ -49,6 +50,14 @@ export default function Sessions() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(null)
   const [detail, setDetail] = useState(null)
+  // A link can ask for one run to be opened straight away: /automation?tab=sessions&session=<id>
+  // is where the designer's run panel sends you. The id is read from the address on the first
+  // render because the tab container rewrites the query string as it picks the tab.
+  const [requestedSession, setRequestedSession] = useState(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('session')
+    const id = Number(fromUrl)
+    return fromUrl && Number.isFinite(id) ? id : null
+  })
   const toast = useToast()
   const guard = useStaleGuard()
   // Separate guard so a list refetch cannot invalidate an in-flight detail load.
@@ -123,6 +132,20 @@ export default function Sessions() {
     setDetail(null)
     loadDetail(selected)
   }
+
+  // Open the linked run once, then drop the parameter so a refresh does not reopen it.
+  useEffect(() => {
+    if (requestedSession === null) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('session')) {
+      params.delete('session')
+      setSearchParams(params, { replace: true })
+    }
+    setRequestedSession(null)
+    setSelected(requestedSession)
+    setDetail(null)
+    loadDetail(requestedSession)
+  }, [requestedSession])
 
   function handleExport(format) {
     const qs = new URLSearchParams({ format })

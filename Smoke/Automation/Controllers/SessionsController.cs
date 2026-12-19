@@ -150,7 +150,9 @@ public class SessionsController : ControllerBase
         if (detail == null)
             return NotFound(new { error = new { code = "ERR_SESSION_NOT_FOUND", message = "Session not found." } });
         var completed = detail.Tasks.Count(t => t.Result == "Success" || t.Result == "Failed" || t.Result == "Skipped");
-        var total = detail.Tasks.Count;
+        // A live session has no logs yet, or only for the tasks that already finished, so falling back
+        // to the job's task count keeps the percentage real instead of reporting 100% before anything ran.
+        var total = Math.Max(detail.Tasks.Count, _sessionRepo.GetScheduledTaskCount(detail.JobId));
         var percentage = total > 0 ? (int)(completed * 100.0 / total) : 100;
         return Ok(new { sessionId, status = detail.Result ?? "Running", completionPercentage = percentage, tasks = detail.Tasks });
     }

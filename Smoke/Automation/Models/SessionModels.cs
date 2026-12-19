@@ -66,6 +66,12 @@ public class JobSummary
     public string? LastRunStatus { get; set; }
     public string? LastRunTime { get; set; }
     public string? NextRunTime { get; set; }
+    public int TaskCount { get; set; }
+    // Parallel groups only (execution mode other than Sequential): how many steps run side by side.
+    public int GroupCount { get; set; }
+    // Workflows are jobs started by hand: triggers stay empty, so the UI can tell
+    // a workflow apart from a scheduled job without a second table.
+    public int TriggerCount { get; set; }
 }
 
 public class TaskResult
