@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smoke.Data;
+using Smoke.Storage;
 
 namespace Smoke.Json;
 
@@ -10,9 +11,17 @@ namespace Smoke.Json;
 /// Only remembered files can be read or written, so the API cannot be used to
 /// touch arbitrary paths.
 /// </summary>
+/// <remarks>
+/// The two documents - the opened files and the form pins - are stored items like every other one, so they travel with
+/// the workspace backup and carry a version tag. They used to be <c>json-links.json</c> and <c>json-pins.json</c> in the
+/// workspace root; those files are copied into the store once (see <see cref="Smoke.Storage.KvStores.ImportRootFile"/>)
+/// and left where they are as the rollback. Neither is ever synced: they name folders on this PC
+/// (<see cref="Smoke.Sync.DataSync.LocalOnly"/>).
+/// </remarks>
 public sealed class JsonFileStore
 {
-    private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "json-links.json");
+    private const string LinksKey = "smoke.json.links";
+    private const string PinsKey = "smoke.json.pins";
 
     private static readonly JsonDocumentOptions Lenient = new()
     {
@@ -23,17 +32,33 @@ public sealed class JsonFileStore
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly object _lock = new();
-    private readonly List<string> _links;
+    private readonly Smoke.Storage.IKvStore _kv;
 
-    private static readonly string PinsPath = Path.Combine(Smoke.Data.AppDir.Root, "json-pins.json");
+    // Where the two documents used to sit as loose files, next to the store rather than inside its data folder.
+    private readonly string _legacyRoot;
+
+    private readonly List<string> _links;
 
     // Form pins per file, kept as opaque JSON: [{ path: [..], name?, rule?, asText? }].
     private readonly Dictionary<string, JsonNode> _pins;
 
-    public JsonFileStore()
+    public JsonFileStore() : this(Smoke.Data.KvStore.Shared, Smoke.Data.AppDir.Root) { }
+
+    /// <summary>The store the documents live in, and the folder their old files sit in - separate so a test can use a temporary workspace.</summary>
+    internal JsonFileStore(Smoke.Storage.IKvStore store, string legacyRoot)
     {
+        _kv = store;
+        _legacyRoot = legacyRoot;
+        ImportOnce();
         _links = Load();
         _pins = LoadPins();
+    }
+
+    // The old files are read once, here, so a value written after them is never replaced by an older file.
+    private void ImportOnce()
+    {
+        _kv.ImportRootFile(LinksKey, Path.Combine(_legacyRoot, "json-links.json"));
+        _kv.ImportRootFile(PinsKey, Path.Combine(_legacyRoot, "json-pins.json"));
     }
 
     public JsonNode GetPins(string path)
@@ -54,30 +79,24 @@ public sealed class JsonFileStore
         }
     }
 
-    private static Dictionary<string, JsonNode> LoadPins()
+    private Dictionary<string, JsonNode> LoadPins()
     {
-        try
-        {
-            if (File.Exists(PinsPath) &&
-                JsonNode.Parse(File.ReadAllText(PinsPath)) is JsonObject obj)
-                return obj.Where(kv => kv.Value is not null)
-                    .ToDictionary(kv => kv.Key, kv => kv.Value!.DeepClone(), StringComparer.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            // Fall through to an empty set.
-        }
-        return new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        var (value, _) = _kv.Get(PinsKey);
+        if (value.ValueKind == JsonValueKind.Object)
+            foreach (var entry in value.EnumerateObject())
+                if (entry.Value.ValueKind != JsonValueKind.Null)
+                    map[entry.Name] = JsonNode.Parse(entry.Value.GetRawText())!;
+        return map;
     }
 
     private void SavePins()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(PinsPath)!);
             var obj = new JsonObject();
             foreach (var (k, v) in _pins) obj[k] = v.DeepClone();
-            JsonFile.WriteAtomic(PinsPath, obj.ToJsonString(Indented));
+            _kv.Put(PinsKey, JsonDocument.Parse(obj.ToJsonString(Indented)).RootElement.Clone());
         }
         catch
         {
@@ -209,17 +228,21 @@ public sealed class JsonFileStore
 
     private static string Normalize(string path) => Path.GetFullPath(path.Trim().Trim('"'));
 
-    private static List<string> Load()
+    private List<string> Load()
     {
-        return Smoke.Data.JsonFile.LoadOrDefault(StorePath, () => new List<string>());
+        var (value, _) = _kv.Get(LinksKey);
+        if (value.ValueKind != JsonValueKind.Array) return new List<string>();
+        return value.EnumerateArray()
+            .Where(e => e.ValueKind == JsonValueKind.String)
+            .Select(e => e.GetString()!)
+            .ToList();
     }
 
     private void Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_links, Indented));
+            _kv.Put(LinksKey, JsonSerializer.SerializeToElement(_links, Indented));
         }
         catch
         {

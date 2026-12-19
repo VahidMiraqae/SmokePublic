@@ -21,6 +21,13 @@ public static class KvStore
 {
     private static readonly Smoke.Storage.IKvStore Store = Smoke.Storage.KvStores.Open(AppDir.Root);
 
+    /// <summary>
+    /// The store behind this facade, for the few documents that keep their own shape in memory (the top bar's place on
+    /// the screen, the JSON page's opened files and pins) and so take a store rather than going through these static
+    /// methods. A test hands such a store a temporary one instead.
+    /// </summary>
+    internal static Smoke.Storage.IKvStore Shared => Store;
+
     public static Dictionary<string, JsonElement> All() => Store.All();
 
     public static (JsonElement Value, string Tag) Get(string key) => Store.Get(key);

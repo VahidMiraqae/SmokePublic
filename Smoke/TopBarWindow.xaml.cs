@@ -67,12 +67,7 @@ public partial class TopBarWindow : Window
     private bool _pageReady;
     private bool _pushQueued;
 
-    private sealed record SavedPosition(double Left, double Top, string? Edge = null, bool Vertical = false);
-
-    private static string PositionPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Smoke",
-        "topbar.json");
+    private readonly TopBarLayoutStore _layout = new();
 
     public TopBarWindow(Action openMain, Action<string> openRoute)
     {
@@ -374,34 +369,10 @@ public partial class TopBarWindow : Window
         Apply(edge);
     }
 
-    private void SavePosition()
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(PositionPath)!);
-            File.WriteAllText(PositionPath, JsonSerializer.Serialize(new SavedPosition(Left, Top, _edge.ToString(), _vertical)));
-        }
-        catch (Exception ex)
-        {
-            // Remembering the position is best effort; the bar still works without it.
-            ErrorLog.Write("top bar position", ex);
-        }
-    }
+    private void SavePosition() =>
+        _layout.Save(new TopBarLayoutStore.SavedPosition(Left, Top, _edge.ToString(), _vertical));
 
-    private static SavedPosition? LoadPosition()
-    {
-        try
-        {
-            return File.Exists(PositionPath)
-                ? JsonSerializer.Deserialize<SavedPosition>(File.ReadAllText(PositionPath))
-                : null;
-        }
-        catch (Exception ex)
-        {
-            ErrorLog.Write("top bar position", ex);
-            return null;
-        }
-    }
+    private TopBarLayoutStore.SavedPosition? LoadPosition() => _layout.Load();
 
     private ContextMenu BuildMenu()
     {
