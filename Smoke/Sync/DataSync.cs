@@ -69,7 +69,10 @@ public sealed class DataSync
     private static readonly Dictionary<string, (string Label, string Description)> Labels = new()
     {
         ["notes"] = ("Notes", "Your notes. Notes from both PCs are merged."),
+        ["notes.deleted"] = ("Deleted notes", "Notes you deleted, so they stay deleted on the other PC too. Travel with the notes."),
         ["shortcuts"] = ("Shortcuts", "Shortcut links and their folders."),
+        ["shortcuts.folders"] = ("Shortcut folders", "The folder names used on the Shortcuts page. Travel with the shortcuts."),
+        ["shortcuts.deleted"] = ("Deleted shortcuts", "Shortcuts you deleted, so they stay deleted on the other PC too. Travel with the shortcuts."),
         ["smoke.todos"] = ("Todos", "Todo lists and their reminders."),
         ["smoke.timers"] = ("Countdown timers", "Saved countdown timers."),
         ["smoke.stopwatches"] = ("Stopwatches", "Stopwatches and their laps."),
@@ -144,14 +147,22 @@ public sealed class DataSync
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>
-    /// The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is
-    /// never synced. Neither is the top bar's place on the screen, nor the JSON page's list of opened files and its pins:
-    /// they name folders and a layout on this PC, which mean nothing on another one. These three are named exactly,
-    /// because the other <c>smoke.topbar.*</c> keys (muted owners, hidden icons, app tokens) do travel with a workspace.
+    /// The keys that name a place on this PC: the gallery's folder settings and albums, the top bar's place on the
+    /// screen, and the JSON page's list of opened files and its pins. They mean nothing in another workspace or on
+    /// another machine, so they are neither synced nor transferred. Everything is named exactly, because the other
+    /// <c>smoke.topbar.*</c> keys (muted owners, hidden icons, app tokens) do travel with a workspace.
     /// </summary>
-    public static bool LocalOnly(string section) =>
-        section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) ||
-        section is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links";
+    public static bool MachineLocal(string key) =>
+        key.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) ||
+        key is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links";
+
+    /// <summary>
+    /// What the GitHub sync must not offer as a section of its own: either it belongs to this PC (<see
+    /// cref="MachineLocal"/>), or GitHub already carries it inside the <c>notes</c> and <c>shortcuts</c> sections whose
+    /// text is built from the store objects, which makes the keys behind them an implementation detail. A workspace
+    /// transfer uses <see cref="MachineLocal"/> instead, so the deletions and folder names do travel with their parent.
+    /// </summary>
+    public static bool LocalOnly(string section) => MachineLocal(section) || Smoke.Storage.RootDocuments.SubKey(section);
 
     /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
     public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";

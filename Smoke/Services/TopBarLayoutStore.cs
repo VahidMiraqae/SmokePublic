@@ -15,7 +15,7 @@ namespace Smoke.Services;
 /// </remarks>
 public sealed class TopBarLayoutStore
 {
-    private const string Key = "smoke.topbar";
+    private const string Key = RootDocuments.TopBarKey;
 
     /// <summary>The bar's place, as it is kept. Edge is null in documents written before the bar could dock.</summary>
     public sealed record SavedPosition(double Left, double Top, string? Edge = null, bool Vertical = false);

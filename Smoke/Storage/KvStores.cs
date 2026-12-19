@@ -72,8 +72,16 @@ public static class KvStores
     /// rollback, exactly as the <c>data\</c> files are. A caller does this once per instance, never on every read:
     /// re-reading an older file after the key has been written to would throw away the newer value.
     /// </summary>
+    /// <remarks>
+    /// Handling a document is remembered in the workspace, so it is never done twice. Without that memory, a key that
+    /// stops existing - the user moved it to another workspace, which deletes it from the source - would be filled again
+    /// from the old file the next time that workspace is opened, and the item would be back in both places.
+    /// </remarks>
     public static void ImportRootFile(this IKvStore store, string key, string path)
     {
+        var root = Path.GetDirectoryName(path) ?? ".";
+        if (RootDocuments.Handled(root, key)) return;
+
         string text;
         try
         {
@@ -86,6 +94,8 @@ public static class KvStores
         }
 
         try { store.Update(key, current => current is null ? text : null); } // null leaves the key alone
-        catch (Exception ex) { ErrorLog.Write($"store import {key}", ex); }
+        catch (Exception ex) { ErrorLog.Write($"store import {key}", ex); return; }
+
+        RootDocuments.Mark(root, key);
     }
 }

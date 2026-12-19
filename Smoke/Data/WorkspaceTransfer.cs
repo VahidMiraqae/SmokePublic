@@ -20,32 +20,20 @@ public sealed record TransferItem(string Key, string Label, string Description, 
 public static class WorkspaceTransfer
 {
     /// <summary>
-    /// The two items the user notices most are stored at the workspace root instead of with the other stored items, and
-    /// each is more than one file. Their images are inside notes.json as data URLs, so they travel with it.
-    /// </summary>
-    private static readonly string[] RootSections = ["notes", "shortcuts"];
-
-    /// <summary>
     /// The sync settings name one workspace's link to GitHub, and the gallery's settings name folders on this PC, so
-    /// neither belongs in another workspace.
+    /// neither belongs in another workspace. The notes and shortcuts documents and the keys behind them (their
+    /// deletions, the folder names) do belong there: <see cref="DataSync.LocalOnly"/> hides those keys from the sync
+    /// picker because the sync sends them inside the notes and shortcuts sections, but a transfer has to carry them.
     /// </summary>
-    private static bool Transferable(string key) => key != DataSync.ConfigKey && !DataSync.LocalOnly(key);
+    private static bool Transferable(string key) => key != DataSync.ConfigKey && !DataSync.MachineLocal(key);
 
     private static string RootFor(string id) => DataWorkspaces.LocalRootFor(id);
-
-    /// <summary>The files one root store is kept in, relative to the workspace folder.</summary>
-    private static string[] FilesFor(string key) => key switch
-    {
-        "notes" => ["notes.json", "notes-deleted.json"],
-        "shortcuts" => ["shortcuts.json", "shortcut-folders.json"],
-        _ => [Path.Combine("data", key + ".json")],
-    };
-
-    private static bool IsRootSection(string key) => RootSections.Contains(key, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The stored items of a workspace with the size of each, read through its own store - or null when the workspace
     /// has no folder yet. It holds nothing, and opening a store is allowed to create one, which a listing must not do.
+    /// Some documents are still only a loose file in a workspace that has not been opened since they moved into the
+    /// store, so the listing counts those too; the transfer itself brings them in.
     /// </summary>
     private static Dictionary<string, long>? StoredSizes(string id)
     {
@@ -55,6 +43,8 @@ public static class WorkspaceTransfer
         {
             var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             foreach (var key in store.Keys()) sizes[key] = store.Size(key);
+            foreach (var (key, bytes) in RootDocuments.Pending(RootFor(id)))
+                if (!sizes.ContainsKey(key)) sizes[key] = bytes;
             return sizes;
         }
         finally { store.Dispose(); }
@@ -78,7 +68,6 @@ public static class WorkspaceTransfer
 
         var keys = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var section in RootSections) keys.Add(section);
         foreach (var key in source.Keys.Concat(target.Keys))
             if (Transferable(key) && IsFileName(key)) seen.Add(key);
         keys.AddRange(seen);
@@ -87,8 +76,8 @@ public static class WorkspaceTransfer
         return keys.Select(key =>
         {
             var (label, description) = DataSync.Describe(key);
-            var (inSource, bytes) = SizeOf(RootFor(from), source, key);
-            var (inTarget, _) = SizeOf(RootFor(to), target, key);
+            var (inSource, bytes) = SizeOf(source, key);
+            var (inTarget, _) = SizeOf(target, key);
             return new TransferItem(key, label, description, inSource, inTarget, bytes);
         }).ToList();
     }
@@ -97,27 +86,28 @@ public static class WorkspaceTransfer
     public static int Transfer(string fromId, IReadOnlyList<string> keys, bool move)
     {
         var from = Require(fromId);
-        var to = DataWorkspaces.ActiveId;
 
         // One store for the other workspace, for as long as the transfer needs it.
         var source = OpenFor(from);
         try
         {
+            // The other workspace might never have been opened since these documents moved into the store, in which
+            // case its notes are still only a file. Reading it means doing what its own stores would do on startup.
+            if (source is not null) RootDocuments.ImportAll(source, RootFor(from));
+
             var stored = (source?.Keys() ?? (IReadOnlyList<string>)[]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             int done = 0;
             foreach (var key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!Transferable(key)) continue;
-                if (!IsRootSection(key) && !IsFileName(key)) continue;
-                if (!ExistsIn(source, stored, from, key)) continue;
+                if (!IsFileName(key)) continue;
+                if (!ExistsIn(source, stored, key)) continue;
 
                 // A stored item goes into the workspace in use through KvStore, which keeps its in-memory copy current.
                 // Writing it straight to disk would let an open page, or a timer that saves, write its old copy back
                 // over what was just brought in.
-                if (IsRootSection(key)) CopyFiles(from, to, key, move);
-                else PutFromSource(source!, key, move);
-                done++;
+                if (CopyFromSource(source!, key, move)) done++;
             }
 
             if (done == 0) throw new InvalidOperationException("Nothing was copied: that workspace does not hold those items.");
@@ -126,66 +116,48 @@ public static class WorkspaceTransfer
         finally { source?.Dispose(); }
     }
 
-    private static void PutFromSource(IKvStore source, string key, bool move)
+    /// <summary>
+    /// Copies one stored item from the other workspace into this one, and reports false when that particular item could
+    /// not be read - one unreadable or broken document must not stop the others that were asked for.
+    /// </summary>
+    private static bool CopyFromSource(IKvStore source, string key, bool move)
     {
+        string? text;
         try
         {
             // The text is copied as it is stored, so the value keeps the version tag the other workspace's pages hold.
-            var text = source.StoredText(key) ?? throw new InvalidDataException($"'{key}' is not stored there.");
-            using var doc = JsonDocument.Parse(text);
-            KvStore.Put(key, doc.RootElement.Clone());
-            if (move) source.Remove(key);
+            text = source.StoredText(key);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
-            or InvalidDataException or ArgumentException or KvUnavailableException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or KvUnavailableException)
         {
-            throw new InvalidOperationException($"{DataSync.Describe(key).Label} could not be copied: {ex.Message}");
+            Smoke.Services.ErrorLog.Write($"transfer {key}", ex);
+            return false;
         }
-    }
+        if (text is null) return false;
 
-    // Root stores (notes, shortcuts) belong to their own store classes, so they are copied as files; the restart that
-    // follows a transfer is what makes the running app read them.
-    private static void CopyFiles(string from, string to, string key, bool move)
-    {
+        JsonElement value;
         try
         {
-            foreach (var relative in FilesFor(key))
-            {
-                var source = Path.Combine(RootFor(from), relative);
-                if (!File.Exists(source)) continue;
-                var target = Path.Combine(RootFor(to), relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(source, target, overwrite: true);
-                if (move) File.Delete(source);
-            }
+            using var doc = JsonDocument.Parse(text);
+            value = doc.RootElement.Clone();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (JsonException ex) // stored text that does not parse stays where it is rather than being half-copied
         {
-            throw new InvalidOperationException($"{DataSync.Describe(key).Label} could not be copied: {ex.Message}");
+            Smoke.Services.ErrorLog.Write($"transfer {key}", ex);
+            return false;
         }
+
+        KvStore.Put(key, value); // a failure here is this workspace's own problem, and reaches the caller as before
+        if (move) source.Remove(key);
+        return true;
     }
 
-    private static bool ExistsIn(IKvStore? source, HashSet<string> stored, string workspaceId, string key) =>
-        IsRootSection(key)
-            ? FilesFor(key).Any(f => File.Exists(Path.Combine(RootFor(workspaceId), f)))
-            : source is not null && stored.Contains(key);
+    private static bool ExistsIn(IKvStore? source, HashSet<string> stored, string key) =>
+        source is not null && stored.Contains(key);
 
     // What one item costs in bytes, and whether this workspace has it.
-    private static (bool Exists, long Bytes) SizeOf(string root, Dictionary<string, long> stored, string key)
-    {
-        if (!IsRootSection(key)) return stored.TryGetValue(key, out var bytes) ? (true, bytes) : (false, 0);
-
-        long total = 0;
-        bool exists = false;
-        foreach (var file in FilesFor(key))
-        {
-            var path = Path.Combine(root, file);
-            if (!File.Exists(path)) continue;
-            exists = true;
-            total += new FileInfo(path).Length;
-        }
-        return (exists, total);
-    }
+    private static (bool Exists, long Bytes) SizeOf(Dictionary<string, long> stored, string key) =>
+        stored.TryGetValue(key, out var bytes) ? (true, bytes) : (false, 0);
 
     // A key is used as a file name, so it must not be able to reach outside the workspace folder.
     private static bool IsFileName(string key) =>

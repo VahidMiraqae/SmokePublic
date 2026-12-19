@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 
 using Smoke.Data;
+using Smoke.Storage;
 
 namespace Smoke.Notes;
 
@@ -16,20 +17,53 @@ public sealed class Note
     public DateTime UpdatedUtc { get; set; }
 }
 
-/// <summary>Keeps notes (text + images) in %LocalAppData%\Smoke\notes.json.</summary>
+/// <summary>Keeps notes (text + images) as two stored items of the workspace: <c>notes</c> and <c>notes.deleted</c>.</summary>
+/// <remarks>
+/// They used to be the loose files <c>notes.json</c> and <c>notes-deleted.json</c> in the workspace root. Those are
+/// copied into the store once per instance (see <see cref="Smoke.Storage.KvStores.ImportRootFile"/>) and left where they
+/// are as the rollback; they are never written again. Each key holds exactly what its file held - a bare JSON array -
+/// and not the <c>{"Items":[..],"Deleted":[..]}</c> shape the sync uses. The sync section named "notes" is built from the
+/// in-memory copy (<see cref="Snapshot"/>) and not from the key, so its text, its hash and the file Smoke puts on GitHub
+/// are exactly what they were before.
+/// </remarks>
 public sealed class NotesStore
 {
-    private static readonly string StorePath = Path.Combine(Smoke.Data.AppDir.Root, "notes.json");
-    private static readonly string DeletedPath = Path.Combine(Smoke.Data.AppDir.Root, "notes-deleted.json");
+    private const string ItemsKey = RootDocuments.NotesKey;
+    private const string DeletedKey = RootDocuments.NotesDeletedKey;
+
+    private readonly Smoke.Storage.IKvStore _kv;
+
+    // Where the two documents used to sit as loose files, next to the store rather than inside its data folder.
+    private readonly string _legacyRoot;
 
     private readonly object _lock = new();
     private readonly List<Note> _items;
     private readonly List<Smoke.Sync.Tombstone> _deleted;
 
-    public NotesStore()
+    public NotesStore() : this(Smoke.Data.KvStore.Shared, Smoke.Data.AppDir.Root) { }
+
+    /// <summary>The store the documents live in, and the folder their old files sit in - separate so a test can use a temporary workspace.</summary>
+    internal NotesStore(Smoke.Storage.IKvStore store, string legacyRoot)
     {
-        _items = JsonFile.LoadOrDefault(StorePath, () => new List<Note>());
-        _deleted = JsonFile.LoadOrDefault(DeletedPath, () => new List<Smoke.Sync.Tombstone>());
+        _kv = store;
+        _legacyRoot = legacyRoot;
+        ImportOnce(); // once per instance, never on every read: a later read would replace a newer value with the old file
+        _items = Load<Note>(ItemsKey);
+        _deleted = Load<Smoke.Sync.Tombstone>(DeletedKey);
+    }
+
+    private void ImportOnce()
+    {
+        _kv.ImportRootFile(ItemsKey, Path.Combine(_legacyRoot, "notes.json"));
+        _kv.ImportRootFile(DeletedKey, Path.Combine(_legacyRoot, "notes-deleted.json"));
+    }
+
+    /// <summary>Reads one key as the list its file used to hold. Nothing stored, or text that is not a list, gives an empty list.</summary>
+    private List<T> Load<T>(string key)
+    {
+        var (value, _) = _kv.Get(key);
+        if (value.ValueKind != JsonValueKind.Array) return new List<T>();
+        return JsonSerializer.Deserialize<List<T>>(value.GetRawText()) ?? new List<T>();
     }
 
     /// <summary>The notes and the deletions made, for the sync.</summary>
@@ -168,10 +202,10 @@ public sealed class NotesStore
         return text.Length > 60 ? text[..60] + "..." : text;
     }
 
+    // Each key is written exactly as its file was written: a compact JSON array.
     private void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-        JsonFile.WriteAtomic(StorePath, JsonSerializer.Serialize(_items));
-        JsonFile.WriteAtomic(DeletedPath, JsonSerializer.Serialize(_deleted));
+        _kv.Put(ItemsKey, JsonSerializer.SerializeToElement(_items));
+        _kv.Put(DeletedKey, JsonSerializer.SerializeToElement(_deleted));
     }
 }
