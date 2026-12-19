@@ -593,7 +593,8 @@ public static class Snapshot
         path.EndsWith(".db", StringComparison.OrdinalIgnoreCase);
 
     // The log files beside a database: -wal and -shm for a WAL database, -journal for the rollback-journal ones
-    // (automation.db and netdata.db). A stale copy of any of them next to a good database makes SQLite undo part of
+    // (automation.db, and netdata.db in a workspace that still keeps its stored data in files). A stale copy of any of
+    // them next to a good database makes SQLite undo part of
     // it on the next open, and VACUUM INTO already includes everything they hold.
     private static bool IsSideFile(string path) =>
         path.EndsWith("-wal", StringComparison.OrdinalIgnoreCase)
