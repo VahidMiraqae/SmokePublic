@@ -197,6 +197,10 @@ public sealed class ShortcutStore
         Shortcut item;
         lock (_lock) item = Clone(Find(id));
 
+        // A shortcut that arrived from another machine was never checked against this PC, so the target is checked
+        // here rather than trusted: running is the moment an unchecked path matters.
+        Validate(item);
+
         var psi = new ProcessStartInfo(item.Target) { UseShellExecute = true };
         if (item.Kind == "command")
         {
