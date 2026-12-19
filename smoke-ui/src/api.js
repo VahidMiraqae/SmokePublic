@@ -204,6 +204,8 @@ export const dataApi = {
   importBackup: (file) => request(backends.smoke, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
   // The copies Smoke keeps on this PC: when each was taken, how big it is, and what it had to leave out.
   snapshots: () => request(backends.smoke, '/api/backup/snapshots'),
+  // Queues a restore of one copy and restarts Smoke, since a running Smoke holds the data it replaces open.
+  restoreSnapshot: (folder) => request(backends.smoke, '/api/backup/restore', { method: 'POST', body: JSON.stringify({ folder }) }),
 }
 
 export const syncApi = {

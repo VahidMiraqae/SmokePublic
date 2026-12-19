@@ -122,6 +122,16 @@ export default function Backup() {
     } finally { setBusy(false) }
   }
 
+  // A restore cannot happen while Smoke is running: it replaces the data the app holds open. So it is armed for the
+  // next start, and Smoke restarts itself.
+  const restore = (c) => {
+    if (!window.confirm(`Restore the copy from ${when(c.takenAtUtc)}? Smoke replaces this workspace's data with that copy, keeps the data it replaces in a folder beside it, and restarts.`)) return
+    setBusy(true)
+    dataApi.restoreSnapshot(c.folder)
+      .then(() => toast('Smoke is restarting to restore that copy.', 'success'))
+      .catch(err => { toast(err.message, 'error'); setBusy(false) })
+  }
+
   return (
     <PageShell title="Backup" subtitle="Export or restore notes, shortcuts, todos, timers, clocks, stopwatches and saved HTTP requests in one file.">
       <div className="flex gap-8">
@@ -155,6 +165,7 @@ export default function Backup() {
                           : ''}
                       </span>
                     </span>
+                    <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => restore(c)}>Restore</button>
                   </div>
                 ))}
               </div>
