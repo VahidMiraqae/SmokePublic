@@ -64,4 +64,28 @@ public static class KvStores
         store.Update(key, current => { text = current; return null; }); // returning null writes nothing
         return text;
     }
+
+    /// <summary>
+    /// Brings one document that used to be a loose file in the workspace root into the store under <paramref
+    /// name="key"/>, the way <see cref="KvSqliteStore.ImportFiles"/> brings in a folder of files: the text is copied as
+    /// it is, a key that already holds something keeps what it holds, and the file is left where it is - it is the
+    /// rollback, exactly as the <c>data\</c> files are. A caller does this once per instance, never on every read:
+    /// re-reading an older file after the key has been written to would throw away the newer value.
+    /// </summary>
+    public static void ImportRootFile(this IKvStore store, string key, string path)
+    {
+        string text;
+        try
+        {
+            if (!File.Exists(path)) return;
+            text = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // not readable right now; the next start imports it
+        }
+
+        try { store.Update(key, current => current is null ? text : null); } // null leaves the key alone
+        catch (Exception ex) { ErrorLog.Write($"store import {key}", ex); }
+    }
 }

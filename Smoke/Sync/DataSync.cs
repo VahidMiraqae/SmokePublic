@@ -143,8 +143,15 @@ public sealed class DataSync
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey && !LocalOnly(k)))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is never synced.</summary>
-    public static bool LocalOnly(string section) => section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// The gallery keeps its own data on this PC (the folder setting and the albums in the library folder), so it is
+    /// never synced. Neither is the top bar's place on the screen, nor the JSON page's list of opened files and its pins:
+    /// they name folders and a layout on this PC, which mean nothing on another one. These three are named exactly,
+    /// because the other <c>smoke.topbar.*</c> keys (muted owners, hidden icons, app tokens) do travel with a workspace.
+    /// </summary>
+    public static bool LocalOnly(string section) =>
+        section.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) ||
+        section is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links";
 
     /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
     public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";
