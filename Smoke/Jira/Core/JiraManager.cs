@@ -160,6 +160,20 @@ public class JiraManager : IDisposable
             }
         }
 
+        // Seed the rows the pins point at, so the bottom bar has something to draw before
+        // the first refresh brings those tickets back (issue #38).
+        foreach (var p in _settings.PinnedTasks)
+        {
+            if (string.IsNullOrWhiteSpace(p.Id) || _pinnedTasks.ContainsKey(p.Id)) continue;
+            _pinnedTasks[p.Id] = new DisplayTask
+            {
+                Id = p.Id,
+                Key = p.Key ?? string.Empty,
+                Summary = p.Summary,
+                IssuePageUrl = string.IsNullOrEmpty(p.Key) ? string.Empty : $"{_caller?.BaseUrl}/browse/{p.Key}",
+            };
+        }
+
         _currentDay = TodayKey();
         foreach (var entry in _settings.TaskTimeEntries)
         {
@@ -684,7 +698,10 @@ public class JiraManager : IDisposable
 
                 // Keep the pinned snapshot fresh with whatever the results say.
                 if (!string.IsNullOrEmpty(t.Id) && _pinnedTaskIds.Contains(t.Id))
+                {
                     _pinnedTasks[t.Id] = t;
+                    SavePinnedLocked();
+                }
             }
         }
     }
@@ -1233,12 +1250,13 @@ public class JiraManager : IDisposable
             // results still has something to draw at the bottom.
             if (pinned)
             {
-                var task = _tasks.FirstOrDefault(t => t.Id == taskId);
+                var task = _tasks.FirstOrDefault(t => t.Id == taskId)
+                    ?? (_detachedRunning.TryGetValue(taskId, out var detached) ? detached : null);
                 if (task is not null) _pinnedTasks[taskId] = task;
             }
             else _pinnedTasks.Remove(taskId);
 
-            _settings.PinnedTaskIds = _pinnedTaskIds.ToList();
+            SavePinnedLocked();
         }
 
         SaveSettingsLocked();
@@ -1318,6 +1336,17 @@ public class JiraManager : IDisposable
     private void SaveSettingsLocked()
     {
         lock (_lock) _store.Save(_settings);
+    }
+
+    /// <summary>Writes the pinned ids and their rows into the settings. Call under the lock.
+    /// The rows are what makes a pin survive a restart and a query that no longer matches.</summary>
+    private void SavePinnedLocked()
+    {
+        _settings.PinnedTaskIds = _pinnedTaskIds.ToList();
+        _settings.PinnedTasks = _pinnedTaskIds
+            .Where(id => _pinnedTasks.TryGetValue(id, out var t))
+            .Select(id => new PinnedTask { Id = id, Key = _pinnedTasks[id].Key, Summary = _pinnedTasks[id].Summary })
+            .ToList();
     }
 
     private void PersistNow()
