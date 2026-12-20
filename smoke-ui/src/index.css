@@ -67,6 +67,8 @@ body {
 .topbar { display: flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 1px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .topbar-item:hover { background: var(--bg); color: var(--text); }
+/* Pinned shortcuts carry their icon next to the name (components/ShortcutIcon.jsx). */
+.topbar-item-icon { display: inline-flex; align-items: center; gap: 6px; }
 .topbar-item[style*="background"]:hover { filter: brightness(1.1); }
 /* Where the pinned shortcuts sit. Chosen on the Shortcuts page (smoke.topbar.align). */
 .topbar-center { justify-content: center; }

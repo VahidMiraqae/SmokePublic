@@ -1,7 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { shortcutsApi } from '../api.js'
+import { DOCK_KEYS, getDockDisplay, getDockIds } from '../lib/topbar.js'
+import { kvRefresh } from '../lib/serverStore.js'
+import { usePollWhenVisible } from '../lib/usePolling.js'
+import ShortcutIcon from './ShortcutIcon.jsx'
 
 // Icon-only top bar, drawn inside the WPF top bar window (WebView2 at /topbar).
 // The host pushes the indicator list; a click sends the key back to the host.
+// Shortcuts pinned to the dock are read from the backend by this page and run from here.
 // Shapes and colours match the indicator model in TopBarStore.cs.
 
 const SHAPES = {
@@ -68,6 +74,19 @@ const STYLE = `
     align-items: center; justify-content: center; }
   .tbs-icon:focus-visible { outline: 1px solid #60A5FA; }
   .tbs-more { margin-left: 4px; font-size: 11px; }
+  .tbs-split { width: 1px; height: 16px; margin: 0 4px; background: #374151; flex: none; }
+  .tbs-icon.tbs-shortcut { width: auto; padding: 0 5px; gap: 5px; }
+  .tbs-name { font-size: 12px; line-height: 22px; white-space: nowrap; }
+  .tbs-vertical .tbs-split { width: 16px; height: 1px; margin: 4px 0; }
+  /* The question a shortcut asks is answered inside the strip: the window is 29px tall, so a dialog
+     would not fit in it. The host sizes the window to the strip, so the field widens it as needed. */
+  .tbs-ask { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
+  .tbs-ask-label { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  .tbs-ask input { width: 170px; font: 12px 'Segoe UI', sans-serif; color: #fff; background: #1F2937;
+    border: 1px solid #374151; border-radius: 4px; padding: 2px 6px; outline: none; }
+  .tbs-ask button { all: unset; cursor: pointer; font-size: 12px; color: #93C5FD; white-space: nowrap; }
+  .tbs-error { font-size: 11px; color: #FCA5A5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 340px; padding: 0 6px; }
   .tbs-value { font-weight: 700; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tbs-grip { display: flex; margin-right: 4px; opacity: 0.6; }
   .tbs-row.tbs-vertical { flex-direction: column; height: auto; }
@@ -145,6 +164,14 @@ function Icon({ item, vertical }) {
 export default function TopBarStrip() {
   const [items, setItems] = useState([])
   const [vertical, setVertical] = useState(false)
+  const [shortcuts, setShortcuts] = useState([])
+  const [dockIds, setDockIds] = useState(getDockIds)
+  const [display, setDisplay] = useState(getDockDisplay)
+  const [asking, setAsking] = useState(null) // the shortcut waiting for its answer
+  const [answer, setAnswer] = useState('')
+  const [failure, setFailure] = useState('') // what the strip says when a run or an answer did not take
+  const running = useRef(false) // blocks a second launch while one is in flight
+  const answerBox = useRef(null)
   const ref = useRef(null)
 
   useEffect(() => {
@@ -159,6 +186,61 @@ export default function TopBarStrip() {
     post({ type: 'ready' })
     return () => window.chrome?.webview?.removeEventListener('message', onMessage)
   }, [])
+
+  // The dock is a window of its own, so it cannot hear the Shortcuts page: it pulls the two dock keys,
+  // and the shortcut list when something is pinned to it, on a timer.
+  const loadDock = async () => {
+    await Promise.all(DOCK_KEYS.map((key) => kvRefresh(key)))
+    const ids = getDockIds()
+    setDockIds(ids)
+    setDisplay(getDockDisplay())
+    if (ids.length === 0) return // nothing pinned: the list would only be thrown away
+    const list = await shortcutsApi.list().then((r) => r.shortcuts).catch(() => null)
+    if (list) setShortcuts(list) // a failed read keeps what is on screen
+  }
+
+  useEffect(() => { loadDock() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  usePollWhenVisible(loadDock, 5000)
+
+  // Runs a shortcut, with the answer when it asked one. The guard covers the call only, so a shortcut
+  // waiting for its answer does not block the others.
+  const launch = async (s, input) => {
+    if (running.current) return
+    running.current = true
+    setFailure('')
+    try {
+      await shortcutsApi.run(s.id, input)
+      setAsking(null)
+      setAnswer('')
+    } catch (e) {
+      // A toast would be drawn outside this 29px window, so the strip says it instead.
+      setFailure(e.message)
+      setAsking(null)
+    } finally { running.current = false }
+  }
+
+  // A shortcut with a question is asked inside the strip first; the others run at once.
+  const click = (s) => {
+    if (!s.prompt) { launch(s); return }
+    setFailure('')
+    setAnswer('')
+    setAsking(s)
+  }
+
+  // Escape leaves the question or clears what the strip is saying.
+  useEffect(() => {
+    if (!asking && !failure) return undefined
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      setAsking(null)
+      setAnswer('')
+      setFailure('')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [asking, failure])
+
+  useEffect(() => { if (asking) answerBox.current?.focus() }, [asking])
 
   // The host sizes the window to the strip, so report the strip's width whenever it changes.
   useLayoutEffect(() => {
@@ -178,11 +260,19 @@ export default function TopBarStrip() {
   const shown = sorted.slice(0, MAX_VISIBLE)
   const hidden = sorted.slice(MAX_VISIBLE)
 
+  // Shortcuts pinned to the dock, in the order they were pinned. A shortcut that was deleted is skipped.
+  const pinned = dockIds.map((id) => shortcuts.find((s) => s.id === id)).filter(Boolean)
+  const dockShown = pinned.slice(0, MAX_VISIBLE)
+  const dockHidden = pinned.slice(MAX_VISIBLE)
+  // A dock on the side of the screen is 34px wide, so a name would not fit there and the icon stands in for it.
+  const withNames = display !== 'icon' && !vertical
+  const withIcon = display !== 'name' || !withNames
+
   // The bar fills the window, so a drag can start on any blank area. The row holds the icons and sets the width.
   return (
     <div className="tbs"
       style={vertical ? { height: '100%', width: '100%', flexDirection: 'column', padding: 0 } : undefined}
-      onMouseDown={(e) => { if (e.button === 0 && !e.target.closest('.tbs-icon')) post({ type: 'drag' }) }}
+      onMouseDown={(e) => { if (e.button === 0 && !e.target.closest('.tbs-icon') && !e.target.closest('.tbs-ask')) post({ type: 'drag' }) }}
       onContextMenu={(e) => { e.preventDefault(); post({ type: 'menu' }) }}>
       <style>{STYLE}</style>
       <div ref={ref} className={vertical ? 'tbs-row tbs-vertical' : 'tbs-row'}>
@@ -195,12 +285,47 @@ export default function TopBarStrip() {
             </g>
           </svg>
         </span>
-        {shown.map((item) => (
-          // A new key restarts the motion when the owner sends an update (updatedAt changes) on a moving icon.
-          <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} vertical={vertical} />
-        ))}
-        {hidden.length > 0 && (
-          <span className="tbs-more" title={hidden.map((i) => i.label).join('\n')}>+{hidden.length}</span>
+        {asking ? (
+          // The question and its answer live in the strip itself: this window is 29px tall, so a dialog
+          // would fall outside it. The host sizes the window to the row, so the field makes it wider.
+          <span className="tbs-ask">
+            <ShortcutIcon s={asking} size={15} />
+            <span className="tbs-ask-label" title={asking.prompt}>{asking.prompt}</span>
+            <input ref={answerBox} value={answer} onChange={(e) => setAnswer(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); launch(asking, answer) } }} />
+            <button type="button" onClick={() => launch(asking, answer)}>Run</button>
+            <button type="button" onClick={() => { setAsking(null); setAnswer('') }}>Cancel</button>
+          </span>
+        ) : failure ? (
+          // What the strip has to say, because a toast would be drawn outside this window.
+          <span className="tbs-error" title={failure}>{failure}</span>
+        ) : (
+          <>
+            {shown.map((item) => (
+              // A new key restarts the motion when the owner sends an update (updatedAt changes) on a moving icon.
+              <Icon key={`${item.key}:${item.motion === 'Steady' ? '' : item.updatedAt}`} item={item} vertical={vertical} />
+            ))}
+            {hidden.length > 0 && (
+              <span className="tbs-more" title={hidden.map((i) => i.label).join('\n')}>+{hidden.length}</span>
+            )}
+            {dockShown.length > 0 && (
+              <>
+                {(shown.length > 0 || hidden.length > 0) && <span className="tbs-split" aria-hidden="true" />}
+                {dockShown.map((s) => (
+                  <button key={s.id} type="button" className="tbs-icon tbs-shortcut" title={s.name}
+                    onClick={() => click(s)}
+                    // The bar's own menu belongs to the indicators; a shortcut has nothing to hide here.
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation() }}>
+                    {withIcon && <ShortcutIcon s={s} size={15} />}
+                    {withNames && <span className="tbs-name">{s.name}</span>}
+                  </button>
+                ))}
+                {dockHidden.length > 0 && (
+                  <span className="tbs-more" title={dockHidden.map((s) => s.name).join('\n')}>+{dockHidden.length}</span>
+                )}
+              </>
+            )}
+          </>
         )}
       </div>
     </div>
