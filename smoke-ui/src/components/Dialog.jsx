@@ -10,9 +10,9 @@ export default function Dialog({ title, onClose, children, footer, className }) 
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    // Close on mouse-down on the backdrop, not click: a drag that starts inside
-    // the dialog and ends outside must not dismiss it.
-    <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
+    // The backdrop does not dismiss the dialog (issue #40): a form filled in and then
+    // clicked away from must not lose what was typed. Close is Esc or the X only.
+    <div className="dialog-backdrop">
       <div className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <span>{title}</span>
