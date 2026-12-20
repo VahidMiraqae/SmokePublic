@@ -58,6 +58,7 @@ public sealed class GatewayViewBuilder
             Services: BuildServices(s),
             Monitor: BuildMonitorLine(s.LoadCsv),
             Memory: BuildMemory(s.Mem),
+            Gpus: BuildGpus(s.Gpus),
             Clients: BuildClients(s.Conns, attributor),
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
             Totals: BuildTotals(s),
@@ -312,6 +313,22 @@ public sealed class GatewayViewBuilder
         var used = Math.Max(0, mem.RamTotal - mem.RamAvail);
         return new GatewayMemory(used, mem.RamTotal, mem.RamAvail, mem.SwapUsed, mem.SwapTotal);
     }
+
+    // ---- the GPUs on the server ----
+    // The driver's own numbers, passed through as they are: a card that does not report one of
+    // them (temperature, power) leaves that value null, and the page draws only what arrived.
+    // An older snapshot script answers without the field at all, and then the list stays empty.
+    private static List<GatewayGpu> BuildGpus(List<GpuDto>? gpus) =>
+        (gpus ?? new List<GpuDto>())
+            .Select(g => new GatewayGpu(
+                Index: g.Index,
+                Name: string.IsNullOrWhiteSpace(g.Name) ? "gpu" : g.Name.Trim(),
+                UtilPct: g.UtilPct,
+                MemUsedMiB: g.MemUsedMiB,
+                MemTotalMiB: g.MemTotalMiB,
+                TempC: g.TempC,
+                PowerW: g.PowerW))
+            .ToList();
 
     private static List<GatewayClient> BuildClients(List<string> conns, Attributor attributor)
     {
