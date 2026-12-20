@@ -110,6 +110,10 @@ public static partial class LanAccess
         // LAN nav needs this to know what to show. Anything else not listed below, including /api/usage/report, is denied.
         if (Matches(path, "/api/lan/allowed")) return true;
 
+        // Running a shortcut starts a program on this PC with a value the caller supplies, so it stays behind the
+        // token even when the shortcuts section is shared: a LAN visitor may look at the list, not launch from it.
+        if (Matches(path, "/api/shortcuts") && path.EndsWith("/run", StringComparison.OrdinalIgnoreCase)) return false;
+
         const string dataPrefix = "/api/data/";
         if (path.StartsWith(dataPrefix, StringComparison.OrdinalIgnoreCase))
         {

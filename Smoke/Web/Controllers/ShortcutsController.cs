@@ -1,9 +1,13 @@
 using Smoke.Shortcuts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Smoke.Web.Controllers;
 
-public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args, string? Color, string? Folder);
+public sealed record ShortcutRequest(string? Name, string? Kind, string? Target, string? Args, string? Color, string? Folder, string? Prompt);
+
+/// <summary>The value typed into a shortcut's prompt. Missing or empty means nothing was typed.</summary>
+public sealed record ShortcutRunRequest(string? Input);
 
 public sealed record FolderRequest(string? Name);
 
@@ -38,9 +42,13 @@ public class ShortcutsController : ControllerBase
     public IActionResult RemoveFolder([FromQuery] string? name) =>
         Guard(() => { _store.RemoveFolder(name ?? string.Empty); return Snapshot(); });
 
+    /// <summary>
+    /// Launches a shortcut. A shortcut that asks a question is run with the answer in <c>input</c>; the others are
+    /// run with no body at all, which is why the body is allowed to be empty.
+    /// </summary>
     [HttpPost("/api/shortcuts/{id}/run")]
-    public IActionResult Run(string id) =>
-        Guard(() => { _store.Run(id); return new { ok = true }; });
+    public IActionResult Run(string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ShortcutRunRequest? request) =>
+        Guard(() => { _store.Run(id, request?.Input); return new { ok = true }; });
 
     private object Snapshot() => new { shortcuts = _store.GetAll(), folders = _store.GetFolders() };
 
@@ -51,7 +59,8 @@ public class ShortcutsController : ControllerBase
         Target = r.Target ?? string.Empty,
         Args = r.Args ?? string.Empty,
         Color = r.Color ?? string.Empty,
-        Folder = r.Folder ?? string.Empty
+        Folder = r.Folder ?? string.Empty,
+        Prompt = r.Prompt ?? string.Empty
     };
 
     private IActionResult Guard(Func<object> action)

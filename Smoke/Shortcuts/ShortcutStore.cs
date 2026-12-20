@@ -15,6 +15,11 @@ public sealed class Shortcut
     public string Target { get; set; } = string.Empty;
     public string Args { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
+    /// <summary>
+    /// Question Smoke asks before running: the text typed into that dialog replaces <c>{input}</c> in the command
+    /// and in the arguments. Empty means the shortcut runs as soon as it is clicked.
+    /// </summary>
+    public string Prompt { get; set; } = string.Empty;
     /// <summary>Folder the shortcut is grouped under on the page. Empty means no folder.</summary>
     public string Folder { get; set; } = string.Empty;
     /// <summary>
@@ -157,6 +162,7 @@ public sealed class ShortcutStore
             item.Args = input.Args;
             item.Color = input.Color;
             item.Folder = input.Folder;
+            item.Prompt = input.Prompt;
             item.UpdatedUtc = DateTime.UtcNow;
         });
     }
@@ -235,7 +241,11 @@ public sealed class ShortcutStore
         }
     }
 
-    public void Run(string id)
+    /// <summary>
+    /// Launches a shortcut. <paramref name="input"/> is the text typed into the shortcut's prompt, or null when it
+    /// has none; it replaces every <c>{input}</c> in the command.
+    /// </summary>
+    public void Run(string id, string? input = null)
     {
         Shortcut item;
         lock (_lock) item = Clone(Find(id));
@@ -244,6 +254,19 @@ public sealed class ShortcutStore
         // here rather than trusted: running is the moment an unchecked path matters.
         Validate(item);
 
+        Process.Start(Build(item, input ?? string.Empty))?.Dispose();
+    }
+
+    /// <summary>
+    /// What <see cref="Run"/> launches, with the typed value put where <c>{input}</c> sits. Built apart from the
+    /// launch so a test can check the command without starting anything.
+    /// </summary>
+    /// <remarks>
+    /// PowerShell gets the text exactly as typed, because the command was written by hand and quoting it would put
+    /// quotes inside the strings it already has. A program gets it quoted, so a value holding a space stays one argument.
+    /// </remarks>
+    internal static ProcessStartInfo Build(Shortcut item, string input)
+    {
         if (item.Kind == "powershell")
         {
             // Runs hidden; Smoke passes its own elevation on, so admin cmdlets work when Smoke is elevated.
@@ -252,19 +275,61 @@ public sealed class ShortcutStore
             shell.ArgumentList.Add("-ExecutionPolicy");
             shell.ArgumentList.Add("Bypass");
             shell.ArgumentList.Add("-Command");
-            shell.ArgumentList.Add(item.Target);
-            Process.Start(shell)?.Dispose();
-            return;
+            shell.ArgumentList.Add(Fill(item, input));
+            return shell;
         }
 
         var psi = new ProcessStartInfo(item.Target) { UseShellExecute = true };
         if (item.Kind == "command")
         {
-            psi.Arguments = item.Args;
+            psi.Arguments = Fill(item, input);
             var dir = Path.GetDirectoryName(item.Target);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) psi.WorkingDirectory = dir;
         }
-        Process.Start(psi)?.Dispose();
+        return psi;
+    }
+
+    /// <summary>
+    /// Puts the typed value into the command at every <c>{input}</c>. A shortcut with no prompt is left exactly as it
+    /// was written, so the shortcuts saved before this existed keep running. A shortcut that does ask but never uses
+    /// the answer would look as if it did nothing, so that is refused rather than run.
+    /// </summary>
+    private static string Fill(Shortcut item, string input)
+    {
+        var powershell = item.Kind == "powershell";
+        var template = powershell ? item.Target : item.Args;
+        if (item.Prompt.Length == 0) return template;
+        if (!template.Contains("{input}", StringComparison.Ordinal))
+            throw new InvalidOperationException("The command does not use {input}, so there is nowhere to put the value you were asked for.");
+        // PowerShell gets the text as typed: the command was written by hand, and quoting it would put quotes
+        // inside the strings it already has. A program gets it quoted, so a value holding a space stays one argument.
+        if (powershell) return template.Replace("{input}", input, StringComparison.Ordinal);
+        // A template that already wraps the value in quotes gets the quoted value in place of the whole thing,
+        // so -Name "{input}" does not come out wearing two sets of quotes.
+        return template
+            .Replace("\"{input}\"", Quote(input), StringComparison.Ordinal)
+            .Replace("{input}", Quote(input), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Quotes a value for a program's arguments. The backslash rules are the Windows parser's: a quote is literal only
+    /// when an odd number of backslashes precedes it, so the runs before an interior quote are doubled and one added,
+    /// and the run before the closing quote is doubled - otherwise a path ending in a backslash swallows the rest.
+    /// </summary>
+    private static string Quote(string value)
+    {
+        var backslash = '\\';
+        var quote = '"';
+        var text = new System.Text.StringBuilder().Append(quote);
+        var slashes = 0;
+        foreach (var c in value)
+        {
+            if (c == backslash) { slashes++; continue; }
+            if (c == quote) { text.Append(backslash, slashes * 2 + 1).Append(quote); slashes = 0; continue; }
+            text.Append(backslash, slashes).Append(c);
+            slashes = 0;
+        }
+        return text.Append(backslash, slashes * 2).Append(quote).ToString();
     }
 
     private static void Validate(Shortcut s, bool checkTargetExists = true)
@@ -275,6 +340,9 @@ public sealed class ShortcutStore
         if (s.Kind != "powershell") s.Target = s.Target.Trim('"');
         s.Args ??= string.Empty;
         s.Folder = s.Folder?.Trim() ?? string.Empty;
+        s.Prompt = s.Prompt?.Trim() ?? string.Empty;
+        // Only a shortcut that runs something can use an answer: "open" has nowhere to put it.
+        if (s.Kind != "command" && s.Kind != "powershell") s.Prompt = string.Empty;
         if (s.Name.Length == 0) throw new InvalidOperationException("Name is required.");
         if (s.Target.Length == 0) throw new InvalidOperationException("Target is required.");
         if (s.Kind != "open" && s.Kind != "command" && s.Kind != "powershell") throw new InvalidOperationException("Unknown kind.");
@@ -297,7 +365,7 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, ReadOnly = s.ReadOnly, UpdatedUtc = s.UpdatedUtc };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, Prompt = s.Prompt, ReadOnly = s.ReadOnly, UpdatedUtc = s.UpdatedUtc };
 
     // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the store.
     private void Change(Action apply)

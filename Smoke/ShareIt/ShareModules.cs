@@ -150,6 +150,7 @@ public sealed class ShortcutsShareModule : IShareModule
             Args = shortcut.Args,
             Color = shortcut.Color,
             Folder = shortcut.Folder,
+            Prompt = shortcut.Prompt,
         }, ShareJson.Options);
         return new ShareCapture(shortcut.Name, shortcut.Target, json, null, null);
     }
@@ -166,6 +167,7 @@ public sealed class ShortcutsShareModule : IShareModule
             Args = copy.Args,
             Color = copy.Color,
             Folder = copy.Folder,
+            Prompt = copy.Prompt,
             ReadOnly = share.Mode == ShareMode.ReadOnly,
         });
         return added.Name;
@@ -180,6 +182,8 @@ public sealed class ShortcutsShareModule : IShareModule
         public string Args { get; set; } = string.Empty;
         public string Color { get; set; } = string.Empty;
         public string Folder { get; set; } = string.Empty;
+        /// <summary>The question the other PC asks before running, so a shared script shortcut asks the same thing here.</summary>
+        public string Prompt { get; set; } = string.Empty;
     }
 }
 

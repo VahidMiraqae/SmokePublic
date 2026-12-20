@@ -3,6 +3,7 @@ import { FileText, FolderOpen, FolderPlus, Globe, Plus, Search, SquareTerminal }
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useShortcutRun } from '../lib/runShortcut.js'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import { getTopbarAlign, getTopbarIds, setTopbarAlign, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
@@ -10,7 +11,7 @@ import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
 
-const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '' }
+const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '', prompt: '' }
 
 // Icon by what the shortcut opens: a link, a program, a file or a folder.
 const KIND_ICONS = { web: Globe, command: SquareTerminal, file: FileText, folder: FolderOpen }
@@ -50,6 +51,7 @@ export default function Shortcuts() {
   useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setAlign(getTopbarAlign()) }), [])
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
+  const runShortcut = useShortcutRun()
 
   useEffect(() => {
     reload()
@@ -78,7 +80,7 @@ export default function Shortcuts() {
   const edit = (s) => {
     setOpen(true)
     setEditingId(s.id)
-    setForm({ name: s.name, kind: s.kind, target: s.target, args: s.args, color: s.color || '', folder: s.folder || '' })
+    setForm({ name: s.name, kind: s.kind, target: s.target, args: s.args, color: s.color || '', folder: s.folder || '', prompt: s.prompt || '' })
   }
 
   const remove = (s) => {
@@ -160,7 +162,7 @@ export default function Shortcuts() {
                   key={s.id}
                   className="shortcut-chip"
                   title={s.kind === 'command' ? `${s.target} ${s.args || ''}` : s.target}
-                  onClick={() => run(() => shortcutsApi.run(s.id))}
+                  onClick={() => runShortcut(s)}
                 >
                   {s.color && <span className="shortcut-chip-dot" style={{ background: s.color }} />}
                   <ShortcutIcon s={s} />
@@ -253,6 +255,15 @@ export default function Shortcuts() {
             <div className="field">
               <label>Arguments</label>
               <input className="input" spellCheck={false} {...text('args')} />
+            </div>
+          )}
+          {(form.kind === 'command' || form.kind === 'powershell') && (
+            <div className="field">
+              <label>Ask for a value before running</label>
+              <input className="input" placeholder={'Optional. Put {input} where the value goes'} {...text('prompt')} />
+              <span className="text-secondary">
+                Smoke asks this question when the shortcut is clicked, and puts what you type where {'{input}'} sits.
+              </span>
             </div>
           )}
         </Dialog>

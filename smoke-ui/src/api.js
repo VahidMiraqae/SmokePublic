@@ -259,7 +259,8 @@ export const shortcutsApi = {
   update: (id, s) =>
     request(backends.smoke, `/api/shortcuts/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
   remove: (id) => request(backends.smoke, `/api/shortcuts/${id}`, { method: 'DELETE' }),
-  run: (id) => request(backends.smoke, `/api/shortcuts/${id}/run`, { method: 'POST' }),
+  // A shortcut that asks a question is run with the typed value; the others send an empty one.
+  run: (id, input) => request(backends.smoke, `/api/shortcuts/${id}/run`, { method: 'POST', body: JSON.stringify({ input: input ?? '' }) }),
   addFolder: (name) => request(backends.smoke, '/api/shortcuts/folders', { method: 'POST', body: JSON.stringify({ name }) }),
   removeFolder: (name) =>
     request(backends.smoke, `/api/shortcuts/folders?name=${encodeURIComponent(name)}`, { method: 'DELETE' }),
