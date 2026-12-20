@@ -49,6 +49,8 @@ public sealed class SectionState
 {
     public string LocalHash { get; set; } = string.Empty;
     public string RemoteSha { get; set; } = string.Empty;
+    /// <summary>Whether that remote copy is stored encrypted, so an unchanged section need not be downloaded to check.</summary>
+    public bool Sealed { get; set; }
 }
 
 /// <summary>
@@ -367,34 +369,36 @@ public sealed class DataSync
             if (config.Sections.Count == 0) return;
 
             var conflicts = new List<string>();
+            // One listing of the sections folder gives every file's sha, so a section that did not change on GitHub
+            // is not downloaded: the contents API puts the whole file in every response, so reading each section on
+            // every tick was sending the notes file up and down every minute.
+            var remoteFiles = await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections");
             foreach (var section in config.Sections.Where(s => !LocalOnly(s)))
             {
                 var local = Export(section);
                 var localHash = Hash(local);
                 var path = SectionPath(remoteId, section);
-                var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, path));
                 config.States.TryGetValue(section, out var state);
 
-                if (status == HttpStatusCode.NotFound)
+                var remoteSha = remoteFiles.FirstOrDefault(f => f.Name == section + ".json").Sha;
+                if (remoteSha is null)
                 {
                     var sha = await PutFile(token, owner, path, local, null, $"Smoke sync: {section}");
-                    Record(config, section, localHash, sha);
+                    Record(config, section, localHash, sha, SealedAfterWrite);
                     continue;
                 }
 
-                var remoteSha = file.GetProperty("sha").GetString()!;
-                var storedText = await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file);
-                var remoteText = SyncCrypto.Open(storedText);
-
                 if (state is null)
                 {
+                    var storedText = await ReadStoredTextAsync(token, owner, path);
+                    var remoteText = SyncCrypto.Open(storedText);
                     var action = FirstLink(section, local, remoteText);
                     if (action == FirstLinkAction.Choose)
                     {
                         conflicts.Add(section);
                         continue;
                     }
-                    await Adopt(token, owner, config, section, path, action, local, remoteText, remoteSha);
+                    await Adopt(token, owner, config, section, path, action, local, remoteText, remoteSha, SyncCrypto.IsSealed(storedText));
                     continue;
                 }
 
@@ -402,23 +406,35 @@ public sealed class DataSync
                 var localChanged = localHash != state.LocalHash;
                 if (!remoteChanged && !localChanged)
                 {
-                    // Once encryption is on, a file still stored as plain text is rewritten encrypted.
-                    if (SyncCrypto.Current == SyncCrypto.Mode.Unlocked && !SyncCrypto.IsSealed(storedText))
-                        Record(config, section, localHash, await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}"));
+                    // Once encryption is on, a file still stored as plain text is rewritten encrypted. The state
+                    // remembers that the copy is sealed, so this reads GitHub once per file and not on every tick.
+                    if (SyncCrypto.Current == SyncCrypto.Mode.Unlocked && !state.Sealed)
+                    {
+                        var storedText = await ReadStoredTextAsync(token, owner, path);
+                        var sha = SyncCrypto.IsSealed(storedText)
+                            ? remoteSha
+                            : await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
+                        Record(config, section, localHash, sha, true);
+                    }
                     continue;
                 }
 
                 if (!remoteChanged)
                 {
                     var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
-                    Record(config, section, localHash, sha);
+                    Record(config, section, localHash, sha, SealedAfterWrite);
                 }
                 else if (!localChanged)
                 {
-                    var stored = Import(section, remoteText, local);
-                    Record(config, section, Hash(stored), remoteSha);
+                    var storedText = await ReadStoredTextAsync(token, owner, path);
+                    var stored = Import(section, SyncCrypto.Open(storedText), local);
+                    Record(config, section, Hash(stored), remoteSha, SyncCrypto.IsSealed(storedText));
                 }
-                else if (Mergeable(section)) await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
+                else if (Mergeable(section))
+                {
+                    var storedText = await ReadStoredTextAsync(token, owner, path);
+                    await MergeSection(token, owner, config, section, path, local, SyncCrypto.Open(storedText), remoteSha, SyncCrypto.IsSealed(storedText));
+                }
                 else conflicts.Add(section);
             }
 
@@ -463,14 +479,15 @@ public sealed class DataSync
             var remoteSha = status == HttpStatusCode.NotFound ? null : file.GetProperty("sha").GetString();
             if (useGitHub && remoteSha != null)
             {
-                var stored = Import(section, await ReadTextAsync(token, owner, DataWorkspaces.SyncRepo, file), Export(section));
-                Record(config, section, Hash(stored), remoteSha);
+                var storedText = await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file);
+                var stored = Import(section, SyncCrypto.Open(storedText), Export(section));
+                Record(config, section, Hash(stored), remoteSha, SyncCrypto.IsSealed(storedText));
             }
             else
             {
                 var local = Export(section);
                 var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
-                Record(config, section, Hash(local), sha);
+                Record(config, section, Hash(local), sha, SealedAfterWrite);
             }
             Conflicts = Conflicts.Where(c => c != section).ToList();
             LastError = null;
@@ -778,42 +795,43 @@ public sealed class DataSync
             new Dictionary<string, object?> { ["message"] = "Smoke: remove", ["sha"] = sha });
     }
 
-    /// <summary>Applies the first-link decision to one section.</summary>
+    /// <summary>Applies the first-link decision to one section. <paramref name="remoteSealed"/> is whether GitHub's copy is stored encrypted.</summary>
     private async Task Adopt(string token, string owner, SyncConfig config, string section, string path,
-        FirstLinkAction action, string local, string remoteText, string remoteSha)
+        FirstLinkAction action, string local, string remoteText, string remoteSha, bool remoteSealed)
     {
         switch (action)
         {
             case FirstLinkAction.TakeGitHub:
             {
                 var stored = Import(section, remoteText, local);
-                Record(config, section, Hash(stored), remoteSha);
+                Record(config, section, Hash(stored), remoteSha, remoteSealed);
                 break;
             }
             case FirstLinkAction.Merge:
-                await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha);
+                await MergeSection(token, owner, config, section, path, local, remoteText, remoteSha, remoteSealed);
                 break;
             case FirstLinkAction.PushLocal:
             {
                 var sha = await PutFile(token, owner, path, local, remoteSha, $"Smoke sync: {section}");
-                Record(config, section, Hash(local), sha);
+                Record(config, section, Hash(local), sha, SealedAfterWrite);
                 break;
             }
             default:
-                Record(config, section, Hash(local), remoteSha);
+                Record(config, section, Hash(local), remoteSha, remoteSealed);
                 break;
         }
     }
 
     /// <summary>Merges a mergeable section with GitHub's copy, saves the result on this PC, and writes it to GitHub when GitHub's copy differs.</summary>
     private async Task MergeSection(string token, string owner, SyncConfig config, string section, string path,
-        string local, string remoteText, string remoteSha)
+        string local, string remoteText, string remoteSha, bool remoteSealed)
     {
         var merged = Import(section, MergeText(section, local, remoteText), local);
-        var sha = Hash(merged) == Hash(remoteText)
+        var keptRemote = Hash(merged) == Hash(remoteText);
+        var sha = keptRemote
             ? remoteSha
             : await PutFile(token, owner, path, merged, remoteSha, $"Smoke sync: {section}");
-        Record(config, section, Hash(merged), sha);
+        Record(config, section, Hash(merged), sha, keptRemote ? remoteSealed : SealedAfterWrite);
     }
 
     /// <summary>Writes a workspace's sync settings before Smoke switches into it, so the first sync there already knows the account.</summary>
@@ -875,10 +893,22 @@ public sealed class DataSync
         _ => throw new InvalidOperationException($"{section} cannot be merged."),
     };
 
-    private static void Record(SyncConfig config, string section, string localHash, string remoteSha)
+    private static void Record(SyncConfig config, string section, string localHash, string remoteSha, bool storedSealed)
     {
-        config.States[section] = new SectionState { LocalHash = localHash, RemoteSha = remoteSha };
+        config.States[section] = new SectionState { LocalHash = localHash, RemoteSha = remoteSha, Sealed = storedSealed };
         SaveConfig(config);
+    }
+
+    /// <summary>Whether a file Smoke just wrote to GitHub is stored encrypted: it is when encryption is on and unlocked.</summary>
+    private static bool SealedAfterWrite => SyncCrypto.Current == SyncCrypto.Mode.Unlocked;
+
+    /// <summary>The text of one file as stored in the repository (encrypted when encryption is on), read by path.</summary>
+    private static async Task<string> ReadStoredTextAsync(string token, string owner, string path)
+    {
+        var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, path));
+        if (status == HttpStatusCode.NotFound)
+            throw new SyncRetryException($"{path} is no longer on GitHub. Smoke tries again on the next sync.");
+        return await ReadStoredAsync(token, owner, DataWorkspaces.SyncRepo, file);
     }
 
     private static string TokenFor(string target) =>
