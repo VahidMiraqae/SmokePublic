@@ -331,6 +331,20 @@ export const jsonApi = {
     request(backends.smoke, '/api/json/file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
 }
 
+// --- Markdown preview (runs on the Smoke backend) ---
+export const markdownApi = {
+  links: () => request(backends.smoke, '/api/markdown/links'),
+  addLink: (path) =>
+    request(backends.smoke, '/api/markdown/links', { method: 'POST', body: JSON.stringify({ path }) }),
+  removeLink: (path) =>
+    request(backends.smoke, `/api/markdown/links?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
+  browse: (path) =>
+    request(backends.smoke, `/api/markdown/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  read: (path) => request(backends.smoke, `/api/markdown/file?path=${encodeURIComponent(path)}`),
+  write: (path, content) =>
+    request(backends.smoke, '/api/markdown/file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
+}
+
 // --- LAN file sharing (runs on the Smoke backend; visitors use the share listener) ---
 // LAN peer messaging (Smoke.Peers): who is online and plain text messages between them.
 export const messagingApi = {
