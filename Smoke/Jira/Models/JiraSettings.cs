@@ -39,6 +39,11 @@ public class JiraSettings
     /// current JQL no longer returns simply has no row to pin.</summary>
     public List<string> PinnedTaskIds { get; set; } = new();
 
+    /// <summary>Row data for the pinned tickets. The bar at the bottom can only draw what it
+    /// has a row for, and an id alone is not a row: without this the pins come back empty
+    /// after a restart, or stay empty for a ticket the current JQL no longer returns.</summary>
+    public List<PinnedTask> PinnedTasks { get; set; } = new();
+
     /// <summary>The JQL currently in effect, so a restart resumes the same view.</summary>
     public string? JqlSearch { get; set; }
 
@@ -77,6 +82,14 @@ public class SavedQuery
 {
     public string Name { get; set; } = string.Empty;
     public string Jql { get; set; } = string.Empty;
+}
+
+/// <summary>What the pinned bar needs to draw a ticket the current results do not carry.</summary>
+public class PinnedTask
+{
+    public string Id { get; set; } = string.Empty;
+    public string Key { get; set; } = string.Empty;
+    public string? Summary { get; set; }
 }
 
 public class TimeEntry
