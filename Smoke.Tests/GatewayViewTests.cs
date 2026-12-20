@@ -319,6 +319,57 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void Gpus_pass_through_from_the_snapshot()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Gpus = new List<GpuDto>
+        {
+            new() { Index = 0, Name = "NVIDIA GeForce RTX 4090", UtilPct = 81, MemUsedMiB = 16682, MemTotalMiB = 24564, TempC = 64, PowerW = 227.6 },
+            new() { Index = 1, Name = "NVIDIA GeForce RTX 4090", UtilPct = 0, MemUsedMiB = 18288, MemTotalMiB = 24564, TempC = 55, PowerW = 86.9 },
+        };
+
+        var view = Build(s);
+
+        Assert.Equal(2, view.Gpus.Count);
+        Assert.Equal(0, view.Gpus[0].Index);
+        Assert.Equal("NVIDIA GeForce RTX 4090", view.Gpus[0].Name);
+        Assert.Equal(81, view.Gpus[0].UtilPct);
+        Assert.Equal(16682, view.Gpus[0].MemUsedMiB);
+        Assert.Equal(24564, view.Gpus[0].MemTotalMiB);
+        Assert.Equal(64, view.Gpus[0].TempC);
+        Assert.Equal(86.9, view.Gpus[1].PowerW);
+    }
+
+    [Fact]
+    public void A_snapshot_without_gpus_builds_an_empty_gpu_list()
+    {
+        // An older snapshot script answers without the field: the page hides the GPU rows.
+        var view = Build(Snap(new LiveDto { Slots = new List<SlotDto>() }));
+        Assert.Empty(view.Gpus);
+    }
+
+    [Fact]
+    public void The_snapshot_json_carries_the_gpu_rows()
+    {
+        // The wire format the server script prints: camelCase keys, and a value the card does not
+        // report arrives as null instead of a number.
+        var json = """
+            {"serverNow":"2026-12-14T14:05:00+03:30",
+             "gpus":[{"index":0,"name":"NVIDIA GeForce RTX 4090","utilPct":81,"memUsedMiB":16682,"memTotalMiB":24564,"tempC":null,"powerW":227.6}]}
+            """;
+        var s = System.Text.Json.JsonSerializer.Deserialize<Snapshot>(json,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(s);
+        Assert.Single(s.Gpus);
+        Assert.Equal(0, s.Gpus[0].Index);
+        Assert.Equal("NVIDIA GeForce RTX 4090", s.Gpus[0].Name);
+        Assert.Equal(81, s.Gpus[0].UtilPct);
+        Assert.Null(s.Gpus[0].TempC);
+        Assert.Equal(227.6, s.Gpus[0].PowerW);
+    }
+
+    [Fact]
     public void A_snapshot_without_the_engine_still_builds_an_empty_page()
     {
         var view = Build(Snap(null));

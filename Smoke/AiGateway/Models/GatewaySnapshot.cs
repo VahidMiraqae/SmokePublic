@@ -41,6 +41,12 @@ public sealed class Snapshot
     /// then the page simply shows an empty list.
     /// </summary>
     public List<string> Operators { get; set; } = new();
+
+    /// <summary>
+    /// One row per GPU as the driver reports it: utilization, VRAM, temperature and power. An
+    /// older snapshot script answers without this field, and then the page hides the GPU rows.
+    /// </summary>
+    public List<GpuDto> Gpus { get; set; } = new();
 }
 
 public sealed class MetricsDto
@@ -121,4 +127,19 @@ public sealed class MemDto
     public double SwapTotal { get; set; }
     public double SwapUsed { get; set; }
     public double SwapFree { get; set; }
+}
+
+/// <summary>
+/// One GPU as the driver reports it (nvidia-smi). A value the card does not report arrives as
+/// null, and the page shows only what is there.
+/// </summary>
+public sealed class GpuDto
+{
+    public int? Index { get; set; }
+    public string? Name { get; set; }
+    public double? UtilPct { get; set; }
+    public double? MemUsedMiB { get; set; }
+    public double? MemTotalMiB { get; set; }
+    public double? TempC { get; set; }
+    public double? PowerW { get; set; }
 }

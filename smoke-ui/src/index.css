@@ -883,6 +883,8 @@ tbody tr.running,
 .gw-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .gw-card-title { font-size: 13px; font-weight: 600; }
 .gw-badge { font-size: 11px; line-height: 18px; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; background: color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; }
+/* A percentage badge keeps a fixed width, so a value that gains or loses a digit does not move the card title next to it. */
+.gw-badge.gw-pct { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 .gw-badge.gw-idle { border-color: var(--border-strong); background: none; }
 .gw-bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin: 8px 0 6px; }
 .gw-bar > i { display: block; height: 100%; background: var(--accent); }
