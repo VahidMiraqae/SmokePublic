@@ -172,13 +172,7 @@ public partial class SearchWindow : Window
         catch (Exception ex)
         {
             _webFailed = true;
-            try
-            {
-                System.IO.File.AppendAllText(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "error.log"),
-                    $"{DateTime.Now:O}: Search WebView2 init failed: {ex}\n");
-            }
-            catch { /* logging is best effort */ }
+            Smoke.Services.ErrorLog.Write("Search WebView2 init", ex);
             System.Diagnostics.Debug.WriteLine("Search WebView2 init failed: " + ex.GetType().Name + ": " + ex.Message);
             SetStatus("WebView2 در این سیستم کار نمی‌کند؛ جست‌وجو به حالت بدون صفحه می‌رود.");
             return false;
