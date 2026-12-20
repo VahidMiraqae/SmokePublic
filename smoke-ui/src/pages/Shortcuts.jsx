@@ -1,41 +1,18 @@
 import { useEffect, useState } from 'react'
-import { FileText, FolderOpen, FolderPlus, Globe, Plus, Search, SquareTerminal } from 'lucide-react'
+import { FolderPlus, Plus, Search } from 'lucide-react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { useShortcutRun } from '../lib/runShortcut.js'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
-import { getTopbarAlign, getTopbarIds, setTopbarAlign, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
+import { getDockDisplay, getDockIds, getTopbarAlign, getTopbarIds, onTopbarChanged, setDockDisplay, setTopbarAlign, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
+import ShortcutIcon from '../components/ShortcutIcon.jsx'
 
 const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '', prompt: '' }
-
-// Icon by what the shortcut opens: a link, a program, a file or a folder.
-const KIND_ICONS = { web: Globe, command: SquareTerminal, file: FileText, folder: FolderOpen }
-
-function kindOf(s) {
-  if (s.kind === 'command' || s.kind === 'powershell') return 'command'
-  if (/^https?:\/\//i.test(s.target)) return 'web'
-  return /\.[^\\/]+$/.test(s.target) ? 'file' : 'folder'
-}
-
-function ShortcutIcon({ s }) {
-  const [failed, setFailed] = useState(false)
-  const kind = kindOf(s)
-  if (kind === 'web' && !failed) {
-    try {
-      const src = `${new URL(s.target).origin}/favicon.ico`
-      return <img src={src} alt="" onError={() => setFailed(true)} />
-    } catch {
-      // Not a parsable URL: fall back to the generic link icon.
-    }
-  }
-  const Icon = KIND_ICONS[kind === 'web' ? 'web' : kind]
-  return <Icon size={16} style={{ flex: '0 0 auto' }} />
-}
 
 export default function Shortcuts() {
   const [items, setItems] = useState(null)
@@ -47,8 +24,10 @@ export default function Shortcuts() {
   const [folderName, setFolderName] = useState('')
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
+  const [dockPinned, setDockPinned] = useState(getDockIds)
+  const [dockDisplay, setDockDisplayState] = useState(getDockDisplay)
   const [align, setAlign] = useState(getTopbarAlign)
-  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setAlign(getTopbarAlign()) }), [])
+  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); setDockDisplayState(getDockDisplay()); setAlign(getTopbarAlign()) }), [])
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
   const runShortcut = useShortcutRun()
@@ -145,6 +124,16 @@ export default function Shortcuts() {
         <span className="text-secondary">of the top bar</span>
       </div>
 
+      <div className="shortcut-settings">
+        <label htmlFor="dock-display">Dock shows</label>
+        <select id="dock-display" className="input" value={dockDisplay} onChange={(e) => setDockDisplay(e.target.value)}>
+          <option value="icon">Icons only</option>
+          <option value="both">Icons and names</option>
+          <option value="name">Names only</option>
+        </select>
+        <span className="text-secondary">for the shortcuts pinned to the dock</span>
+      </div>
+
       <div className="shortcut-groups">
         {groups.map((g) => (
           <section key={g.name} className="shortcut-card">
@@ -172,8 +161,10 @@ export default function Shortcuts() {
                     item={{ kind: 'shortcut', id: s.id, title: s.name }}
                     className="shortcut-chip-actions" kebabClassName="shortcut-chip-kebab"
                     extra={[
-                      // This pins to the strip of chips under the window title, not to the WPF dock.
+                      // This pins to the strip of chips under the window title, not to the dock.
                       { label: pinned.includes(s.id) ? 'Remove from top bar' : 'Show in top bar', onClick: () => toggleTopbarId(s.id) },
+                      // The dock is the window that stays on top of everything else.
+                      { label: dockPinned.includes(s.id) ? 'Remove from dock' : 'Show in dock', onClick: () => toggleDockId(s.id) },
                       // A shortcut another machine shared read-only cannot be changed or deleted here.
                       !s.readOnly && { label: 'Edit', onClick: () => edit(s) },
                     ]}

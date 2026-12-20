@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { shortcutsApi } from '../api.js'
 import { useShortcutRun } from '../lib/runShortcut.js'
+import ShortcutIcon from './ShortcutIcon.jsx'
 import { getTopbarAlign, getTopbarIds, moveTopbarId, onTopbarChanged } from '../lib/topbar.js'
 
 // Pick black or white text, whichever has the higher WCAG contrast against the
@@ -43,7 +44,7 @@ export default function TopBar() {
   return (
     <div className={`topbar${align === 'center' ? ' topbar-center' : align === 'right' ? ' topbar-right' : ''}`}>
       {shown.map((s) => (
-        <button key={s.id} className="topbar-item" title={s.target}
+        <button key={s.id} className="topbar-item topbar-item-icon" title={s.target}
           draggable
           onDragStart={(e) => { setDragId(s.id); e.dataTransfer.effectAllowed = 'move' }}
           onDragOver={(e) => e.preventDefault()}
@@ -51,6 +52,7 @@ export default function TopBar() {
           onDragEnd={() => setDragId(null)}
           style={{ ...(s.color ? { background: s.color, color: textOn(s.color) || undefined } : {}), ...(dragId === s.id ? { opacity: 0.4 } : {}) }}
           onClick={() => launch(s)}>
+          <ShortcutIcon s={s} size={14} />
           {s.name}
         </button>
       ))}
