@@ -79,17 +79,16 @@ export default function Todos() {
       <div className="flex gap-8" style={{ alignItems: 'flex-start' }}>
         <input type="checkbox" checked={t.done} onChange={(e) => toggle(t, e.target.checked)} style={{ marginTop: 3 }} />
         <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', textDecoration: t.done ? 'line-through' : 'none', opacity: t.done ? 0.6 : 1 }}>{t.text}</span>
+        {/* The menu sits at the top right of the card, beside the text, as it does on a note or a shortcut. */}
+        <ItemMenu item={{ kind: 'todo', id: t.id, title: t.text }}
+          extra={[{ label: 'Edit', onClick: () => setEdit({ id: t.id, text: t.text, due: t.due || '' }) }]}
+          onDelete={({ viaMove } = {}) => remove(t, viaMove)} />
       </div>
       {t.due && (
         <span className="text-secondary" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: !t.done && new Date(t.due).getTime() < now ? 'var(--danger, #dc2626)' : undefined }}>
           <Bell size={12} /> {fmtDue(t.due)}
         </span>
       )}
-      <div className="flex gap-6 items-center" style={{ marginTop: 'auto' }}>
-        <ItemMenu item={{ kind: 'todo', id: t.id, title: t.text }}
-          extra={[{ label: 'Edit', onClick: () => setEdit({ id: t.id, text: t.text, due: t.due || '' }) }]}
-          onDelete={({ viaMove } = {}) => remove(t, viaMove)} />
-      </div>
     </div>
   )
 
