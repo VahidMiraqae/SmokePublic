@@ -27,6 +27,7 @@ const Jira = lazy(() => import('./pages/Jira.jsx'))
 const Diff = lazy(() => import('./pages/Diff.jsx'))
 const Smtp = lazy(() => import('./pages/Smtp.jsx'))
 const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
+const MarkdownPreview = lazy(() => import('./pages/MarkdownPreview.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
 const Clocks = lazy(() => import('./pages/Clocks.jsx'))
 const Game = lazy(() => import('./pages/Game.jsx'))
@@ -133,6 +134,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="multitask" element={<Multitask />} />
             <Route path="shortcuts" element={<Shortcuts />} />
             <Route path="json" element={<JsonViewer />} />
+            <Route path="markdown" element={<MarkdownPreview />} />
             <Route path="smtp" element={<Smtp />} />
             {extraRoutes}
 
