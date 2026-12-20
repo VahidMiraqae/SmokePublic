@@ -6,7 +6,7 @@ using Smoke.Storage;
 
 namespace Smoke.Shortcuts;
 
-/// <summary>A launcher button. Kind "open" opens a folder, file or http(s) link; "command" runs a program.</summary>
+/// <summary>A launcher button. Kind "open" opens a folder, file or http(s) link; "command" runs a program; "powershell" runs a PowerShell command (Target holds the script).</summary>
 public sealed class Shortcut
 {
     public string Id { get; set; } = string.Empty;
@@ -244,6 +244,19 @@ public sealed class ShortcutStore
         // here rather than trusted: running is the moment an unchecked path matters.
         Validate(item);
 
+        if (item.Kind == "powershell")
+        {
+            // Runs hidden; Smoke passes its own elevation on, so admin cmdlets work when Smoke is elevated.
+            var shell = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+            shell.ArgumentList.Add("-NoProfile");
+            shell.ArgumentList.Add("-ExecutionPolicy");
+            shell.ArgumentList.Add("Bypass");
+            shell.ArgumentList.Add("-Command");
+            shell.ArgumentList.Add(item.Target);
+            Process.Start(shell)?.Dispose();
+            return;
+        }
+
         var psi = new ProcessStartInfo(item.Target) { UseShellExecute = true };
         if (item.Kind == "command")
         {
@@ -257,17 +270,19 @@ public sealed class ShortcutStore
     private static void Validate(Shortcut s, bool checkTargetExists = true)
     {
         s.Name = s.Name?.Trim() ?? string.Empty;
-        s.Target = s.Target?.Trim().Trim('"') ?? string.Empty;
+        s.Target = s.Target?.Trim() ?? string.Empty;
+        // A program name may be pasted wrapped in quotes; a PowerShell script may legitimately end in one.
+        if (s.Kind != "powershell") s.Target = s.Target.Trim('"');
         s.Args ??= string.Empty;
         s.Folder = s.Folder?.Trim() ?? string.Empty;
         if (s.Name.Length == 0) throw new InvalidOperationException("Name is required.");
         if (s.Target.Length == 0) throw new InvalidOperationException("Target is required.");
-        if (s.Kind != "open" && s.Kind != "command") throw new InvalidOperationException("Unknown kind.");
+        if (s.Kind != "open" && s.Kind != "command" && s.Kind != "powershell") throw new InvalidOperationException("Unknown kind.");
 
         var isUrl = s.Target.Contains("://", StringComparison.Ordinal);
         if (isUrl)
         {
-            if (s.Kind == "command" ||
+            if (s.Kind != "open" ||
                 !Uri.TryCreate(s.Target, UriKind.Absolute, out var uri) ||
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                 throw new InvalidOperationException("Links must be http or https.");

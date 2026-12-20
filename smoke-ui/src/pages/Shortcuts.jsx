@@ -16,7 +16,7 @@ const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder:
 const KIND_ICONS = { web: Globe, command: SquareTerminal, file: FileText, folder: FolderOpen }
 
 function kindOf(s) {
-  if (s.kind === 'command') return 'command'
+  if (s.kind === 'command' || s.kind === 'powershell') return 'command'
   if (/^https?:\/\//i.test(s.target)) return 'web'
   return /\.[^\\/]+$/.test(s.target) ? 'file' : 'folder'
 }
@@ -234,10 +234,11 @@ export default function Shortcuts() {
             <select className="input" {...text('kind')}>
               <option value="open">Open folder, file or link</option>
               <option value="command">Run program</option>
+              <option value="powershell">Run PowerShell command</option>
             </select>
           </div>
           <div className="field">
-            <label>{form.kind === 'command' ? 'Program' : 'Path or link'}</label>
+            <label>{form.kind === 'command' ? 'Program' : form.kind === 'powershell' ? 'PowerShell command' : 'Path or link'}</label>
             <input className="input" spellCheck={false} {...text('target')} />
           </div>
           <div className="field">
