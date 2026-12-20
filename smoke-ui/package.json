@@ -13,6 +13,7 @@
     "@git-diff-view/react": "0.1.8",
     "cronstrue": "^3.24.0",
     "lucide-react": "^1.57.0",
+    "markdown-it": "^15.1.1",
     "mathjs": "^15.2.0",
     "nerdamer": "^1.1.13",
     "react": "^19.0.0",
