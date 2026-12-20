@@ -384,6 +384,86 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
         Assert.Empty(_storeB.Feed().Incoming);
     }
 
+    [Fact]
+    public async Task A_change_to_a_shared_copy_reaches_its_owner_as_a_proposal()
+    {
+        // Bob changes his copy of Alice's note; the copy keeps the change while Alice decides.
+        var proposal = await _shareB.ProposeEditAsync(_idA.Id, "notes", "n2");
+
+        Assert.Equal(ShareProposalState.Pending, proposal.State);
+        Assert.Null(proposal.Error);
+        Assert.Equal("n1", proposal.SourceItemId);
+        Assert.Contains("eggs", proposal.Data);
+
+        var received = Assert.Single(_storeA.Proposals());
+        Assert.Equal(proposal.Id, received.Id);
+        Assert.Equal("Bob", received.PeerName);
+        Assert.Equal("Shopping list (shared)", received.Title);
+        Assert.Equal("n1", received.SourceItemId);
+        Assert.Equal(ShareProposalState.Pending, received.State);
+
+        // Nothing is written on either machine until Alice answers.
+        Assert.Empty(_notesA.Restored);
+        var sent = Assert.Single(_storeB.Feed().SentProposals);
+        Assert.Equal(ShareProposalState.Pending, sent.State);
+    }
+
+    [Fact]
+    public async Task Agreeing_a_proposal_writes_the_change_on_the_owners_pc()
+    {
+        var proposal = await _shareB.ProposeEditAsync(_idA.Id, "notes", "n2");
+
+        var decided = await _shareA.DecideAsync(proposal.Id, approve: true);
+
+        Assert.Equal(ShareProposalState.Approved, decided.State);
+        var written = Assert.Single(_notesA.Restored);
+        Assert.Equal("n1", written.ItemId);
+        Assert.Contains("eggs", written.Json);
+
+        // Alice's answer reaches Bob with her own copy of the item, so the change stands on his machine too.
+        var sent = Assert.Single(_storeB.Feed().SentProposals);
+        Assert.Equal(ShareProposalState.Approved, sent.State);
+        Assert.Null(sent.Error);
+        Assert.Equal("n2", Assert.Single(_notesB.Restored).ItemId);
+    }
+
+    [Fact]
+    public async Task Refusing_a_proposal_sends_the_owners_copy_back_so_the_change_is_undone()
+    {
+        var proposal = await _shareB.ProposeEditAsync(_idA.Id, "notes", "n2");
+
+        var decided = await _shareA.DecideAsync(proposal.Id, approve: false);
+
+        Assert.Equal(ShareProposalState.Rejected, decided.State);
+        // Alice's own note is left alone: refusing does not write the sharer's version over it.
+        Assert.Empty(_notesA.Restored);
+
+        var sent = Assert.Single(_storeB.Feed().SentProposals);
+        Assert.Equal(ShareProposalState.Rejected, sent.State);
+        // Bob's copy goes back to what Alice has, which undoes the change on his machine.
+        Assert.Contains("milk", Assert.Single(_notesB.Restored).Json);
+    }
+
+    [Fact]
+    public async Task Deciding_the_same_proposal_twice_is_refused()
+    {
+        var proposal = await _shareB.ProposeEditAsync(_idA.Id, "notes", "n2");
+        await _shareA.DecideAsync(proposal.Id, approve: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareA.DecideAsync(proposal.Id, approve: false));
+        Assert.Single(_notesA.Restored);
+    }
+
+    [Fact]
+    public async Task A_change_for_an_item_this_machine_owns_has_nobody_to_ask()
+    {
+        // n1 is Alice's own note: there is no other machine it came from.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _shareB.ProposeEditAsync(_idA.Id, "notes", "n1"));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _shareB.ProposeEditAsync("nobody", "notes", "n2"));
+        Assert.Empty(_storeB.Feed().SentProposals);
+        Assert.Empty(_storeA.Proposals());
+    }
+
     // --- Helpers -------------------------------------------------------------------
 
     private static ShareModuleRegistry Modules(ShareItStore store, FakeNotesModule notes) =>
@@ -417,25 +497,45 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
     /// <summary>
     /// Stands in for the notes module: the real one writes to this machine's own notes.json, and a test must not
     /// touch the notes the user has. Apply only records that it ran, which is what the agree step decides.
+    /// n2 is a copy of Alice's n1, so a change to it is the kind a proposal carries back to her.
     /// </summary>
     private sealed class FakeNotesModule : IShareModule
     {
         public List<ReceivedShare> Applied { get; } = new();
 
+        /// <summary>What a proposal wrote over an item, as (itemId, json), in the order it happened.</summary>
+        public List<(string ItemId, string Json)> Restored { get; } = new();
+
         public string Id => "notes";
         public string Title => "Notes";
         public bool TakesPath => false;
 
-        public IReadOnlyList<ShareItem> Items() => new[] { new ShareItem("n1", "Shopping list", "note") };
+        public IReadOnlyList<ShareItem> Items() => new[]
+        {
+            new ShareItem("n1", "Shopping list", "note"),
+            new ShareItem("n2", "Shopping list (shared)", "note"),
+        };
 
-        public ShareCapture Capture(string itemId) => itemId == "n1"
-            ? new ShareCapture("Shopping list", "note", """{"title":"Shopping list","body":"milk"}""", null, null)
-            : throw new InvalidOperationException("That note is gone.");
+        public ShareCapture Capture(string itemId) => itemId switch
+        {
+            "n1" => new ShareCapture("Shopping list", "note", """{"title":"Shopping list","body":"milk"}""", null, null),
+            "n2" => new ShareCapture("Shopping list (shared)", "note", """{"title":"Shopping list (shared)","body":"eggs"}""", null, null),
+            _ => throw new InvalidOperationException("That note is gone."),
+        };
 
         public string Apply(ReceivedShare share)
         {
             Applied.Add(share);
             return share.Title;
         }
+
+        public string Restore(string itemId, string json)
+        {
+            if (itemId is not ("n1" or "n2")) throw new InvalidOperationException("That note is gone.");
+            Restored.Add((itemId, json));
+            return "Shopping list";
+        }
+
+        public string SharedSourceId(string itemId) => itemId == "n2" ? "n1" : string.Empty;
     }
 }

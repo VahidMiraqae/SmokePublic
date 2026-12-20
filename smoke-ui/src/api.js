@@ -423,6 +423,9 @@ export const shareItApi = {
   decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
   install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),
   forget: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/forget`, { method: 'POST' }),
+  // approve is true when the owner agrees the change; false sends this machine's copy back instead.
+  decide: (id, approve) =>
+    request(backends.smoke, `/api/shareit/proposals/${encodeURIComponent(id)}/decide`, { method: 'POST', body: JSON.stringify({ approve }) }),
 }
 
 // Uploads use XHR: FormData must not carry a JSON content type, and it reports progress.

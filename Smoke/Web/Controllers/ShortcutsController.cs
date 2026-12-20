@@ -16,8 +16,13 @@ public sealed record FolderRequest(string? Name);
 public class ShortcutsController : ControllerBase
 {
     private readonly ShortcutStore _store;
+    private readonly Smoke.Peers.ShareItFeature _shareit;
 
-    public ShortcutsController(ShortcutStore store) => _store = store;
+    public ShortcutsController(ShortcutStore store, Smoke.Peers.ShareItFeature shareit)
+    {
+        _store = store;
+        _shareit = shareit;
+    }
 
     [HttpGet("/api/shortcuts")]
     public IActionResult List() => Ok(Snapshot());
@@ -27,8 +32,25 @@ public class ShortcutsController : ControllerBase
         Guard(() => { _store.Add(ToShortcut(request)); return Snapshot(); });
 
     [HttpPut("/api/shortcuts/{id}")]
-    public IActionResult Update(string id, [FromBody] ShortcutRequest request) =>
-        Guard(() => { _store.Update(id, ToShortcut(request)); return Snapshot(); });
+    public async Task<IActionResult> Update(string id, [FromBody] ShortcutRequest request)
+    {
+        var result = Guard(() =>
+        {
+            _store.Update(id, ToShortcut(request));
+            return (object?)Snapshot();
+        });
+        if (result is OkObjectResult)
+        {
+            // A shortcut that came from another machine carries its change back for that machine's owner to confirm.
+            var shortcut = _store.GetAll().FirstOrDefault(s => s.Id == id);
+            if (shortcut is { SharedFromId.Length: > 0 })
+            {
+                try { await _shareit.ProposeEditAsync(shortcut.SharedFromId, "shortcuts", id); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Smoke.Services.ErrorLog.Write("ShareIt change", ex); }
+            }
+        }
+        return result;
+    }
 
     [HttpDelete("/api/shortcuts/{id}")]
     public IActionResult Remove(string id) =>

@@ -50,6 +50,48 @@ const SENT_STATE = {
   failed: 'Never reached them',
 }
 
+// A change a sharer made, waiting on its owner: pending until the owner answers, then approved or refused.
+const PROPOSAL_STATE = {
+  pending: 'Waiting for an answer',
+  approved: 'They agreed',
+  rejected: 'They refused',
+}
+
+// A change another machine made to a copy of one of this machine's items. The copy keeps the change until the owner
+// answers: agreeing keeps it on every machine that has a copy, refusing sends this machine's copy back, which undoes it.
+function Proposal({ proposal, owner, busy, onDecide }) {
+  const label = owner
+    ? (proposal.state === 'pending' ? 'Waiting for you' : proposal.state === 'approved' ? 'You agreed' : 'You refused')
+    : PROPOSAL_STATE[proposal.state] || proposal.state
+  return (
+    <div className={`shareit-offer${proposal.state === 'pending' && owner ? ' pending' : ''}`}>
+      <div className="shareit-offer-head">
+        <span className="shareit-offer-who">{proposal.peerName}</span>
+        <span className="text-secondary">
+          {owner ? 'changed a copy you shared' : 'changed'} {proposal.moduleTitle.toLowerCase()}: <strong>{proposal.title}</strong>
+        </span>
+        <span className={`shareit-tag${proposal.state === 'rejected' ? ' error' : ''}`}>{label}</span>
+      </div>
+      <div className="shareit-offer-meta">
+        {proposal.detail || proposal.moduleTitle}
+        {' · '}{fmtDateTime(proposal.sentUtc)}
+        {proposal.decidedUtc && ` · answered ${fmtDateTime(proposal.decidedUtc)}`}
+      </div>
+      {proposal.error && <ErrorText message={proposal.error} />}
+      {owner && proposal.state === 'pending' && (
+        <div className="shareit-offer-actions">
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onDecide(proposal.id, true)}>
+            <Check /> Keep the change
+          </button>
+          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onDecide(proposal.id, false)}>
+            <X /> Undo it
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // An offer another machine sent. Agree is what puts the data on this PC.
 function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
   return (
@@ -145,6 +187,8 @@ export default function ShareIt() {
   const outgoing = state.outgoing ?? []
   const open = incoming.filter((o) => o.decision === 'pending')
   const decided = incoming.filter((o) => o.decision !== 'pending')
+  const proposals = state.proposals ?? []
+  const sentProposals = state.sentProposals ?? []
 
   return (
     <PageShell
@@ -184,6 +228,40 @@ export default function ShareIt() {
           </div>
         )}
       </section>
+
+      {proposals.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">
+            Changes to your items
+            {proposals.some((p) => p.state === 'pending') && <span className="shareit-count">{proposals.filter((p) => p.state === 'pending').length}</span>}
+          </h2>
+          <div className="shareit-list">
+            {proposals.map((p) => (
+              <Proposal
+                key={p.id}
+                proposal={p}
+                owner
+                busy={busy}
+                onDecide={(id, approve) =>
+                  act(
+                    () => shareItApi.decide(id, approve),
+                    (r) => (approve ? 'Change kept, and sent to every copy.' : 'Change undone on that machine.'),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {sentProposals.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Changes you made</h2>
+          <div className="shareit-list">
+            {sentProposals.map((p) => <Proposal key={p.id} proposal={p} owner={false} busy={busy} onDecide={() => {}} />)}
+          </div>
+        </section>
+      )}
 
       <section className="section">
         <h2 className="section-title">You offered</h2>

@@ -26,6 +26,15 @@ public sealed class Shortcut
     /// True when another machine shared this shortcut as read-only: it can be launched here, but not changed or deleted.
     /// </summary>
     public bool ReadOnly { get; set; }
+    /// <summary>
+    /// The machine this shortcut came from, when another Smoke shared it: the name its owner gave that machine.
+    /// Set once, when the share is agreed to, and never by an edit.
+    /// </summary>
+    public string SharedFrom { get; set; } = string.Empty;
+    /// <summary>The member id of the machine that shared it, so a change here can be sent back to that machine.</summary>
+    public string SharedFromId { get; set; } = string.Empty;
+    /// <summary>The id of the shortcut on that machine, so its owner knows which of its own shortcuts a change is about.</summary>
+    public string SharedSourceId { get; set; } = string.Empty;
     /// <summary>When the shortcut was last added, changed or restored. Used by the sync to decide between an edit and a deletion.</summary>
     public DateTime UpdatedUtc { get; set; }
 }
@@ -365,7 +374,8 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, Prompt = s.Prompt, ReadOnly = s.ReadOnly, UpdatedUtc = s.UpdatedUtc };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, Prompt = s.Prompt, ReadOnly = s.ReadOnly, SharedFrom = s.SharedFrom,
+            SharedFromId = s.SharedFromId, SharedSourceId = s.SharedSourceId, UpdatedUtc = s.UpdatedUtc };
 
     // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the store.
     private void Change(Action apply)

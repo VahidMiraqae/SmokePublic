@@ -19,6 +19,15 @@ public sealed class Note
     /// Set once, when the share is agreed to, and never by an edit.
     /// </summary>
     public bool ReadOnly { get; set; }
+    /// <summary>
+    /// The machine this note came from, when another Smoke shared it: the name its owner gave that machine.
+    /// Set once, when the share is agreed to, and never by an edit.
+    /// </summary>
+    public string SharedFrom { get; set; } = string.Empty;
+    /// <summary>The member id of the machine that shared it, so a change here can be sent back to that machine.</summary>
+    public string SharedFromId { get; set; } = string.Empty;
+    /// <summary>The id of the note on that machine, so its owner knows which of its own notes a change is about.</summary>
+    public string SharedSourceId { get; set; } = string.Empty;
     public DateTime UpdatedUtc { get; set; }
 }
 
@@ -132,8 +141,9 @@ public sealed class NotesStore
                 throw new InvalidOperationException("That note was shared read-only, so it cannot be changed here.");
             if (note == null)
             {
-                // A note arriving from a share keeps the mode its sender chose; an edit never changes it.
-                note = new Note { Id = Guid.NewGuid().ToString("N"), ReadOnly = input.ReadOnly };
+                // A note arriving from a share keeps the mode and the origin its sender gave it; an edit never changes either.
+                note = new Note { Id = Guid.NewGuid().ToString("N"), ReadOnly = input.ReadOnly, SharedFrom = input.SharedFrom,
+                    SharedFromId = input.SharedFromId, SharedSourceId = input.SharedSourceId };
                 _items.Add(note);
             }
             note.Title = input.Title ?? string.Empty;
@@ -202,6 +212,9 @@ public sealed class NotesStore
         Pinned = n.Pinned,
         Images = n.Images ?? new(),
         ReadOnly = n.ReadOnly,
+        SharedFrom = n.SharedFrom,
+        SharedFromId = n.SharedFromId,
+        SharedSourceId = n.SharedSourceId,
         UpdatedUtc = n.UpdatedUtc,
     };
 

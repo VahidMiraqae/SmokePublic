@@ -157,6 +157,7 @@ export default function Shortcuts() {
                   <ShortcutIcon s={s} />
                   <span className="shortcut-chip-name">{s.name}</span>
                   {s.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  {s.sharedFrom && <span className="shared-tag" title={`This came from ${s.sharedFrom}`}>from {s.sharedFrom}</span>}
                   <ItemMenu
                     item={{ kind: 'shortcut', id: s.id, title: s.name }}
                     className="shortcut-chip-actions" kebabClassName="shortcut-chip-kebab"
