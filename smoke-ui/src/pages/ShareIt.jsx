@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Check, Download, Send, Share2, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check, Download, Share2, Trash2, X } from 'lucide-react'
 import { shareItApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -11,6 +11,9 @@ import ErrorText from '../components/ErrorText.jsx'
 
 // An offer waits this long for an answer before Smoke drops it (ShareItStore.PendingOfferLifetime).
 const OFFER_LIFETIME_MS = 20 * 60 * 1000
+
+// What the sender chose, in the words this page shows next to each share.
+const MODE_LABEL = { readonly: 'Read-only', editable: 'Editable' }
 
 function formatBytes(bytes) {
   if (!bytes || bytes < 0) return ''
@@ -47,100 +50,6 @@ const SENT_STATE = {
   failed: 'Never reached them',
 }
 
-// One thing the user can share: a member, plus either a row of a module or a file path.
-function Composer({ members, modules, busy, onSend }) {
-  const [peerId, setPeerId] = useState('')
-  const [moduleId, setModuleId] = useState('')
-  const [itemId, setItemId] = useState('')
-  const [items, setItems] = useState(null) // null: not loaded yet
-  const [itemsError, setItemsError] = useState('')
-
-  const module = useMemo(() => modules.find((m) => m.id === moduleId), [modules, moduleId])
-
-  // The list of shareable rows belongs to the module, so it is fetched when the module changes.
-  useEffect(() => {
-    setItemId('')
-    setItems(null)
-    setItemsError('')
-    if (!moduleId || module?.takesPath) return
-    let stale = false
-    shareItApi
-      .items(moduleId)
-      .then((r) => { if (!stale) setItems(r.items ?? []) })
-      .catch((e) => { if (!stale) { setItems([]); setItemsError(e.message) } })
-    return () => { stale = true }
-  }, [moduleId, module?.takesPath])
-
-  const chosen = module?.takesPath ? itemId.trim() : itemId
-  const canSend = !!peerId && !!module && !!chosen && !busy
-
-  return (
-    <div className="shareit-compose">
-      <div className="field">
-        <label htmlFor="shareit-peer">Share with</label>
-        {members.length === 0 ? (
-          <p className="hint">No Smoke member is online right now.</p>
-        ) : (
-          <select id="shareit-peer" value={peerId} onChange={(e) => setPeerId(e.target.value)}>
-            <option value="">Choose a member</option>
-            {members.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-        )}
-      </div>
-
-      <div className="field">
-        <label htmlFor="shareit-module">What to share</label>
-        <select id="shareit-module" value={moduleId} onChange={(e) => setModuleId(e.target.value)}>
-          <option value="">Choose a module</option>
-          {modules.map((m) => (
-            <option key={m.id} value={m.id}>{m.title}</option>
-          ))}
-        </select>
-      </div>
-
-      {module && (
-        <div className="field">
-          <label htmlFor="shareit-item">{module.takesPath ? 'Installer file' : 'Which one'}</label>
-          {module.takesPath ? (
-            <>
-              <input
-                id="shareit-item"
-                type="text"
-                value={itemId}
-                placeholder="C:\\Setup\\app.exe"
-                spellCheck={false}
-                onChange={(e) => setItemId(e.target.value)}
-              />
-              <p className="hint">A .msi, .msp or .exe on this PC, up to 10 MB.</p>
-            </>
-          ) : itemsError ? (
-            <ErrorText message={itemsError} prefix="Could not list these: " />
-          ) : items === null ? (
-            <Loading label="items" />
-          ) : items.length === 0 ? (
-            <p className="hint">Nothing to share in {module.title} yet.</p>
-          ) : (
-            <select id="shareit-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-              <option value="">Choose one</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>{i.title}</option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
-
-      <div className="field shareit-compose-action">
-        <button className="btn btn-primary" disabled={!canSend} onClick={() => onSend(peerId, moduleId, chosen)}>
-          <Send /> {busy ? 'Sending...' : 'Send the offer'}
-        </button>
-      </div>
-    </div>
-  )
-}
-
 // An offer another machine sent. Agree is what puts the data on this PC.
 function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
   return (
@@ -150,6 +59,7 @@ function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
         <span className="text-secondary">
           wants to share {offer.moduleTitle.toLowerCase()}: <strong>{offer.title}</strong>
         </span>
+        <span className="shareit-tag">{MODE_LABEL[offer.mode] || MODE_LABEL.editable}</span>
         <span className="shareit-tag">{OFFER_STATE[offer.decision] || offer.decision}</span>
       </div>
 
@@ -187,6 +97,8 @@ function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
   )
 }
 
+// This page is the record of sharing: what this machine offered, with the mode it chose, and what was offered here.
+// Offering something is not done from here - it starts from the item's own menu on the page that holds it.
 export default function ShareIt() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
@@ -228,7 +140,6 @@ export default function ShareIt() {
     )
   }
 
-  const members = state.members ?? []
   const modules = state.modules ?? []
   const incoming = state.incoming ?? []
   const outgoing = state.outgoing ?? []
@@ -238,25 +149,10 @@ export default function ShareIt() {
   return (
     <PageShell
       title="ShareIt"
-      subtitle="Offer one thing of yours to another member on the LAN. They decide, and on yes the data is saved on their PC."
+      subtitle="What you have shared, and what other members have offered you. To share something, open it on its own page - a note or a shortcut - and choose Share from its menu."
       width={{ storageKey: 'pages.width.shareit', defaultWidth: 780 }}
     >
       <ErrorText message={error} className="shareit-error" />
-
-      <section className="section">
-        <h2 className="section-title">Send an offer</h2>
-        <Composer
-          members={members}
-          modules={modules}
-          busy={busy}
-          onSend={(peerId, moduleId, itemId) =>
-            act(
-              () => shareItApi.send(peerId, moduleId, itemId),
-              (r) => `Offer sent to ${r.peerName}. Waiting for their answer.`,
-            )
-          }
-        />
-      </section>
 
       <section className="section">
         <h2 className="section-title">
@@ -292,7 +188,7 @@ export default function ShareIt() {
       <section className="section">
         <h2 className="section-title">You offered</h2>
         {outgoing.length === 0 ? (
-          <p className="text-secondary">You have not shared anything yet.</p>
+          <p className="text-secondary">You have not shared anything yet. Open a note or a shortcut and choose Share from its menu.</p>
         ) : (
           <div className="shareit-list">
             {outgoing.map((s) => (
@@ -301,6 +197,11 @@ export default function ShareIt() {
                   <span className="shareit-offer-who">{s.peerName}</span>
                   <span className="text-secondary">
                     {s.moduleTitle.toLowerCase()}: <strong>{s.title}</strong>
+                  </span>
+                  <span className="shareit-tag">
+                    {s.status === 'accepted'
+                      ? (s.mode === 'readonly' ? 'They can only read it' : 'They can change it')
+                      : (MODE_LABEL[s.mode] || MODE_LABEL.editable)}
                   </span>
                   <span className={`shareit-tag${s.status === 'failed' ? ' error' : ''}`}>
                     {SENT_STATE[s.status] || s.status}

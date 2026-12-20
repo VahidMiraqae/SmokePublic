@@ -153,6 +153,10 @@ export const workspacesApi = {
   transferItems: (from) => request(backends.smoke, `/api/workspaces/transfer?from=${encodeURIComponent(from)}`),
   transfer: (from, keys, move) =>
     request(backends.smoke, '/api/workspaces/transfer', { method: 'POST', body: JSON.stringify({ from, keys, move }) }),
+  // One item out of the workspace in use into another workspace on this PC. The workspace in use does not change, so
+  // this does not restart Smoke; a move leaves the item in this workspace's trash, like a delete.
+  transferItem: (kind, id, to, move) =>
+    request(backends.smoke, '/api/workspaces/transfer-item', { method: 'POST', body: JSON.stringify({ kind, id, to, move }) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---
@@ -397,8 +401,9 @@ export const shareApi = {
 export const shareItApi = {
   state: () => request(backends.smoke, '/api/shareit/state'),
   items: (moduleId) => request(backends.smoke, `/api/shareit/items?module=${encodeURIComponent(moduleId)}`),
-  send: (peerId, moduleId, itemId) =>
-    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId }) }),
+  // mode is 'readonly' or 'editable': what the other machine may do with the copy.
+  send: (peerId, moduleId, itemId, mode) =>
+    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId, mode }) }),
   accept: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
   decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
   install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),

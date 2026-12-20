@@ -14,6 +14,11 @@ public sealed class Note
     public bool Pinned { get; set; }
     /// <summary>Images as data URLs.</summary>
     public List<string> Images { get; set; } = new();
+    /// <summary>
+    /// True when another machine shared this note as read-only: it can be read here, but not changed or deleted.
+    /// Set once, when the share is agreed to, and never by an edit.
+    /// </summary>
+    public bool ReadOnly { get; set; }
     public DateTime UpdatedUtc { get; set; }
 }
 
@@ -123,9 +128,12 @@ public sealed class NotesStore
             var note = id == null ? null : _items.FirstOrDefault(n => n.Id == id);
             // An update for a missing id must not re-create the note under a new id.
             if (note == null && id != null) return null;
+            if (note is { ReadOnly: true })
+                throw new InvalidOperationException("That note was shared read-only, so it cannot be changed here.");
             if (note == null)
             {
-                note = new Note { Id = Guid.NewGuid().ToString("N") };
+                // A note arriving from a share keeps the mode its sender chose; an edit never changes it.
+                note = new Note { Id = Guid.NewGuid().ToString("N"), ReadOnly = input.ReadOnly };
                 _items.Add(note);
             }
             note.Title = input.Title ?? string.Empty;
@@ -145,6 +153,8 @@ public sealed class NotesStore
         {
             var note = _items.FirstOrDefault(n => n.Id == id);
             if (note == null) return false;
+            if (note.ReadOnly)
+                throw new InvalidOperationException("That note was shared read-only, so it cannot be deleted here.");
             var entry = TrashStore.Add("note", Label(note), note);
             var tombstone = new Smoke.Sync.Tombstone { Id = note.Id, Utc = DateTime.UtcNow };
             _deleted.Add(tombstone);
@@ -191,6 +201,7 @@ public sealed class NotesStore
         Body = n.Body ?? string.Empty,
         Pinned = n.Pinned,
         Images = n.Images ?? new(),
+        ReadOnly = n.ReadOnly,
         UpdatedUtc = n.UpdatedUtc,
     };
 

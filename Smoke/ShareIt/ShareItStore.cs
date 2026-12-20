@@ -17,6 +17,18 @@ public enum ShareDecision
     Expired,
 }
 
+/// <summary>
+/// What the receiving machine may do with the copy it agreed to. The person who shares picks it, so a note handed
+/// over to be read stays readable there and cannot be changed or deleted, while an editable copy is the receiver's own.
+/// </summary>
+public enum ShareMode
+{
+    /// <summary>The copy can be read on the receiving PC but not changed or deleted there.</summary>
+    ReadOnly,
+    /// <summary>The copy is the receiving PC's own: it can be changed or deleted there.</summary>
+    Editable,
+}
+
 /// <summary>State of a share this Smoke sent. Waiting until the other side answers.</summary>
 public enum ShareStatus
 {
@@ -41,6 +53,8 @@ public sealed class OutgoingShare
     public string ItemId { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Detail { get; set; } = string.Empty;
+    /// <summary>What the other machine may do with the copy. Editable is the default, so an older Smoke still reads a row without it.</summary>
+    public ShareMode Mode { get; set; } = ShareMode.Editable;
     public DateTime SentUtc { get; set; } = DateTime.UtcNow;
     public ShareStatus Status { get; set; } = ShareStatus.Waiting;
     public string? Error { get; set; }
@@ -64,6 +78,8 @@ public sealed class ReceivedShare
     public string Data { get; set; } = string.Empty;
     public string? FileName { get; set; }
     public long FileSize { get; set; }
+    /// <summary>What this machine may do with the copy, as the sender chose. Editable when the sender said nothing.</summary>
+    public ShareMode Mode { get; set; } = ShareMode.Editable;
     public DateTime ReceivedUtc { get; set; } = DateTime.UtcNow;
     public ShareDecision Decision { get; set; } = ShareDecision.Pending;
     /// <summary>Label of the row this PC created, so the page can link to it.</summary>

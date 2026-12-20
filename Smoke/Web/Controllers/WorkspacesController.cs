@@ -2,6 +2,8 @@ using System.Net.Http;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Smoke.Data;
+using Smoke.Notes;
+using Smoke.Shortcuts;
 using Smoke.Sync;
 
 namespace Smoke.Web.Controllers;
@@ -14,6 +16,9 @@ public sealed record WorkspaceRequest(string? Id, string? RemoteId, string? Name
 /// <summary>Items to copy (or move) out of one local workspace into the one in use.</summary>
 public sealed record WorkspaceTransferRequest(string? From, List<string>? Keys, bool Move);
 
+/// <summary>One item to copy (or move) out of the workspace in use into another one.</summary>
+public sealed record ItemTransferRequest(string? Kind, string? Id, string? To, bool Move);
+
 /// <summary>
 /// Data workspaces: one list for this PC and, when connected, the GitHub account. A workspace is a local set of Smoke
 /// data and, when linked, the same workspace in the GitHub repository. Switching restarts Smoke.
@@ -22,8 +27,15 @@ public sealed record WorkspaceTransferRequest(string? From, List<string>? Keys, 
 public class WorkspacesController : ControllerBase
 {
     private readonly DataSync _sync;
+    private readonly NotesStore _notes;
+    private readonly ShortcutStore _shortcuts;
 
-    public WorkspacesController(DataSync sync) => _sync = sync;
+    public WorkspacesController(DataSync sync, NotesStore notes, ShortcutStore shortcuts)
+    {
+        _sync = sync;
+        _notes = notes;
+        _shortcuts = shortcuts;
+    }
 
     [HttpGet("/api/workspaces")]
     public async Task<IActionResult> List() => Ok(await StateAsync());
@@ -92,6 +104,21 @@ public class WorkspacesController : ControllerBase
             WorkspaceTransfer.Transfer(r.From, r.Keys ?? new List<string>(), r.Move);
             return Task.CompletedTask;
         });
+
+    /// <summary>
+    /// Copies or moves one item out of the workspace in use into another workspace on this PC. The workspace in use does
+    /// not change, so this does not restart Smoke; a move leaves the item in this workspace's trash, like a delete.
+    /// </summary>
+    [HttpPost("/api/workspaces/transfer-item")]
+    public IActionResult TransferItem([FromBody] ItemTransferRequest r)
+    {
+        try
+        {
+            var kind = ItemTransfer.Transfer(r.Kind ?? string.Empty, r.Id ?? string.Empty, r.To ?? string.Empty, r.Move, _notes, _shortcuts);
+            return Ok(new { kind = kind.Id, id = r.Id, to = r.To, moved = r.Move, label = kind.Label });
+        }
+        catch (Exception ex) when (IsKnown(ex)) { return Failure(ex); }
+    }
 
     /// <summary>Every local workspace, then the GitHub workspaces this PC has no local copy of.</summary>
     private async Task<object> StateAsync()

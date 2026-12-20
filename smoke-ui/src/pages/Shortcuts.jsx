@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileText, FolderOpen, FolderPlus, Globe, MoreVertical, Plus, Search, SquareTerminal } from 'lucide-react'
+import { FileText, FolderOpen, FolderPlus, Globe, Plus, Search, SquareTerminal } from 'lucide-react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -7,6 +7,7 @@ import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import { getTopbarAlign, getTopbarIds, setTopbarAlign, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
 
 const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '' }
@@ -35,16 +36,6 @@ function ShortcutIcon({ s }) {
   return <Icon size={16} style={{ flex: '0 0 auto' }} />
 }
 
-// Menu under a kebab button. A transparent backdrop closes it on any click outside.
-function Dropdown({ onClose, children }) {
-  return (
-    <>
-      <div className="menu-backdrop" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
-      <div className="menu shortcut-menu">{children}</div>
-    </>
-  )
-}
-
 export default function Shortcuts() {
   const [items, setItems] = useState(null)
   const [folders, setFolders] = useState([])
@@ -53,7 +44,6 @@ export default function Shortcuts() {
   const [open, setOpen] = useState(false)
   const [folderOpen, setFolderOpen] = useState(false)
   const [folderName, setFolderName] = useState('')
-  const [menu, setMenu] = useState(null) // "s:<id>" for a shortcut's menu, "f:<name>" for a folder's
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
   const [align, setAlign] = useState(getTopbarAlign)
@@ -62,13 +52,18 @@ export default function Shortcuts() {
   const { busy, run } = useAsyncAction(toast)
 
   useEffect(() => {
-    shortcutsApi.list().then(applyList).catch((e) => toast(e.message, 'error'))
-  }, [toast])
+    reload()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every change answers with the full list and folder names, so both are refreshed together.
   function applyList(r) {
     setItems(r.shortcuts)
     setFolders(r.folders)
+  }
+
+  // Reads the list again: a move takes an item out of this workspace.
+  function reload() {
+    shortcutsApi.list().then(applyList).catch((e) => toast(e.message, 'error'))
   }
 
   const text = (key) => ({ value: form[key], onChange: (e) => setForm((f) => ({ ...f, [key]: e.target.value })) })
@@ -96,7 +91,6 @@ export default function Shortcuts() {
   })
 
   const removeFolder = (name) => {
-    setMenu(null)
     if (!confirm(`Delete folder "${name}"? Its shortcuts stay and move out of it.`)) return
     run(() => shortcutsApi.removeFolder(name), { onSuccess: applyList })
   }
@@ -155,17 +149,9 @@ export default function Shortcuts() {
             {g.name && (
               <div className="shortcut-card-head">
                 <div className="shortcut-card-title">{g.name}</div>
-                <span className="shortcut-chip-actions">
-                  <button className={`btn btn-ghost btn-sm btn-icon shortcut-folder-kebab${menu === `f:${g.name}` ? ' open' : ''}`}
-                    title="Folder options" onClick={() => setMenu(menu === `f:${g.name}` ? null : `f:${g.name}`)}>
-                    <MoreVertical />
-                  </button>
-                  {menu === `f:${g.name}` && (
-                    <Dropdown onClose={() => setMenu(null)}>
-                      <button className="menu-item danger" onClick={() => removeFolder(g.name)}>Delete folder</button>
-                    </Dropdown>
-                  )}
-                </span>
+                <ItemMenu item={{ kind: 'folder', id: g.name, title: g.name }}
+                  className="shortcut-chip-actions" kebabClassName="shortcut-folder-kebab"
+                  deleteLabel="Delete folder" onChanged={reload} onDelete={() => removeFolder(g.name)} />
               </div>
             )}
             <div className="shortcut-chips">
@@ -179,21 +165,18 @@ export default function Shortcuts() {
                   {s.color && <span className="shortcut-chip-dot" style={{ background: s.color }} />}
                   <ShortcutIcon s={s} />
                   <span className="shortcut-chip-name">{s.name}</span>
-                  <span className="shortcut-chip-actions" onClick={(e) => e.stopPropagation()}>
-                    <button className={`btn btn-ghost btn-sm btn-icon shortcut-chip-kebab${menu === `s:${s.id}` ? ' open' : ''}`}
-                      title="More" onClick={() => setMenu(menu === `s:${s.id}` ? null : `s:${s.id}`)}>
-                      <MoreVertical />
-                    </button>
-                    {menu === `s:${s.id}` && (
-                      <Dropdown onClose={() => setMenu(null)}>
-                        <button className="menu-item" onClick={() => { setMenu(null); toggleTopbarId(s.id) }}>
-                          {pinned.includes(s.id) ? 'Remove from dock' : 'Show in dock'}
-                        </button>
-                        <button className="menu-item" onClick={() => { setMenu(null); edit(s) }}>Edit</button>
-                        <button className="menu-item danger" onClick={() => { setMenu(null); remove(s) }}>Delete</button>
-                      </Dropdown>
-                    )}
-                  </span>
+                  {s.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  <ItemMenu
+                    item={{ kind: 'shortcut', id: s.id, title: s.name }}
+                    className="shortcut-chip-actions" kebabClassName="shortcut-chip-kebab"
+                    extra={[
+                      { label: pinned.includes(s.id) ? 'Remove from dock' : 'Show in dock', onClick: () => toggleTopbarId(s.id) },
+                      // A shortcut another machine shared read-only cannot be changed or deleted here.
+                      !s.readOnly && { label: 'Edit', onClick: () => edit(s) },
+                    ]}
+                    onChanged={reload}
+                    onDelete={s.readOnly ? undefined : () => remove(s)}
+                  />
                 </div>
               ))}
             </div>

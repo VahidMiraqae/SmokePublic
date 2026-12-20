@@ -424,6 +424,7 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 @media (prefers-reduced-motion: reduce) { .note-card { transition: none; } }
 .note-card:focus-visible { outline: none; border-color: var(--accent); }
 .note-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 6px; }
+
 .note-card-head svg { width: 13px; height: 13px; flex: 0 0 auto; color: var(--text-secondary); }
 .note-card-title { font-size: 21px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-card-cover { display: block; width: 100%; height: 150px; object-fit: cover; border-radius: 4px; margin-bottom: 8px; }
@@ -772,6 +773,12 @@ tbody tr.running,
 .menu-item:hover:not(:disabled) { background: var(--row-hover); }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .menu-item.danger { color: var(--danger); }
+
+/* --- Item menu: the kebab every item has, and the menu it opens --- */
+/* Marks an item another machine shared read-only, so it cannot be changed or deleted here. */
+.shared-tag { flex: 0 0 auto; font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+.item-menu-anchor { position: relative; display: inline-flex; align-items: center; }
+.item-menu { position: absolute; top: 100%; right: 0; z-index: 121; margin-top: 4px; min-width: 210px; }
 
 /* --- Turns pages --- */
 .text-danger { color: var(--danger); }

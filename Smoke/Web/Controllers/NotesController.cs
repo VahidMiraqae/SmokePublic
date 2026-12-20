@@ -46,16 +46,24 @@ public class NotesController : ControllerBase
     [HttpPut("/api/notes/{id}")]
     public IActionResult Update(string id, [FromBody] Note input)
     {
-        var note = _store.Upsert(id, input);
-        if (note == null) return NotFoundNote();
-        return Ok(new { note });
+        try
+        {
+            var note = _store.Upsert(id, input);
+            if (note == null) return NotFoundNote();
+            return Ok(new { note });
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { error = new { message = ex.Message } }); }
     }
 
     [HttpDelete("/api/notes/{id}")]
     public IActionResult Remove(string id)
     {
-        if (!_store.Delete(id)) return NotFoundNote();
-        return Ok(new { id });
+        try
+        {
+            if (!_store.Delete(id)) return NotFoundNote();
+            return Ok(new { id });
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { error = new { message = ex.Message } }); }
     }
 
     private IActionResult NotFoundNote() =>
@@ -65,6 +73,7 @@ public class NotesController : ControllerBase
     {
         n.Id, n.Title, n.Body, n.Pinned, n.UpdatedUtc,
         imageCount = n.Images.Count,
+        readOnly = n.ReadOnly,
     };
 
     private static bool TryDecodeDataUrl(string dataUrl, out string mime, out byte[] bytes)
