@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
-    <Version>1.7.2</Version>
+    <Version>1.8.0</Version>
   </PropertyGroup>
 
   <!--
