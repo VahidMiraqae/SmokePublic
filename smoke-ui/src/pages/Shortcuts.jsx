@@ -140,7 +140,7 @@ export default function Shortcuts() {
           <option value="center">Center</option>
           <option value="right">Right</option>
         </select>
-        <span className="text-secondary">of the dock</span>
+        <span className="text-secondary">of the top bar</span>
       </div>
 
       <div className="shortcut-groups">
@@ -170,7 +170,8 @@ export default function Shortcuts() {
                     item={{ kind: 'shortcut', id: s.id, title: s.name }}
                     className="shortcut-chip-actions" kebabClassName="shortcut-chip-kebab"
                     extra={[
-                      { label: pinned.includes(s.id) ? 'Remove from dock' : 'Show in dock', onClick: () => toggleTopbarId(s.id) },
+                      // This pins to the strip of chips under the window title, not to the WPF dock.
+                      { label: pinned.includes(s.id) ? 'Remove from top bar' : 'Show in top bar', onClick: () => toggleTopbarId(s.id) },
                       // A shortcut another machine shared read-only cannot be changed or deleted here.
                       !s.readOnly && { label: 'Edit', onClick: () => edit(s) },
                     ]}
