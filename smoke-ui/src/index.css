@@ -82,6 +82,9 @@ body {
   flex-direction: column;
 }
 
+/* The mark, its buttons and the workspace name keep their height: on a short
+   window the nav is the part that gives way (it scrolls), instead of squeezing
+   the brand out from under it. */
 .brand-row {
   display: flex;
   align-items: center;
