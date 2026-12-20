@@ -34,6 +34,9 @@ public enum FirstLinkAction { Nothing, TakeGitHub, PushLocal, Merge, Choose }
 public sealed class SyncConfig
 {
     public List<string> Sections { get; set; } = new();
+    /// <summary>False until the user has ticked sections themselves. Until then every section worth syncing is
+    /// synced, so a newly linked workspace does not sit there sending nothing (issue #36).</summary>
+    public bool SectionsChosen { get; set; }
     /// <summary>GitHub login of the connected account, or null when not connected.</summary>
     public string? Owner { get; set; }
     /// <summary>Credential Manager target that holds the connected account's token.</summary>
@@ -140,6 +143,7 @@ public sealed class DataSync
     private static SyncConfig Stored(SyncConfig config) => new()
     {
         Sections = config.Sections,
+        SectionsChosen = config.SectionsChosen,
         States = config.States,
         LastSync = config.LastSync,
         Repo = config.Repo,
@@ -149,6 +153,16 @@ public sealed class DataSync
     public static List<string> AvailableSections() =>
         new[] { "notes", "shortcuts" }.Concat(KvStore.All().Keys.Where(k => k != ConfigKey && !LocalOnly(k)))
             .Distinct().OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// What this workspace actually syncs: the user's own choice once they have made one, and everything
+    /// available until then. Sections holding passwords or card details are left out of the default and
+    /// still need turning on deliberately.
+    /// </summary>
+    public static List<string> EffectiveSections(SyncConfig config) =>
+        config.SectionsChosen
+            ? config.Sections.Where(s => !LocalOnly(s)).ToList()
+            : AvailableSections().Where(s => !Sensitive(s)).ToList();
 
     /// <summary>
     /// The keys that name a place on this PC: the gallery's folder settings and albums, the top bar's place on the
@@ -277,6 +291,8 @@ public sealed class DataSync
             if (unconfirmed is not null)
                 throw new InvalidOperationException($"{Describe(unconfirmed).Label} holds passwords or card details and needs your confirmation before it is synced.");
             config.Sections = sections.Where(s => available.Contains(s) && !LocalOnly(s)).Distinct().ToList();
+            // From here on the list is theirs: unticking everything means nothing is synced.
+            config.SectionsChosen = true;
             SaveConfig(config);
         }
         finally { Gate.Release(); }
@@ -366,14 +382,15 @@ public sealed class DataSync
                 LastError = "The GitHub copy of this workspace is gone. Connect it again in Settings > Workspaces.";
                 return;
             }
-            if (config.Sections.Count == 0) return;
+            var sections = EffectiveSections(config);
+            if (sections.Count == 0) return;
 
             var conflicts = new List<string>();
             // One listing of the sections folder gives every file's sha, so a section that did not change on GitHub
             // is not downloaded: the contents API puts the whole file in every response, so reading each section on
             // every tick was sending the notes file up and down every minute.
             var remoteFiles = await ListFilesAsync(token, owner, DataWorkspaces.SyncRepo, $"workspaces/{remoteId}/sections");
-            foreach (var section in config.Sections.Where(s => !LocalOnly(s)))
+            foreach (var section in sections)
             {
                 var local = Export(section);
                 var localHash = Hash(local);
@@ -472,7 +489,7 @@ public sealed class DataSync
             var config = LoadConfig();
             var (token, owner) = Account(config);
             var remoteId = DataWorkspaces.ActiveRemoteId ?? throw new InvalidOperationException("This workspace is not linked to GitHub.");
-            if (!config.Sections.Contains(section)) throw new InvalidOperationException("That section is not synced.");
+            if (!EffectiveSections(config).Contains(section)) throw new InvalidOperationException("That section is not synced.");
 
             var path = SectionPath(remoteId, section);
             var (status, file) = await Call(token, HttpMethod.Get, Contents(owner, DataWorkspaces.SyncRepo, path));
