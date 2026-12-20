@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { shortcutsApi } from '../api.js'
-import { useToast } from './Toast.jsx'
+import { useShortcutRun } from '../lib/runShortcut.js'
 import { getTopbarAlign, getTopbarIds, moveTopbarId, onTopbarChanged } from '../lib/topbar.js'
 
 // Pick black or white text, whichever has the higher WCAG contrast against the
@@ -23,12 +23,12 @@ export default function TopBar() {
   const [ids, setIds] = useState(getTopbarIds)
   const [align, setAlign] = useState(getTopbarAlign)
   const [dragId, setDragId] = useState(null)
-  const toast = useToast()
+  const runShortcut = useShortcutRun()
   const running = useRef(false) // blocks a second launch while one is in flight
-  const runShortcut = (id) => {
+  const launch = async (s) => {
     if (running.current) return
     running.current = true
-    shortcutsApi.run(id).catch((e) => toast(e.message, 'error')).finally(() => { running.current = false })
+    try { await runShortcut(s) } finally { running.current = false }
   }
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function TopBar() {
           onDrop={(e) => { e.preventDefault(); if (dragId && dragId !== s.id) moveTopbarId(dragId, s.id); setDragId(null) }}
           onDragEnd={() => setDragId(null)}
           style={{ ...(s.color ? { background: s.color, color: textOn(s.color) || undefined } : {}), ...(dragId === s.id ? { opacity: 0.4 } : {}) }}
-          onClick={() => runShortcut(s.id)}>
+          onClick={() => launch(s)}>
           {s.name}
         </button>
       ))}

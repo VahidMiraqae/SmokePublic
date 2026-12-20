@@ -6,6 +6,7 @@ import { jiraApi, notesApi, shortcutsApi } from '../api.js'
 import { loadTodos } from '../lib/todoWatcher.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useShortcutRun } from '../lib/runShortcut.js'
 import Loading from './Loading.jsx'
 
 // Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
@@ -17,6 +18,7 @@ export default function CommandPalette() {
   const [data, setData] = useState({ shortcuts: [], notes: [], todos: [], jira: null })
   const [loading, setLoading] = useState(false)
   const { busy, run } = useAsyncAction()
+  const runShortcut = useShortcutRun()
   const nav = useNavigate()
   const input = useRef(null)
 
@@ -57,7 +59,7 @@ export default function CommandPalette() {
     const all = [
       ...jira,
       ...navLinks.filter((l) => isShown(l, allowed)).map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
-      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => run(() => shortcutsApi.run(s.id)) })),
+      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => run(() => runShortcut(s)) })),
       ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.body || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.body}`, run: () => nav('/notes') })),
       ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
     ]

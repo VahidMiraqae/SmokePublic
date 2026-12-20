@@ -3,6 +3,7 @@ import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
+import { PromptProvider } from './components/PromptDialog.jsx'
 import Layout from './components/Layout.jsx'
 import TopBarStrip from './components/TopBarStrip.jsx'
 import { initStore } from './lib/serverStore.js'
@@ -79,6 +80,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
   <React.StrictMode>
     <BrowserRouter>
       <ToastProvider>
+        <PromptProvider>
         <Routes>
           {/* The diff viewer opens in its own window/tab, so it renders outside the
               shell -- full width, no sidebar. */}
@@ -147,6 +149,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        </PromptProvider>
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,
