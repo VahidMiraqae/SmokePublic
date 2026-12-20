@@ -72,7 +72,8 @@ public class WorkspacesController : ControllerBase
         Run(async () =>
         {
             if (r.RemoteId is not null) await _sync.DeleteAsync(r.RemoteId);
-            else DataWorkspaces.Delete(r.Id ?? string.Empty);
+            // A GitHub delete removes a linked local workspace itself, except Default, whose data stays until deleted here.
+            if (r.RemoteId is null || r.Id == DataWorkspaces.DefaultId) DataWorkspaces.Delete(r.Id ?? string.Empty);
         });
 
     /// <summary>

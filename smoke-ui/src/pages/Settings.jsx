@@ -156,7 +156,6 @@ function WorkspacesSection() {
 
       {state.items.map((w) => {
         const key = w.id ?? `remote-${w.remoteId}`
-        const isDefault = w.isDefault === true
         const where = w.github ? (w.local ? 'On GitHub' : 'GitHub only') : state.connected ? 'Not on GitHub' : 'This PC only'
         return (
           <div key={key} className="flex gap-8 items-center">
@@ -181,7 +180,7 @@ function WorkspacesSection() {
                     <button className="btn btn-ghost btn-sm" onClick={() => { const id = linkTo[key] || null; link(w, id, targets.find((r) => r.remoteId === id)) }} disabled={busy}>Save to GitHub</button>
                   </>
                 )}
-                {!isDefault && !w.active && (
+                {!w.active && (
                   <button className="btn btn-ghost btn-sm" onClick={() => remove(w)} disabled={busy}>Delete</button>
                 )}
               </>

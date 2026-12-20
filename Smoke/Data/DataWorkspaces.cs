@@ -31,6 +31,8 @@ public static class DataWorkspaces
         public string Active { get; set; } = DefaultId;
         public string? DefaultName { get; set; }
         public string? DefaultRemoteId { get; set; }
+        /// <summary>True once the user deleted the Default workspace; it then leaves the list until no workspace is left.</summary>
+        public bool DefaultDeleted { get; set; }
         /// <summary>The GitHub account this PC is connected to. It is per PC, so every workspace can use it.</summary>
         public string? GitHubOwner { get; set; }
         public string? GitHubTarget { get; set; }
@@ -222,14 +224,29 @@ public static class DataWorkspaces
         }
     }
 
-    /// <summary>Removes the workspace and its folders. The active and the Default workspaces cannot be deleted.</summary>
+    /// <summary>
+    /// Removes the workspace and its folders. The active workspace cannot be deleted. The Default workspace can be,
+    /// once another one is in use; its data is the local base root, so only the entries the whole app shares stay.
+    /// </summary>
     public static void Delete(string id)
     {
         lock (Lock)
         {
             var reg = Load();
-            if (IsDefault(id)) throw new InvalidOperationException("The Default workspace cannot be deleted.");
             if (reg.Active == id) throw new InvalidOperationException("Switch to another workspace before deleting this one.");
+            if (IsDefault(id))
+            {
+                if (reg.Items.Count == 0) throw new InvalidOperationException("The Default workspace cannot be deleted when it is the only workspace.");
+                var failed = new List<string>();
+                DeleteDefaultData(failed);
+                if (failed.Count > 0)
+                    throw new InvalidOperationException("Some of the Default workspace's files could not be deleted (" + string.Join(", ", failed.Take(5)) + "). Close what is using them and try again.");
+                reg.DefaultDeleted = true;
+                reg.DefaultName = null;
+                reg.DefaultRemoteId = null;
+                Save(reg);
+                return;
+            }
             Find(reg, id);
             reg.Items.RemoveAll(i => i.Id == id);
             Save(reg);
@@ -240,6 +257,43 @@ public static class DataWorkspaces
             // copies that would let it be rebuilt. They still belong to that workspace, so they go with it.
             var copies = Smoke.Storage.Snapshot.FolderFor(LocalBase, id);
             if (Directory.Exists(copies)) Directory.Delete(copies, recursive: true);
+        }
+    }
+
+    /// <summary>Names at the local base root that belong to the app as a whole, not to the Default workspace.</summary>
+    private static readonly string[] SharedAtBase =
+        ["workspaces", "workspaces.json", "backups", "WebView2", "sync-passphrase.bin", "sync-encryption-seen.txt", "topbar.json", "migration.json"];
+
+    private static bool IsSharedAtBase(string name) =>
+        SharedAtBase.Contains(name, StringComparer.OrdinalIgnoreCase)
+        || name.StartsWith("workspaces.json.corrupt-", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Deletes the Default workspace's own data at the local base and roaming roots, leaving what the app shares.</summary>
+    private static void DeleteDefaultData(List<string> failed)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(LocalBase))
+            if (!IsSharedAtBase(Path.GetFileName(entry)))
+                DeletePath(entry, failed);
+
+        var copies = Smoke.Storage.Snapshot.FolderFor(LocalBase, DefaultId);
+        if (Directory.Exists(copies)) DeletePath(copies, failed);
+
+        var roaming = RoamingRootFor(DefaultId);
+        if (Directory.Exists(roaming))
+            foreach (var entry in Directory.EnumerateFileSystemEntries(roaming))
+                DeletePath(entry, failed);
+    }
+
+    private static void DeletePath(string path, List<string> failed)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+            else if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            failed.Add(Path.GetFileName(path));
         }
     }
 
@@ -301,11 +355,13 @@ public static class DataWorkspaces
     private static string DefaultNameOf(Registry reg) => string.IsNullOrWhiteSpace(reg.DefaultName) ? "Default" : reg.DefaultName;
 
     private static bool Taken(Registry reg, string name, string? exceptId) =>
-        (!IsDefault(exceptId ?? string.Empty) && string.Equals(name, DefaultNameOf(reg), StringComparison.OrdinalIgnoreCase))
+        (!reg.DefaultDeleted && !IsDefault(exceptId ?? string.Empty) && string.Equals(name, DefaultNameOf(reg), StringComparison.OrdinalIgnoreCase))
         || reg.Items.Any(i => i.Id != exceptId && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<DataWorkspace> Ordered(Registry reg) =>
-        new[] { new DataWorkspace { Id = DefaultId, Name = DefaultNameOf(reg), RemoteId = reg.DefaultRemoteId } }
+        (reg.DefaultDeleted
+            ? []
+            : new[] { new DataWorkspace { Id = DefaultId, Name = DefaultNameOf(reg), RemoteId = reg.DefaultRemoteId } })
             .Concat(reg.Items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase));
 
     private static DataWorkspace Copy(DataWorkspace i) => new() { Id = i.Id, Name = i.Name, RemoteId = i.RemoteId };
@@ -315,8 +371,11 @@ public static class DataWorkspaces
         var reg = JsonFile.LoadOrDefault(RegistryPath, () => new Registry());
         reg.Items ??= new List<DataWorkspace>();
         reg.Items.RemoveAll(i => string.IsNullOrEmpty(i.Id) || IsDefault(i.Id));
-        // A registry that points at a workspace that no longer exists falls back to Default.
-        if (!IsDefault(reg.Active) && !reg.Items.Any(i => i.Id == reg.Active)) reg.Active = DefaultId;
+        // A registry that has no workspace left gets the Default workspace back, so there is always one to use.
+        if (reg.DefaultDeleted && reg.Items.Count == 0) reg.DefaultDeleted = false;
+        // A registry that points at a workspace that no longer exists falls back to Default, or to the first one left.
+        if (!IsDefault(reg.Active) && !reg.Items.Any(i => i.Id == reg.Active))
+            reg.Active = reg.DefaultDeleted ? reg.Items[0].Id : DefaultId;
         return reg;
     }
 
