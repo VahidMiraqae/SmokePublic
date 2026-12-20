@@ -234,7 +234,7 @@ function GpuCard({ gpu }) {
     <article className="gw-card">
       <header className="gw-card-head">
         <span className="gw-card-title">{title}</span>
-        {gpu.utilPct != null && <span className="gw-badge">{Math.round(gpu.utilPct)}%</span>}
+        {gpu.utilPct != null && <span className="gw-badge gw-pct">{Math.round(gpu.utilPct)}%</span>}
       </header>
       <div className="gw-sub" style={{ marginTop: 6 }}>utilization</div>
       <div className="gw-bar"><i style={{ width: `${gpu.utilPct ?? 0}%` }} /></div>
