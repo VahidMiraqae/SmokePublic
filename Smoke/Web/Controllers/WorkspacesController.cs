@@ -116,7 +116,9 @@ public class WorkspacesController : ControllerBase
         try
         {
             var kind = ItemTransfer.Transfer(r.Kind ?? string.Empty, r.Id ?? string.Empty, r.To ?? string.Empty, r.Move, _notes, _shortcuts);
-            return Ok(new { kind = kind.Id, id = r.Id, to = r.To, moved = r.Move, label = kind.Label });
+            // removedHere says whether the item is already gone from this workspace. A plain stored list is not:
+            // its page holds the list, so it takes the row out itself after the copy lands.
+            return Ok(new { kind = kind.Id, id = r.Id, to = r.To, moved = r.Move, removedHere = !r.Move || kind.ThroughStore, label = kind.Label });
         }
         catch (Exception ex) when (IsKnown(ex)) { return Failure(ex); }
     }

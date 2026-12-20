@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState } from 'react'
-import { Plus, Trash2, Bell, Pencil } from 'lucide-react'
+import { Plus, Bell } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
+import ItemMenu from '../components/ItemMenu.jsx'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 const fmtDue = (d) => new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
@@ -34,8 +35,9 @@ export default function Todos() {
     try { await trashApi.add(items.map((t) => ({ kind: 'todo', label: t.text, item: t }))); return true }
     catch (e) { toast(`Not moved to the trash: ${e.message}`, 'error'); return false }
   }
-  const remove = async (t) => {
-    if (!confirm(`Move todo "${t.text}" to the trash?`)) return
+  // A move to another workspace takes the row out once the copy has landed, so it does not ask again.
+  const remove = async (t, viaMove) => {
+    if (!viaMove && !confirm(`Move todo "${t.text}" to the trash?`)) return
     if (await toTrash([t])) mutate((all) => all.filter((x) => x.id !== t.id))
   }
   const clearCompleted = async () => {
@@ -84,8 +86,9 @@ export default function Todos() {
         </span>
       )}
       <div className="flex gap-6 items-center" style={{ marginTop: 'auto' }}>
-        <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={() => setEdit({ id: t.id, text: t.text, due: t.due || '' })}><Pencil /></button>
-        <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => remove(t)}><Trash2 /></button>
+        <ItemMenu item={{ kind: 'todo', id: t.id, title: t.text }}
+          extra={[{ label: 'Edit', onClick: () => setEdit({ id: t.id, text: t.text, due: t.due || '' }) }]}
+          onDelete={({ viaMove } = {}) => remove(t, viaMove)} />
       </div>
     </div>
   )

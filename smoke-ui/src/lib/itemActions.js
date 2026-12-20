@@ -5,8 +5,9 @@
 // The ShareIt module that holds each kind, so a share knows where its item came from.
 const SHARE_MODULE = { note: 'notes', shortcut: 'shortcuts' }
 
-// The item kinds that can be copied or moved into another workspace (Smoke/Data/ItemTransfer.cs).
-const TRAVEL_KINDS = { note: 'note', shortcut: 'shortcut' }
+// The item kinds that can be copied or moved into another workspace (Smoke/Data/ItemTransfer.cs). The names are the
+// kind ids the backend knows; a kind whose list the page holds is taken out by that page's own delete afterwards.
+const TRAVEL_KINDS = { note: 'note', shortcut: 'shortcut', snippet: 'snippet', todo: 'todo', bankCard: 'bankCard', httpRequest: 'httpRequest' }
 
 export const shareModuleFor = (kind) => SHARE_MODULE[kind] ?? null
 export const travelKindFor = (kind) => TRAVEL_KINDS[kind] ?? null
