@@ -49,6 +49,7 @@ public sealed class WebHost : IAsyncDisposable
             sp => new Smoke.Search.Services.GoogleSearch(sp.GetRequiredService<Smoke.Search.Services.IInteractiveSearch>()));
         builder.Services.AddHostedService<Smoke.Turns.Services.TurnsIndicators>();
         builder.Services.AddSingleton<Smoke.Json.JsonFileStore>();
+        builder.Services.AddSingleton<Smoke.Markdown.MarkdownFileStore>();
         var shortcuts = new Smoke.Shortcuts.ShortcutStore();
         var notes = new Smoke.Notes.NotesStore();
         builder.Services.AddSingleton(shortcuts);
