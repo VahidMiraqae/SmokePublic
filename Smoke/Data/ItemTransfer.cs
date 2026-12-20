@@ -6,8 +6,14 @@ using Smoke.Storage;
 
 namespace Smoke.Data;
 
-/// <summary>One kind of item that can travel out of the workspace in use: what the page calls it, and the key holding it.</summary>
-public sealed record ItemKind(string Id, string Label, string Key);
+/// <summary>
+/// One kind of item that can travel out of the workspace in use: what the page calls it, the stored key holding it,
+/// and whether a store owns it. A store-owned kind (a note, a shortcut) is taken out through that store, so the
+/// deletion is the one the page's own delete performs - into the trash, with its tombstone. A plain stored list is
+/// only written here; its page removes the item itself, because that page holds the list and knows what removing
+/// one of its rows means.
+/// </summary>
+public sealed record ItemKind(string Id, string Label, string Key, bool ThroughStore = true);
 
 /// <summary>
 /// Copies or moves one item - a single note, a single shortcut - from the workspace in use into another workspace on
@@ -25,11 +31,18 @@ public sealed record ItemKind(string Id, string Label, string Key);
 /// </summary>
 public static class ItemTransfer
 {
-    /// <summary>The kinds that can travel. Adding one is a line here plus its removal below.</summary>
+    /// <summary>
+    /// The kinds that can travel. Adding a store-owned kind is a line here plus its removal below; adding a plain
+    /// stored list is one line, and its page does the removal (issue #39).
+    /// </summary>
     private static readonly ItemKind[] Kinds =
     {
         new("note", "note", RootDocuments.NotesKey),
         new("shortcut", "shortcut", RootDocuments.ShortcutsKey),
+        new("snippet", "snippet", "smoke.snippets", ThroughStore: false),
+        new("todo", "todo", "smoke.todos", ThroughStore: false),
+        new("bankCard", "bank card", "smoke.bankCards", ThroughStore: false),
+        new("httpRequest", "saved request", "smoke.http.saved", ThroughStore: false),
     };
 
     public static IReadOnlyList<ItemKind> All() => Kinds;
@@ -55,7 +68,8 @@ public static class ItemTransfer
             throw new InvalidOperationException($"That {kind.Label} was shared read-only, so it cannot be moved out of this workspace.");
 
         WriteInto(target, kind, element, move);
-        if (move) RemoveHere(kind, id, notes, shortcuts);
+        // A plain stored list is left to its page: it holds the list in memory and would write it back over this.
+        if (move && kind.ThroughStore) RemoveHere(kind, id, notes, shortcuts);
         return kind;
     }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, Plus } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
@@ -7,6 +7,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { trashApi } from '../api.js'
+import ItemMenu from '../components/ItemMenu.jsx'
 
 const KEY = 'smoke.bankCards'
 const empty = { name: '', holder: '', number: '', expiry: '', cvv2: '' }
@@ -48,8 +49,9 @@ export default function BankCards() {
     else next.add(id)
     return next
   })
-  const remove = async (c) => {
-    if (!confirm(`Move card "${c.name}" to the trash?`)) return
+  // A move to another workspace takes the row out once the copy has landed, so it does not ask again.
+  const remove = async (c, viaMove) => {
+    if (!viaMove && !confirm(`Move card "${c.name}" to the trash?`)) return
     await run(() => trashApi.add([{ kind: 'bankCard', label: c.name, item: c }]), {
       onSuccess: () => commit(list.filter((x) => x.id !== c.id)),
       onError: (e) => toast(`Not moved to the trash: ${e.message}`, 'error'),
@@ -87,8 +89,9 @@ export default function BankCards() {
                   <button className="btn btn-ghost btn-sm btn-icon" style={iconBtn} title={show ? 'Hide details' : 'Show details'} onClick={() => toggleReveal(c.id)}>
                     {show ? <EyeOff /> : <Eye />}
                   </button>
-                  <button className="btn btn-ghost btn-sm btn-icon" style={iconBtn} title="Edit" onClick={() => { setEditId(c.id); setForm({ name: c.name, holder: c.holder, number: c.number, expiry: c.expiry, cvv2: c.cvv2 || '' }) }}><Pencil /></button>
-                  <button className="btn btn-ghost btn-sm btn-icon btn-danger" style={iconBtn} title="Delete" disabled={busy} onClick={() => remove(c)}><Trash2 /></button>
+                  <ItemMenu item={{ kind: 'bankCard', id: c.id, title: c.name }}
+                    extra={[{ label: 'Edit', onClick: () => { setEditId(c.id); setForm({ name: c.name, holder: c.holder, number: c.number, expiry: c.expiry, cvv2: c.cvv2 || '' }) } }]}
+                    onDelete={({ viaMove } = {}) => remove(c, viaMove)} />
                 </div>
               </div>
 

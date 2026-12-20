@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Copy, Plus, Search } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
@@ -7,6 +7,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { trashApi } from '../api.js'
+import ItemMenu from '../components/ItemMenu.jsx'
 
 const KEY = 'smoke.snippets'
 const empty = { name: '', tags: '', text: '' }
@@ -28,8 +29,9 @@ export default function Snippets() {
     close()
   }
   const copy = (s) => navigator.clipboard.writeText(s.text).then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))
-  const remove = async (s) => {
-    if (!confirm(`Move snippet "${s.name}" to the trash?`)) return
+  // A move to another workspace takes the row out once the copy has landed, so it does not ask again.
+  const remove = async (s, viaMove) => {
+    if (!viaMove && !confirm(`Move snippet "${s.name}" to the trash?`)) return
     await run(() => trashApi.add([{ kind: 'snippet', label: s.name, item: s }]), {
       onSuccess: () => commit(list.filter((x) => x.id !== s.id)),
       onError: (e) => toast(`Not moved to the trash: ${e.message}`, 'error'),
@@ -58,8 +60,9 @@ export default function Snippets() {
             <div className="text-secondary" style={{ fontFamily: 'monospace', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.text}</div>
           </div>
           <button className="btn btn-ghost btn-sm btn-icon" title="Copy" onClick={(e) => { e.stopPropagation(); copy(s) }}><Copy /></button>
-          <button className="btn btn-ghost btn-sm btn-icon" title="Edit" onClick={(e) => { e.stopPropagation(); setEditId(s.id); setForm({ name: s.name, tags: s.tags, text: s.text }) }}><Pencil /></button>
-          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" disabled={busy} onClick={(e) => { e.stopPropagation(); remove(s) }}><Trash2 /></button>
+          <ItemMenu item={{ kind: 'snippet', id: s.id, title: s.name }}
+            extra={[{ label: 'Edit', onClick: () => { setEditId(s.id); setForm({ name: s.name, tags: s.tags, text: s.text }) } }]}
+            onDelete={({ viaMove } = {}) => remove(s, viaMove)} />
         </div>
       ))}
       {shown.length === 0 && <p className="text-secondary">{needle ? 'No matching snippets.' : 'No snippets yet.'}</p>}

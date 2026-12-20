@@ -56,7 +56,9 @@ export default function ItemMenu({
   const afterMove = (r, workspaceName) => {
     setDialog(null)
     toast(r.moved ? `Moved "${item.title}" to ${workspaceName}.` : `Copied "${item.title}" to ${workspaceName}.`, 'success')
-    // A move takes the item out of this workspace, so the page has to read its list again.
+    // A move takes the item out of this workspace. When a store owns it the backend has already done that; when the
+    // page holds the list itself, its own delete is what removes the row, so nothing is written over the copy.
+    if (r.moved && r.removedHere === false) onDelete?.({ viaMove: true })
     onChanged?.()
   }
 
