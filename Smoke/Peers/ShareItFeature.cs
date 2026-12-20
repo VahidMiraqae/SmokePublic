@@ -20,6 +20,12 @@ public sealed class ShareItFeature : IPeerFeature
     public const string AcceptKind = "shareit.accept";
     public const string DeclineKind = "shareit.decline";
 
+    /// <summary>A change one machine made to a copy of another's item, for its owner to confirm.</summary>
+    public const string ProposeKind = "shareit.propose";
+
+    /// <summary>The owner's answer to such a change, carrying its own copy of the item.</summary>
+    public const string DecideKind = "shareit.decide";
+
     /// <summary>Keeps an offer inside one row of the peer log on both machines.</summary>
     public const int MaxTitleLength = 160;
     public const int MaxDetailLength = 400;
@@ -54,6 +60,12 @@ public sealed class ShareItFeature : IPeerFeature
             case DeclineKind:
                 Answer(envelope, agreed: false);
                 break;
+            case ProposeKind:
+                ReceiveProposal(envelope);
+                break;
+            case DecideKind:
+                AnswerProposal(envelope);
+                break;
             default:
                 throw new ArgumentException("This peer does not handle that share message.");
         }
@@ -85,6 +97,8 @@ public sealed class ShareItFeature : IPeerFeature
             ModuleTitle = module.Title,
             Title = title,
             Detail = Clip(ReadString(envelope.Payload, "detail"), MaxDetailLength),
+            // The item on the sending machine, so a change made here can name it back to its owner.
+            ItemId = ReadString(envelope.Payload, "itemId"),
             // An offer from an older Smoke carries no mode, and its copy is the receiver's own to change.
             Mode = string.Equals(ReadString(envelope.Payload, "mode"), "readonly", StringComparison.OrdinalIgnoreCase)
                 ? ShareMode.ReadOnly
@@ -154,6 +168,85 @@ public sealed class ShareItFeature : IPeerFeature
             outgoing.AnsweredUtc = DateTime.UtcNow;
             outgoing.Error = agreed ? null : ReadString(envelope.Payload, "reason");
             _store.UpdateOutgoing(outgoing);
+        }
+    }
+
+    // --- Changes to a shared copy ---------------------------------------------------
+
+    /// <summary>
+    /// Stores a change another machine made to a copy of one of this machine's items. Nothing is written to the item
+    /// here: that copy keeps its own change while its owner decides. Throws ArgumentException for a change this Smoke
+    /// will not keep.
+    /// </summary>
+    private void ReceiveProposal(PeerEnvelope envelope)
+    {
+        if (!ShareItStore.IsValidId(envelope.Id)) throw new ArgumentException("The change id is not one this Smoke uses.");
+        if (_store.FindProposal(envelope.Id) is not null) throw new ArgumentException("That change was already received.");
+
+        var module = _modules.FindOrNull(ReadString(envelope.Payload, "moduleId"))
+            ?? throw new ArgumentException("This Smoke cannot share that kind of data.");
+        var title = Clip(ReadString(envelope.Payload, "title"), MaxTitleLength);
+        if (title.Length == 0) throw new ArgumentException("The change has no title.");
+        var data = ReadString(envelope.Payload, "data");
+        if (data.Length == 0) throw new ArgumentException("The change has no data.");
+
+        var proposal = new ShareProposal
+        {
+            Id = envelope.Id,
+            PeerId = envelope.From,
+            PeerName = PeerIdentity.CleanName(envelope.FromName),
+            Module = module.Id,
+            ModuleTitle = module.Title,
+            // The item on the machine that changed it, and the one on this machine it came from.
+            ItemId = ReadString(envelope.Payload, "itemId"),
+            SourceItemId = ReadString(envelope.Payload, "sourceItemId"),
+            Title = title,
+            Detail = Clip(ReadString(envelope.Payload, "detail"), MaxDetailLength),
+            Data = data,
+            SentUtc = envelope.SentUtc,
+        };
+        _store.AddProposal(proposal, sent: false);
+
+        // The same reminder other features use: a toast that opens the ShareIt page, plus the inbox entry.
+        try
+        {
+            var heading = $"{proposal.PeerName} changed something you shared";
+            var body = $"{proposal.PeerName} changed {proposal.ModuleTitle.ToLowerInvariant()} \"{proposal.Title}\". Agree?";
+            var messageId = ToastStore.Save(heading, body, "/shareit");
+            NotificationLog.Add(heading, body);
+            ToastService.Show(heading, body, messageId);
+        }
+        catch
+        {
+            // A failed toast must not fail the change.
+        }
+    }
+
+    /// <summary>
+    /// The owner answered a change this machine proposed. The answer carries the owner's own copy of the item, so the
+    /// change stands when it was agreed and the copy goes back to that version when it was refused.
+    /// </summary>
+    private void AnswerProposal(PeerEnvelope envelope)
+    {
+        var proposal = _store.FindSentProposal(envelope.Id) ?? throw new KeyNotFoundException("That change is not one this Smoke sent.");
+        if (proposal.State != ShareProposalState.Pending) return;
+
+        var approved = string.Equals(ReadString(envelope.Payload, "outcome"), "approved", StringComparison.OrdinalIgnoreCase);
+        var data = ReadString(envelope.Payload, "data");
+        proposal.State = approved ? ShareProposalState.Approved : ShareProposalState.Rejected;
+        proposal.DecidedUtc = DateTime.UtcNow;
+        proposal.Error = approved ? null : Clip(ReadString(envelope.Payload, "reason"), MaxDetailLength);
+        _store.UpdateProposal(proposal, sent: true);
+
+        if (data.Length == 0) return;
+        try
+        {
+            _modules.Find(proposal.Module).Restore(proposal.ItemId, data);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The row keeps the owner's answer even when this machine cannot write it.
+            ErrorLog.Write("ShareIt change", ex);
         }
     }
 
@@ -254,6 +347,130 @@ public sealed class ShareItFeature : IPeerFeature
         process.Dispose();
     }
 
+    /// <summary>
+    /// Sends a change this machine made to a copy of somebody else's item, for its owner to confirm. The copy keeps
+    /// the change either way until the answer comes back. Throws KeyNotFoundException when the owner is not online,
+    /// InvalidOperationException when the item is gone, is not a shared copy, or is too large to send.
+    /// </summary>
+    public async Task<ShareProposal> ProposeEditAsync(string peerId, string moduleId, string itemId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var peer = _registry.Find(peerId) ?? throw new KeyNotFoundException("That member is not online.");
+        var module = _modules.Find(moduleId);
+        var capture = module.Capture(itemId);
+        var sourceItemId = module.SharedSourceId(itemId);
+        // Without the item on the owner's machine there is nothing for it to write the change to.
+        if (sourceItemId.Length == 0)
+            throw new InvalidOperationException("That item did not come from another machine, so there is no owner to ask.");
+
+        var proposal = new ShareProposal
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            PeerId = peer.Id,
+            PeerName = peer.Name,
+            Module = module.Id,
+            ModuleTitle = module.Title,
+            ItemId = itemId,
+            SourceItemId = sourceItemId,
+            Title = Clip(capture.Title, MaxTitleLength),
+            Detail = Clip(capture.Detail, MaxDetailLength),
+            Data = capture.Json ?? string.Empty,
+        };
+        _store.AddProposal(proposal, sent: true);
+
+        var error = await PeerClient.SendAsync(peer, Proposal(proposal));
+        if (error is not null)
+        {
+            proposal.Error = error;
+            _store.UpdateProposal(proposal, sent: true);
+        }
+        return proposal;
+    }
+
+    /// <summary>
+    /// Answers a change another machine proposed. Agreeing writes the change to this machine's own copy and sends it
+    /// to every machine holding a copy; refusing sends this machine's copy back instead, so the change is undone there.
+    /// </summary>
+    public async Task<ShareProposal> DecideAsync(string id, bool approve, CancellationToken cancellationToken = default)
+    {
+        var proposal = _store.FindProposal(id) ?? throw new KeyNotFoundException("That change was not proposed here.");
+        if (proposal.State != ShareProposalState.Pending) throw new InvalidOperationException("That change is already decided.");
+        var module = _modules.Find(proposal.Module);
+
+        try
+        {
+            if (proposal.SourceItemId.Length == 0)
+                throw new InvalidOperationException("This machine does not know which of its items that change is about.");
+            // Agreeing keeps the change on this machine too. Refusing leaves this machine's item as it stands: the
+            // copy sent back is what undoes the change on the machine that made it.
+            if (approve) module.Restore(proposal.SourceItemId, proposal.Data);
+            proposal.State = approve ? ShareProposalState.Approved : ShareProposalState.Rejected;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            proposal.State = ShareProposalState.Rejected;
+            proposal.Error = ex.Message;
+        }
+        proposal.DecidedUtc = DateTime.UtcNow;
+        _store.UpdateProposal(proposal, sent: false);
+
+        // Every machine this item went to gets this machine's version: the change when it was agreed, the item as it
+        // stands when it was refused. A copy whose share row is gone from the history is not reachable and keeps what it has.
+        foreach (var peerId in CopiesOf(proposal))
+            await SendDecisionAsync(proposal, peerId, module, cancellationToken);
+        return proposal;
+    }
+
+    /// <summary>The machines holding a copy of this item: the one that proposed the change, and every share row that was agreed.</summary>
+    private IEnumerable<string> CopiesOf(ShareProposal proposal)
+    {
+        var peers = new List<string> { proposal.PeerId };
+        foreach (var share in _store.Feed().Outgoing)
+        {
+            if (share.ItemId == proposal.SourceItemId && share.Status == ShareStatus.Accepted && !peers.Contains(share.PeerId))
+                peers.Add(share.PeerId);
+        }
+        return peers;
+    }
+
+    /// <summary>Tells one machine what its owner decided, with this machine's copy of the item. Best effort: the answer is not kept or retried.</summary>
+    private async Task SendDecisionAsync(ShareProposal proposal, string peerId, IShareModule module, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var peer = _registry.Find(peerId);
+            if (peer is null) return;
+            var capture = module.Capture(proposal.SourceItemId);
+            await PeerClient.SendAsync(peer, new PeerEnvelope(
+                proposal.Id, DecideKind, _identity.Id, _identity.Name, DateTime.UtcNow,
+                JsonSerializer.SerializeToElement(new
+                {
+                    proposalId = proposal.Id,
+                    outcome = proposal.State == ShareProposalState.Approved ? "approved" : "refused",
+                    reason = proposal.State == ShareProposalState.Approved ? null : Clip(proposal.Error ?? "Refused", MaxDetailLength),
+                    data = capture.Json ?? string.Empty,
+                }, PeerProtocol.JsonOptions)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ErrorLog.Write("ShareIt change answer", ex);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private PeerEnvelope Proposal(ShareProposal proposal) => new(
+        proposal.Id, ProposeKind, _identity.Id, _identity.Name, DateTime.UtcNow,
+        JsonSerializer.SerializeToElement(new
+        {
+            moduleId = proposal.Module,
+            moduleTitle = proposal.ModuleTitle,
+            title = proposal.Title,
+            detail = proposal.Detail,
+            itemId = proposal.ItemId,
+            sourceItemId = proposal.SourceItemId,
+            data = proposal.Data,
+        }, PeerProtocol.JsonOptions));
+
     private PeerEnvelope Offer(OutgoingShare share, ShareCapture capture) => new(
         share.Id, OfferKind, _identity.Id, _identity.Name, DateTime.UtcNow,
         JsonSerializer.SerializeToElement(new
@@ -262,6 +479,7 @@ public sealed class ShareItFeature : IPeerFeature
             moduleTitle = share.ModuleTitle,
             title = capture.Title,
             detail = capture.Detail,
+            itemId = share.ItemId,
             mode = share.Mode.ToString().ToLowerInvariant(),
             data = capture.Json,
             fileName = capture.FileName,

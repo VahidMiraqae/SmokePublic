@@ -244,7 +244,9 @@ input, select, textarea {
 input, select { height: var(--control-h); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { resize: vertical; min-height: 60px; padding: 8px 10px; }
-input[type='checkbox'] { width: auto; height: auto; }
+/* A checkbox or a radio is a small mark, not a field: the width, height, padding and border above
+   would draw it as a full-width box the size of a text field. */
+input[type='checkbox'], input[type='radio'] { width: auto; height: auto; padding: 0; border: none; background: none; }
 /* Compact forms: short fields share a row, checkboxes sit in one line */
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .field-wide { grid-column: 1 / -1; }

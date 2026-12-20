@@ -250,6 +250,7 @@ export default function Notes() {
                 <div className="note-card-head">
                   {n.pinned && <Pin aria-label="Pinned" />}
                   {n.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  {n.sharedFrom && <span className="shared-tag" title={`This came from ${n.sharedFrom}`}>from {n.sharedFrom}</span>}
                   {n.title && <span className="note-card-title">{n.title}</span>}
                   <span style={{ flex: 1 }} />
                   <ItemMenu item={{ kind: 'note', id: n.id, title: noteTitle(n) }}

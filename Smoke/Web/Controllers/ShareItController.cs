@@ -40,6 +40,8 @@ public sealed class ShareItController : ControllerBase
                 .Select(p => new { id = p.Id, name = p.Name, address = p.Address, port = p.Port, lastSeenUtc = p.LastSeenUtc }),
             outgoing = feed.Outgoing.Select(SentRow),
             incoming = feed.Incoming.Select(OfferRow),
+            proposals = feed.Proposals.Select(ProposalRow),
+            sentProposals = feed.SentProposals.Select(ProposalRow),
         });
     }
 
@@ -163,7 +165,45 @@ public sealed class ShareItController : ControllerBase
         }
     }
 
+    /// <summary>Answers a change another machine made to a copy of one of this machine's items.</summary>
+    [HttpPost("proposals/{id}/decide")]
+    public async Task<IActionResult> Decide(string id, [FromBody] DecideProposalRequest? request, CancellationToken cancellationToken)
+    {
+        if (request is null) return BadRequest(Error("No answer was given."));
+        try
+        {
+            var proposal = await _shareit.DecideAsync(id, request.Approve, cancellationToken);
+            return Ok(new { id = proposal.Id, title = proposal.Title, state = Name(proposal.State), error = proposal.Error });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(Error(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(Error(ex.Message));
+        }
+    }
+
     private static object Error(string message) => new { error = new { message } };
+
+    /// <summary>
+    /// One change proposed for an item. State is a word, so the page never depends on the enum order.
+    /// </summary>
+    private static object ProposalRow(ShareProposal proposal) => new
+    {
+        id = proposal.Id,
+        peerName = proposal.PeerName,
+        module = proposal.Module,
+        moduleTitle = proposal.ModuleTitle,
+        title = proposal.Title,
+        detail = proposal.Detail,
+        sourceItemId = proposal.SourceItemId,
+        sentUtc = proposal.SentUtc,
+        decidedUtc = proposal.DecidedUtc,
+        state = Name(proposal.State),
+        error = proposal.Error,
+    };
 
     /// <summary>One share this machine sent. Status is a word, so the page never depends on the enum order.</summary>
     private object SentRow(OutgoingShare share) => new
@@ -206,6 +246,12 @@ public sealed class ShareItController : ControllerBase
     }
 
     private static string Name<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
+}
+
+/// <summary>The owner's answer to a proposed change. Anything that is not true reads as a refusal.</summary>
+public sealed class DecideProposalRequest
+{
+    public bool Approve { get; set; }
 }
 
 public sealed class SendShareRequest

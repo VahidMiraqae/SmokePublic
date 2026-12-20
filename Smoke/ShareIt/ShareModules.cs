@@ -38,6 +38,19 @@ public interface IShareModule
     /// Never runs anything it received: it only writes to the module's own store.
     /// </summary>
     string Apply(ReceivedShare share);
+
+    /// <summary>
+    /// Puts captured data over an item this machine already holds, keeping its id. Used when an owner agrees to a
+    /// change another machine proposed, and when a proposed change is refused and the copy goes back to what it was.
+    /// Throws InvalidOperationException when the item is gone or the data is not one this module wrote.
+    /// </summary>
+    string Restore(string itemId, string json);
+
+    /// <summary>
+    /// The id of the item on the machine that shared it, empty when this item is this machine's own. A change made
+    /// to a copy names that id back, so the owner knows which of its own items the change is about.
+    /// </summary>
+    string SharedSourceId(string itemId);
 }
 
 /// <summary>How a shared copy is written as JSON, and how it is read back.</summary>
@@ -98,9 +111,29 @@ public sealed class NotesShareModule : IShareModule
             Images = copy.Images,
             // The sender chose what this PC may do with the copy: read-only keeps it as it arrived.
             ReadOnly = share.Mode == ShareMode.ReadOnly,
+            // And where it came from, so the row can say whose it was and a change can be sent back.
+            SharedFrom = share.PeerName,
+            SharedFromId = share.PeerId,
+            SharedSourceId = share.ItemId,
         }) ?? throw new InvalidOperationException("The note could not be added.");
         return Label(note);
     }
+
+    /// <summary>Puts captured note data over the note this machine already holds, keeping its id.</summary>
+    public string Restore(string itemId, string json)
+    {
+        var copy = ShareJson.Read<SharedNote>(json) ?? throw new InvalidOperationException("The shared note could not be read.");
+        var note = _notes.Upsert(itemId, new Note
+        {
+            Title = copy.Title,
+            Body = copy.Body,
+            Pinned = copy.Pinned,
+            Images = copy.Images,
+        }) ?? throw new InvalidOperationException("The note could not be updated.");
+        return Label(note);
+    }
+
+    public string SharedSourceId(string itemId) => _notes.Find(itemId)?.SharedSourceId ?? string.Empty;
 
     internal static string Label(Note note)
     {
@@ -169,9 +202,32 @@ public sealed class ShortcutsShareModule : IShareModule
             Folder = copy.Folder,
             Prompt = copy.Prompt,
             ReadOnly = share.Mode == ShareMode.ReadOnly,
+            // Where it came from, so the row can say whose it was and a change can be sent back.
+            SharedFrom = share.PeerName,
+            SharedFromId = share.PeerId,
+            SharedSourceId = share.ItemId,
         });
         return added.Name;
     }
+
+    /// <summary>Puts captured shortcut data over the shortcut this machine already holds, keeping its id.</summary>
+    public string Restore(string itemId, string json)
+    {
+        var copy = ShareJson.Read<SharedShortcut>(json) ?? throw new InvalidOperationException("The shared shortcut could not be read.");
+        _shortcuts.Update(itemId, new Smoke.Shortcuts.Shortcut
+        {
+            Name = copy.Name,
+            Kind = copy.Kind,
+            Target = copy.Target,
+            Args = copy.Args,
+            Color = copy.Color,
+            Folder = copy.Folder,
+            Prompt = copy.Prompt,
+        });
+        return copy.Name;
+    }
+
+    public string SharedSourceId(string itemId) => _shortcuts.GetAll().FirstOrDefault(s => s.Id == itemId)?.SharedSourceId ?? string.Empty;
 
     /// <summary>What goes over the wire for one shortcut. The id is left out: the other PC makes its own.</summary>
     internal sealed class SharedShortcut
@@ -249,6 +305,13 @@ public sealed class InstallerShareModule : IShareModule
         File.Copy(from, to, overwrite: true);
         return name;
     }
+
+    /// <summary>A file has no edit to confirm: a copy of it is either the file that was sent or a different one.</summary>
+    public string Restore(string itemId, string json) =>
+        throw new InvalidOperationException("A shared file cannot be changed, so there is nothing to confirm.");
+
+    /// <summary>A file is not an item of a store, so it has no id on the machine that shared it.</summary>
+    public string SharedSourceId(string itemId) => string.Empty;
 
     public static bool IsAllowed(string path) =>
         AllowedExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
