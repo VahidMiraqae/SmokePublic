@@ -33,16 +33,18 @@ export function getReleaseNotes(take = 10) {
 // The watcher lives here, not in the page, so moving around Smoke during the restart does not stop it.
 let restartTimer = null
 
-export function watchForRestart(version) {
+export function watchForRestart(version, onStalled) {
   if (restartTimer) clearInterval(restartTimer)
+  const stop = () => { clearInterval(restartTimer); restartTimer = null }
   let tries = 0
   restartTimer = setInterval(async () => {
-    if (++tries > 150) { clearInterval(restartTimer); restartTimer = null; return } // give up after 5 minutes
+    // Give up after 5 minutes, but say so: a page that silently stops watching leaves the
+    // user on the old build with a button that never changes (issue #23).
+    if (++tries > 150) { stop(); onStalled?.('Smoke did not come back on its own. Reload this page to continue.'); return }
     try {
       const status = await getUpdate()
       if (status.current === version) {
-        clearInterval(restartTimer)
-        restartTimer = null
+        stop()
         location.reload()
       }
     } catch {
