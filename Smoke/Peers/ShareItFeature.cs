@@ -85,6 +85,10 @@ public sealed class ShareItFeature : IPeerFeature
             ModuleTitle = module.Title,
             Title = title,
             Detail = Clip(ReadString(envelope.Payload, "detail"), MaxDetailLength),
+            // An offer from an older Smoke carries no mode, and its copy is the receiver's own to change.
+            Mode = string.Equals(ReadString(envelope.Payload, "mode"), "readonly", StringComparison.OrdinalIgnoreCase)
+                ? ShareMode.ReadOnly
+                : ShareMode.Editable,
             Data = data,
             ReceivedUtc = envelope.SentUtc,
         };
@@ -160,7 +164,7 @@ public sealed class ShareItFeature : IPeerFeature
     /// answer that comes back later still lands on a row that exists. Throws KeyNotFoundException when the member is
     /// not online, InvalidOperationException when the module or the item is not there or is too large to send.
     /// </summary>
-    public async Task<OutgoingShare> SendAsync(string peerId, string moduleId, string itemId, CancellationToken cancellationToken = default)
+    public async Task<OutgoingShare> SendAsync(string peerId, string moduleId, string itemId, ShareMode mode = ShareMode.Editable, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var peer = _registry.Find(peerId) ?? throw new KeyNotFoundException("That member is not online.");
@@ -177,6 +181,7 @@ public sealed class ShareItFeature : IPeerFeature
             ItemId = itemId,
             Title = Clip(capture.Title, MaxTitleLength),
             Detail = Clip(capture.Detail, MaxDetailLength),
+            Mode = mode,
             Status = ShareStatus.Waiting,
         });
 
@@ -257,6 +262,7 @@ public sealed class ShareItFeature : IPeerFeature
             moduleTitle = share.ModuleTitle,
             title = capture.Title,
             detail = capture.Detail,
+            mode = share.Mode.ToString().ToLowerInvariant(),
             data = capture.Json,
             fileName = capture.FileName,
             fileSize = capture.FileBytes?.LongLength ?? 0,

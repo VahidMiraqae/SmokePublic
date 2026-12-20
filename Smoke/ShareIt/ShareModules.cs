@@ -96,6 +96,8 @@ public sealed class NotesShareModule : IShareModule
             Body = copy.Body,
             Pinned = copy.Pinned,
             Images = copy.Images,
+            // The sender chose what this PC may do with the copy: read-only keeps it as it arrived.
+            ReadOnly = share.Mode == ShareMode.ReadOnly,
         }) ?? throw new InvalidOperationException("The note could not be added.");
         return Label(note);
     }
@@ -164,6 +166,7 @@ public sealed class ShortcutsShareModule : IShareModule
             Args = copy.Args,
             Color = copy.Color,
             Folder = copy.Folder,
+            ReadOnly = share.Mode == ShareMode.ReadOnly,
         });
         return added.Name;
     }

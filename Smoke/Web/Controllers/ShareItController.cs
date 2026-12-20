@@ -64,7 +64,11 @@ public sealed class ShareItController : ControllerBase
         if (request is null) return BadRequest(Error("No share was given."));
         try
         {
-            var share = await _shareit.SendAsync(request.PeerId, request.ModuleId, request.ItemId, cancellationToken);
+            // The sender chooses what the other machine may do with the copy; anything else reads as editable.
+            var mode = string.Equals(request.Mode, "readonly", StringComparison.OrdinalIgnoreCase)
+                ? ShareMode.ReadOnly
+                : ShareMode.Editable;
+            var share = await _shareit.SendAsync(request.PeerId, request.ModuleId, request.ItemId, mode, cancellationToken);
             return Ok(new
             {
                 sent = share.Status != ShareStatus.Failed,
@@ -72,6 +76,7 @@ public sealed class ShareItController : ControllerBase
                 peerName = share.PeerName,
                 moduleTitle = share.ModuleTitle,
                 title = share.Title,
+                mode = Name(share.Mode),
                 status = Name(share.Status),
                 error = share.Error,
             });
@@ -169,6 +174,7 @@ public sealed class ShareItController : ControllerBase
         moduleTitle = share.ModuleTitle,
         title = share.Title,
         detail = share.Detail,
+        mode = Name(share.Mode),
         sentUtc = share.SentUtc,
         answeredUtc = share.AnsweredUtc,
         status = Name(share.Status),
@@ -189,6 +195,7 @@ public sealed class ShareItController : ControllerBase
             detail = share.Detail,
             fileName = share.FileName,
             fileSize = share.FileSize,
+            mode = Name(share.Mode),
             receivedUtc = share.ReceivedUtc,
             decidedUtc = share.DecidedUtc,
             decision = Name(share.Decision),
@@ -208,4 +215,7 @@ public sealed class SendShareRequest
 
     /// <summary>The row to share. For a module that takes a path, this is the file path.</summary>
     public string ItemId { get; set; } = string.Empty;
+
+    /// <summary>"readonly" or "editable": what the other machine may do with the copy. Editable when left out.</summary>
+    public string? Mode { get; set; }
 }

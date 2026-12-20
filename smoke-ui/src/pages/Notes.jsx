@@ -6,6 +6,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
 
 const MAX_DIM = 1280
@@ -39,12 +40,17 @@ function mergeNote(list, note) {
   return [...list.filter((x) => x.id !== s.id), s].sort(newestFirst)
 }
 
+// What the item menus call this note: its title, or the start of its text when it has none.
+const noteTitle = (n) => (n.title || '').trim() || (n.body || '').trim().slice(0, 60) || 'Note'
+
 // The editor is a bare writing surface: borderless title and body, images
 // inline, and one toolbar with icon tools and the single primary action.
+// A note another machine shared read-only opens the same way, with nothing to change.
 function Editor({ initial, onSave, onDelete, busy }) {
   const [n, setN] = useState(initial)
   const fileRef = useRef(null)
   const toast = useToast()
+  const readOnly = !!initial.readOnly
 
   async function addFiles(files) {
     try {
@@ -58,34 +64,45 @@ function Editor({ initial, onSave, onDelete, busy }) {
   return (
     <div className="note-editor"
       onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f) } }}>
-      <input className="note-title-input" placeholder="Title" aria-label="Title" value={n.title} autoFocus
+      <input className="note-title-input" placeholder="Title" aria-label="Title" value={n.title} readOnly={readOnly} autoFocus
         onChange={(e) => setN({ ...n, title: e.target.value })} />
       <textarea className="note-body-input" placeholder="Write, or paste an image" aria-label="Note text" value={n.body}
-        onChange={(e) => setN({ ...n, body: e.target.value })} />
+        readOnly={readOnly} onChange={(e) => setN({ ...n, body: e.target.value })} />
       {n.images.length > 0 && (
         <div className="note-images">
           {n.images.map((src, i) => (
             <div key={i} className="note-image-tile">
               <img src={src} alt="" />
-              <button className="btn btn-secondary btn-sm btn-icon" title="Remove image" aria-label="Remove image"
-                onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
+              {!readOnly && (
+                <button className="btn btn-secondary btn-sm btn-icon" title="Remove image" aria-label="Remove image"
+                  onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
+              )}
             </div>
           ))}
         </div>
       )}
       <div className="note-editor-bar">
-        <input ref={fileRef} type="file" accept="image/*" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-        <button className="btn btn-ghost btn-icon" title="Add image" aria-label="Add image" onClick={() => fileRef.current.click()}><ImageIcon /></button>
-        <button className="btn btn-ghost btn-icon" title={n.pinned ? 'Unpin' : 'Pin'} aria-label={n.pinned ? 'Unpin' : 'Pin'}
-          onClick={() => setN({ ...n, pinned: !n.pinned })}>
-          {n.pinned ? <PinOff /> : <Pin />}
-        </button>
+        {!readOnly && (
+          <input ref={fileRef} type="file" accept="image/*" multiple hidden
+            onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+        )}
+        {!readOnly && (
+          <button className="btn btn-ghost btn-icon" title="Add image" aria-label="Add image" onClick={() => fileRef.current.click()}><ImageIcon /></button>
+        )}
+        {!readOnly && (
+          <button className="btn btn-ghost btn-icon" title={n.pinned ? 'Unpin' : 'Pin'} aria-label={n.pinned ? 'Unpin' : 'Pin'}
+            onClick={() => setN({ ...n, pinned: !n.pinned })}>
+            {n.pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
         <div style={{ flex: 1 }} />
-        {onDelete && (
+        {readOnly && <span className="text-secondary">Shared read-only</span>}
+        {onDelete && !readOnly && (
           <button className="btn btn-ghost btn-icon btn-danger" title="Delete" aria-label="Delete note" onClick={onDelete}><Trash2 /></button>
         )}
-        <button className="btn btn-primary" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
+        {!readOnly && (
+          <button className="btn btn-primary" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
+        )}
       </div>
     </div>
   )
@@ -100,8 +117,13 @@ export default function Notes() {
   const { busy, run } = useAsyncAction(toast)
 
   useEffect(() => {
+    reload()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reads the list again: after a move takes an item out of this workspace, or after a share changes nothing here.
+  function reload() {
     notesApi.list().then((r) => setNotes(r.notes)).catch((e) => toast(e.message, 'error'))
-  }, [toast])
+  }
 
   // The list has no images; the editor loads the note in full when it opens.
   useEffect(() => {
@@ -204,11 +226,11 @@ export default function Notes() {
           onChange={(e) => setQuery(e.target.value)} />
       </div>
       {editing && (
-        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : 'Edit note'} onClose={() => setEditing(null)}>
+        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : (full?.readOnly ? 'Note (read-only)' : 'Edit note')} onClose={() => setEditing(null)}>
           {editing === 'new' || full?.id === editing
             ? <Editor initial={editing === 'new' ? blank : full} busy={busy}
               onSave={(n) => save(editing === 'new' ? null : editing, n)}
-              onDelete={editing === 'new' ? undefined : () => remove(editing)} />
+              onDelete={editing === 'new' || full?.readOnly ? undefined : () => remove(editing)} />
             : <Loading />}
         </Dialog>
       )}
@@ -225,12 +247,16 @@ export default function Notes() {
               <div key={n.id} className="note-card" role="button" tabIndex={0}
                 onClick={() => setEditing(n.id)}
                 onKeyDown={(e) => { if (e.key === 'Enter') setEditing(n.id) }}>
-                {(n.pinned || n.title) && (
-                  <div className="note-card-head">
-                    {n.pinned && <Pin aria-label="Pinned" />}
-                    {n.title && <span className="note-card-title">{n.title}</span>}
-                  </div>
-                )}
+                <div className="note-card-head">
+                  {n.pinned && <Pin aria-label="Pinned" />}
+                  {n.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  {n.title && <span className="note-card-title">{n.title}</span>}
+                  <span style={{ flex: 1 }} />
+                  <ItemMenu item={{ kind: 'note', id: n.id, title: noteTitle(n) }}
+                    onChanged={reload}
+                    // A note another machine shared read-only cannot be deleted here either.
+                    onDelete={n.readOnly ? undefined : () => remove(n.id)} />
+                </div>
                 {n.imageCount > 0 && <img className="note-card-cover" src={notesApi.imageUrl(n.id, 0)} alt="" loading="lazy" />}
                 {n.imageCount > 1 && <div className="note-card-count">+{n.imageCount - 1} more</div>}
                 {n.body && <div className="note-card-body">{n.body}</div>}

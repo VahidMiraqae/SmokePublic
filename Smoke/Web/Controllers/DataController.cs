@@ -102,7 +102,13 @@ public class DataController : ControllerBase
             written++;
         }
         var haveNotes = _notes.GetAll().Select(n => n.Id).ToHashSet();
-        foreach (var n in file.Notes) _notes.Upsert(haveNotes.Contains(n.Id) ? n.Id : null, n);
+        // A note another machine shared read-only cannot be written here, and one bad row must not stop the rest.
+        var skippedNotes = 0;
+        foreach (var n in file.Notes)
+        {
+            try { _notes.Upsert(haveNotes.Contains(n.Id) ? n.Id : null, n); }
+            catch { skippedNotes++; }
+        }
         var haveShortcuts = _shortcuts.GetAll().Select(s => s.Id).ToHashSet();
         var skipped = 0;
         foreach (var s in file.Shortcuts)
@@ -113,7 +119,7 @@ public class DataController : ControllerBase
             }
             catch { skipped++; }
         }
-        return Ok(new { ok = true, keys = written, notes = file.Notes.Count, shortcuts = file.Shortcuts.Count - skipped });
+        return Ok(new { ok = true, keys = written, notes = file.Notes.Count - skippedNotes, shortcuts = file.Shortcuts.Count - skipped });
     }
 
     /// <summary>

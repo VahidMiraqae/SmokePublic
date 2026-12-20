@@ -17,6 +17,10 @@ public sealed class Shortcut
     public string Color { get; set; } = string.Empty;
     /// <summary>Folder the shortcut is grouped under on the page. Empty means no folder.</summary>
     public string Folder { get; set; } = string.Empty;
+    /// <summary>
+    /// True when another machine shared this shortcut as read-only: it can be launched here, but not changed or deleted.
+    /// </summary>
+    public bool ReadOnly { get; set; }
     /// <summary>When the shortcut was last added, changed or restored. Used by the sync to decide between an edit and a deletion.</summary>
     public DateTime UpdatedUtc { get; set; }
 }
@@ -146,6 +150,7 @@ public sealed class ShortcutStore
         Change(() =>
         {
             var item = Find(id);
+            if (item.ReadOnly) throw new InvalidOperationException("That shortcut was shared read-only, so it cannot be changed here.");
             item.Name = input.Name;
             item.Kind = input.Kind;
             item.Target = input.Target;
@@ -163,6 +168,8 @@ public sealed class ShortcutStore
         {
             var item = _items.FirstOrDefault(s => s.Id == id);
             if (item == null) return;
+            if (item.ReadOnly)
+                throw new InvalidOperationException("That shortcut was shared read-only, so it cannot be deleted here.");
             var entry = TrashStore.Add("shortcut", item.Name, Clone(item));
             var tombstone = new Smoke.Sync.Tombstone { Id = item.Id, Utc = DateTime.UtcNow };
             _deleted.Add(tombstone);
@@ -211,6 +218,9 @@ public sealed class ShortcutStore
     {
         lock (_lock)
         {
+            // A read-only shortcut keeps the folder it names, so the folder cannot be taken out from under it.
+            if (_items.Any(s => s.Folder == name && s.ReadOnly))
+                throw new InvalidOperationException("That folder holds a shortcut another machine shared read-only, so it stays.");
             var beforeFolders = new List<string>(_folders);
             var beforeItems = _items.Select(Clone).ToList();
             _folders.RemoveAll(f => f == name);
@@ -272,7 +282,7 @@ public sealed class ShortcutStore
         _items.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException("Shortcut not found.");
 
     private static Shortcut Clone(Shortcut s) =>
-        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, UpdatedUtc = s.UpdatedUtc };
+        new() { Id = s.Id, Name = s.Name, Kind = s.Kind, Target = s.Target, Args = s.Args, Color = s.Color, Folder = s.Folder, ReadOnly = s.ReadOnly, UpdatedUtc = s.UpdatedUtc };
 
     // Applies a change and saves it. If the save fails, the list goes back to its previous state, so memory never disagrees with the store.
     private void Change(Action apply)
