@@ -68,8 +68,11 @@ export default function MarkdownPreview() {
   const [browsing, setBrowsing] = useState(false)
   const loadSeq = useRef(0)
 
+  // A failed load falls back to the empty page instead of an endless spinner.
   useEffect(() => {
-    markdownApi.links().then((r) => setLinks(r.links)).catch((e) => toast(e.message, 'error'))
+    markdownApi.links()
+      .then((r) => setLinks(r.links))
+      .catch((e) => { toast(e.message, 'error'); setLinks([]) })
   }, [toast])
 
   // Load the active file's content whenever it changes. A sequence guard drops
@@ -84,8 +87,13 @@ export default function MarkdownPreview() {
       .finally(() => { if (seq === loadSeq.current) setReading(false) })
   }, [active, toast])
 
+  // The editor buffer belongs to the active tab, so opening another file, switching
+  // tabs or closing one drops unsaved edits - ask before discarding them.
+  const confirmDiscard = useCallback(() => !dirty || confirm('Discard unsaved changes?'), [dirty])
+
   const open = useCallback((path) => {
     if (!path) return
+    if (path !== active && !confirmDiscard()) return
     markdownApi.addLink(path)
       .then((r) => {
         setLinks(r.links)
@@ -94,16 +102,22 @@ export default function MarkdownPreview() {
         setBrowsing(false)
       })
       .catch((e) => toast(e.message, 'error'))
-  }, [toast])
+  }, [active, confirmDiscard, toast])
 
   const close = useCallback((path) => {
+    if (active === path && !confirmDiscard()) return
     markdownApi.removeLink(path)
       .then((r) => {
         setLinks(r.links)
         if (active === path) setActive(null)
       })
       .catch((e) => toast(e.message, 'error'))
-  }, [active, toast])
+  }, [active, confirmDiscard, toast])
+
+  const switchTo = useCallback((path) => {
+    if (path !== active && !confirmDiscard()) return
+    setActive(path)
+  }, [active, confirmDiscard])
 
   const save = useCallback(() => {
     if (!active || !dirty || saving) return
@@ -161,7 +175,7 @@ export default function MarkdownPreview() {
                 <button
                   className={`btn btn-sm ${l === active ? 'btn-primary' : 'btn-secondary'}`}
                   title={l}
-                  onClick={() => setActive(l)}
+                  onClick={() => switchTo(l)}
                 >
                   {fileName(l)}
                 </button>
