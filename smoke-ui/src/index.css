@@ -247,6 +247,11 @@ textarea { resize: vertical; min-height: 60px; padding: 8px 10px; }
 /* A checkbox or a radio is a small mark, not a field: the width, height, padding and border above
    would draw it as a full-width box the size of a text field. */
 input[type='checkbox'], input[type='radio'] { width: auto; height: auto; padding: 0; border: none; background: none; }
+/* A range is a slider, not a field: the padding and border above would inset the track, so the
+   handle could never reach the ends of its own control. Sliders draw natively, tinted by
+   accent-color; the border above was their only focus cue, so the outline takes over. */
+input[type='range'] { height: auto; padding: 0; border: none; background: none; accent-color: var(--accent); }
+input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Compact forms: short fields share a row, checkboxes sit in one line */
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .field-wide { grid-column: 1 / -1; }
