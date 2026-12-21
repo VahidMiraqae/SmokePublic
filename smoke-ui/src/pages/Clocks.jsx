@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Play, Pause, RotateCcw, Trash2, Plus, Flag, X } from 'lucide-react'
+import { Play, Pause, RotateCcw, Plus, Flag } from 'lucide-react'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageShell from '../components/PageShell.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import { loadTimers, saveTimers, TIMERS_EVENT } from '../lib/timerWatcher.js'
 
 const LS = (k, d) => kvGet(k, d)
@@ -55,11 +56,13 @@ function Clocks() {
   useEffect(() => store('smoke.clocks.format', format), [format])
   const f = FORMATS[format].f
   const add = () => { if (pick && !zones.includes(pick)) setZones([...zones, pick]); setPick('') }
-  const Item = ({ title, tz, onRemove }) => (
+  // The page holds the zone list, so a move takes its card out once the copy has landed.
+  const remove = (z) => setZones(zones.filter((x) => x !== z))
+  const Item = ({ title, tz, menu }) => (
     <div style={card}>
       <div className="flex gap-6 items-center" style={{ justifyContent: 'space-between' }}>
         <span className="text-secondary">{title}</span>
-        {onRemove && <button className="btn btn-ghost btn-sm btn-icon" title="Remove" onClick={onRemove}><X /></button>}
+        {menu}
       </div>
       <div style={{ ...big, fontSize: format === 'long' || format === 'date' ? 16 : 28, marginTop: 6 }}>{f(now, tz)}</div>
       <div className="text-secondary" style={{ fontSize: 12 }}>{tz === 'UTC' ? 'UTC' : `UTC${offsetOf(now, tz) === 'Z' ? '' : offsetOf(now, tz)}`}</div>
@@ -79,7 +82,11 @@ function Clocks() {
       <div style={grid}>
         <Item title={`Local (${local})`} tz={local} />
         <Item title="UTC" tz="UTC" />
-        {zones.map((z) => <Item key={z} title={z.replace(/_/g, ' ')} tz={z} onRemove={() => setZones(zones.filter((x) => x !== z))} />)}
+        {zones.map((z) => {
+          const name = z.replace(/_/g, ' ')
+          // A zone is stored as the region itself, so the region is its id.
+          return <Item key={z} title={name} tz={z} menu={<ItemMenu item={{ kind: 'clockZone', id: z, title: name }} deleteLabel="Remove" onDelete={() => remove(z)} />} />
+        })}
       </div>
     </>
   )
@@ -124,7 +131,7 @@ function Timers() {
                   ? <button className="btn btn-secondary btn-sm" onClick={() => update(t.id, (x) => ({ ...x, endsAt: null, left: x.endsAt - Date.now() }))}><Pause /> Pause</button>
                   : <button className="btn btn-primary btn-sm" onClick={() => update(t.id, (x) => ({ ...x, finished: false, left: x.left > 0 ? x.left : x.total, endsAt: Date.now() + (x.left > 0 ? x.left : x.total) }))}><Play /> {t.finished ? 'Restart' : 'Start'}</button>}
                 <button className="btn btn-ghost btn-sm btn-icon" title="Reset" onClick={() => update(t.id, (x) => ({ ...x, endsAt: null, left: x.total, finished: false }))}><RotateCcw /></button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => saveTimers(loadTimers().filter((x) => x.id !== t.id))}><Trash2 /></button>
+                <ItemMenu item={{ kind: 'timer', id: t.id, title: t.name }} onDelete={() => saveTimers(loadTimers().filter((x) => x.id !== t.id))} />
               </div>
             </div>
           )
@@ -159,7 +166,9 @@ function Stopwatches() {
                   : <button className="btn btn-primary btn-sm" onClick={() => upd(x.id, (o) => ({ ...o, startedAt: Date.now() }))}><Play /> Start</button>}
                 <button className="btn btn-secondary btn-sm" disabled={!x.startedAt} onClick={() => upd(x.id, (o) => ({ ...o, laps: [...o.laps, o.elapsed + Date.now() - o.startedAt] }))}><Flag /> Lap</button>
                 <button className="btn btn-ghost btn-sm btn-icon" title="Reset" onClick={() => upd(x.id, (o) => ({ ...o, startedAt: null, elapsed: 0, laps: [] }))}><RotateCcw /></button>
-                {list.length > 1 && <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => setList(list.filter((o) => o.id !== x.id))}><Trash2 /></button>}
+                {/* The page holds the list, so a move takes the card out once the copy has landed; the Add button
+                    is still there when the last one goes. */}
+                <ItemMenu item={{ kind: 'stopwatch', id: x.id, title: x.name }} onDelete={() => setList(list.filter((o) => o.id !== x.id))} />
               </div>
               {x.laps.length > 0 && (
                 <div style={{ marginTop: 10, maxHeight: 160, overflow: 'auto', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>

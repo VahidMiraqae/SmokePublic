@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Square, Columns2, Columns3, LayoutGrid, Plus, Trash2 } from 'lucide-react'
+import { Square, Columns2, Columns3, LayoutGrid, Plus } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import { navLinks } from '../sections.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
@@ -35,8 +36,18 @@ function isValid(w) {
 // up once; a brand new PC keeps its default on the screen until the user changes something, rather than filling the
 // workspace and the sync with a layout nobody chose.
 function load() {
+  // A document another workspace's moved item landed in holds the items and nothing else, so the view the page shows
+  // and the number new views are counted from are taken from what is there rather than left undefined.
   const saved = kvGet(KEY, null)
-  if (saved && Array.isArray(saved.items) && saved.items.length && saved.items.every(isValid)) return { store: saved, needsSave: false }
+  if (saved && Array.isArray(saved.items) && saved.items.length && saved.items.every(isValid))
+    return {
+      store: {
+        active: saved.items.some((w) => w.id === saved.active) ? saved.active : saved.items[0].id,
+        seq: Number.isFinite(saved.seq) ? saved.seq : saved.items.reduce((m, w) => Math.max(m, Number(w.id) || 0), 0),
+        items: saved.items,
+      },
+      needsSave: false,
+    }
 
   let first = makeWorkspace(1)
   let needsSave = false
@@ -82,20 +93,24 @@ export default function Multitask() {
 
   function addWorkspace() {
     setStore((s) => {
-      const w = makeWorkspace(s.seq + 1)
-      return { active: w.id, seq: s.seq + 1, items: [...s.items, w] }
+      const seq = Number.isFinite(s.seq) ? s.seq : 0
+      const w = makeWorkspace(seq + 1)
+      return { active: w.id, seq: seq + 1, items: [...s.items, w] }
     })
   }
 
-  function removeWorkspace() {
+  // The page holds the layouts, so a move takes the row out once the copy has landed. A page always keeps one:
+  // with a single layout there is nothing to take out.
+  function removeWorkspace(id) {
     setStore((s) => {
+      const target = id ?? s.active
       if (s.items.length < 2) return s
-      const items = s.items.filter((w) => w.id !== s.active)
+      const items = s.items.filter((w) => w.id !== target)
       // A deleted multitask leaves its panes' column settings behind in the browser; nothing will read them again,
       // and pane ids are never reused, so they would only pile up.
       for (const name of Object.keys(localStorage))
-        if (name.startsWith(`smoke.jira.pane.${s.active}-`)) localStorage.removeItem(name)
-      return { ...s, active: items[0].id, items }
+        if (name.startsWith(`smoke.jira.pane.${target}-`)) localStorage.removeItem(name)
+      return { ...s, active: s.active === target ? items[0].id : s.active, items }
     })
   }
 
@@ -118,15 +133,11 @@ export default function Multitask() {
             <button className="btn btn-ghost btn-icon btn-sm" onClick={addWorkspace} title="New multitask" aria-label="New multitask">
               <Plus />
             </button>
-            <button
-              className="btn btn-ghost btn-icon btn-sm"
-              onClick={removeWorkspace}
-              disabled={store.items.length < 2}
-              title="Delete multitask"
-              aria-label="Delete multitask"
-            >
-              <Trash2 />
-            </button>
+            {/* The kebab is on the layout the page is showing: copy it or move it to another workspace, or delete it. */}
+            {/* The last view can neither be taken out nor moved out: the kebab keeps only the copy. */}
+            <ItemMenu item={{ kind: 'multitask', id: current.id, title: current.name }}
+              onDelete={store.items.length > 1 ? () => removeWorkspace(current.id) : undefined}
+              canMove={store.items.length > 1} />
             <div className="segmented">
               {LAYOUTS.map((l) => {
                 const Icon = l.icon

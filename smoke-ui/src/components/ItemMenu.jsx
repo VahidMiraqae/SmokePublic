@@ -12,11 +12,15 @@ import MoveToWorkspaceDialog from './MoveToWorkspaceDialog.jsx'
 //
 // `item` is { kind, id, title }. The anchor is position:relative, so the caller only has to keep it out of the way of
 // the row's own click (it stops propagation itself).
+//
+// `canMove` is false when the page's own delete can fail after the copy has landed - a person used in a rotation, the
+// last multitask view: a move is two calls and cannot be atomic, so such an item is offered as a copy only.
 export default function ItemMenu({
   item,
   extra = [],
   onDelete,
   deleteLabel = 'Delete',
+  canMove = true,
   onChanged,
   kebabClassName = 'item-kebab',
   className = '',
@@ -40,7 +44,7 @@ export default function ItemMenu({
     ...extra,
     shareModule && { label: 'Share with a member...', onClick: () => setDialog('share') },
     travelKind && { label: 'Copy to workspace...', onClick: () => setDialog('copy') },
-    travelKind && { label: 'Move to workspace...', onClick: () => setDialog('move') },
+    travelKind && canMove && { label: 'Move to workspace...', onClick: () => setDialog('move') },
     onDelete && { label: deleteLabel, danger: true, onClick: onDelete },
   ].filter(Boolean)
 
