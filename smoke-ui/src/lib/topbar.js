@@ -8,6 +8,7 @@ const ALIGN_KEY = 'smoke.topbar.align'
 // from the chip strip's. Both are read by the dock page, which is a separate window and cannot hear the event.
 const DOCK_KEY = 'smoke.topbar.dock.shortcuts'
 const DOCK_DISPLAY_KEY = 'smoke.topbar.dock.display'
+const DOCK_ITEM_DISPLAY_KEY = 'smoke.topbar.dock.itemDisplay'
 const EVENT = 'smoke-topbar-changed'
 
 export function getTopbarIds() {
@@ -71,5 +72,21 @@ export function setDockDisplay(display) {
   window.dispatchEvent(new Event(EVENT))
 }
 
-// The two dock keys, for the dock page to pull the latest value from the backend.
-export const DOCK_KEYS = [DOCK_KEY, DOCK_DISPLAY_KEY]
+// What one dock shortcut shows on its own, overriding the dock-wide choice: a map of shortcut id to
+// icon, name or both. An id without an entry follows the dock-wide choice.
+export function getDockItemDisplay() {
+  const v = kvGet(DOCK_ITEM_DISPLAY_KEY, {})
+  const out = {}
+  if (v !== null && typeof v === 'object' && !Array.isArray(v))
+    for (const [id, mode] of Object.entries(v))
+      if (mode === 'icon' || mode === 'name' || mode === 'both') out[id] = mode
+  return out
+}
+
+export function setDockItemDisplay(id, mode) {
+  kvSet(DOCK_ITEM_DISPLAY_KEY, { ...getDockItemDisplay(), [id]: mode })
+  window.dispatchEvent(new Event(EVENT))
+}
+
+// The dock keys, for the dock page to pull the latest values from the backend.
+export const DOCK_KEYS = [DOCK_KEY, DOCK_DISPLAY_KEY, DOCK_ITEM_DISPLAY_KEY]
