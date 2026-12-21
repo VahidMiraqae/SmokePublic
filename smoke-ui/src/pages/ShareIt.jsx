@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
+import { SHARE_MODES } from '../lib/itemActions.js'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import ErrorText from '../components/ErrorText.jsx'
@@ -292,6 +293,24 @@ export default function ShareIt() {
                 </div>
                 {s.error && <ErrorText message={s.error} />}
                 <div className="shareit-offer-actions">
+                  {/* What the other machine may do with the copy can be changed after the share was sent: a copy it has
+                      already agreed to is changed there, and one still waiting takes it when it is agreed. A file has
+                      no such state, so its share has nothing to toggle. */}
+                  {s.module !== 'installers' && (s.status === 'waiting' || s.status === 'accepted') && (
+                    <span className="shareit-mode">
+                      <span className="shareit-mode-label">Their copy is</span>
+                      {SHARE_MODES.map((m) => (
+                        <button
+                          key={m.id}
+                          className={`btn btn-sm${s.mode === m.id ? ' btn-primary' : ' btn-ghost'}`}
+                          disabled={busy || s.mode === m.id}
+                          onClick={() => act(() => shareItApi.setMode(s.id, m.id), () => (s.status === 'accepted' ? `Their copy is ${m.label.toLowerCase()} now.` : `The offer is ${m.label.toLowerCase()} now.`))}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
                   <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => act(() => shareItApi.forget(s.id), () => 'Removed.')}>
                     <Trash2 /> Remove
                   </button>

@@ -959,6 +959,8 @@ tbody tr.running,
 .shareit-offer-who { font-weight: 600; }
 .shareit-offer-meta { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .shareit-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shareit-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 4px; }
+.shareit-mode-label { color: var(--text-secondary); font-size: 12px; }
 .shareit-tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 .shareit-tag.error { color: var(--danger); border-color: var(--danger); }
 .shareit-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; text-align: center; }

@@ -104,6 +104,8 @@ public sealed class OutgoingShare
 /// </summary>
 public sealed class ReceivedShare
 {
+    /// <summary>The id of the offer on the machine that sent it: the offer envelope carries it, so the sender's row and this
+    /// one are found by the same id, and a later message about that offer names it.</summary>
     public string Id { get; set; } = string.Empty;
     public string PeerId { get; set; } = string.Empty;
     public string PeerName { get; set; } = string.Empty;
@@ -115,7 +117,10 @@ public sealed class ReceivedShare
     public string Data { get; set; } = string.Empty;
     public string? FileName { get; set; }
     public long FileSize { get; set; }
-    /// <summary>What this machine may do with the copy, as the sender chose. Editable when the sender said nothing.</summary>
+    /// <summary>
+    /// What this machine may do with the copy, as the sender chose. Editable when the sender said nothing. The sender can
+    /// change its mind afterwards, so this is the mode the copy has now, not only the one it arrived with.
+    /// </summary>
     public ShareMode Mode { get; set; } = ShareMode.Editable;
     /// <summary>The id of the item on the sending machine. A change made here names it back, so the owner knows which of its own items the change is about.</summary>
     public string ItemId { get; set; } = string.Empty;

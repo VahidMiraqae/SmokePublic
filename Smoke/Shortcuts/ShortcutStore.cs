@@ -176,6 +176,25 @@ public sealed class ShortcutStore
         });
     }
 
+    /// <summary>
+    /// Sets the read-only flag of the shortcut this machine got when another Smoke shared the item
+    /// <paramref name="sourceItemId"/> of its own. The sender can change its mind after the share was agreed, and that is
+    /// share state, not an edit: the guard Update and Remove have is not in the way, and the shortcut is not marked as
+    /// changed here - its UpdatedUtc is left alone, so a flip does not out-rank an edit in a merge; the next sync still
+    /// carries the flag. Nothing is written when no
+    /// copy of that id is here, and an empty id is refused rather than sweeping every shortcut this machine made.
+    /// </summary>
+    public void SetSharedMode(string sourceItemId, bool readOnly)
+    {
+        if (string.IsNullOrWhiteSpace(sourceItemId)) return;
+        lock (_lock)
+        {
+            var shared = _items.Where(s => s.SharedSourceId == sourceItemId).ToList();
+            foreach (var item in shared) item.ReadOnly = readOnly;
+            if (shared.Count > 0) Save();
+        }
+    }
+
     /// <summary>Moves the shortcut to the trash.</summary>
     public void Remove(string id)
     {
@@ -233,7 +252,8 @@ public sealed class ShortcutStore
     {
         lock (_lock)
         {
-            // A read-only shortcut keeps the folder it names, so the folder cannot be taken out from under it.
+            // A read-only shortcut keeps the folder it names, so the folder cannot be taken out from under it. The pin is
+            // about the copy as it stands, not about the share it came from: a copy the sender made editable is not pinned.
             if (_items.Any(s => s.Folder == name && s.ReadOnly))
                 throw new InvalidOperationException("That folder holds a shortcut another machine shared read-only, so it stays.");
             var beforeFolders = new List<string>(_folders);

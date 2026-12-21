@@ -464,6 +464,103 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
         Assert.Empty(_storeA.Proposals());
     }
 
+    [Fact]
+    public async Task Changing_the_mode_of_a_shared_item_reaches_the_machine_that_agreed()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1", ShareMode.ReadOnly);
+        await _shareB.AcceptAsync(sent.Id);
+        Assert.Equal(ShareMode.ReadOnly, _storeB.FindReceived(sent.Id)!.Mode);
+        Assert.Empty(_notesB.ModeChanges);
+
+        var toggled = await _shareA.SetModeAsync(sent.Id, ShareMode.Editable);
+
+        Assert.Equal(ShareMode.Editable, toggled.Mode);
+        Assert.Equal(ShareMode.Editable, _storeA.FindOutgoing(sent.Id)!.Mode);
+        // The copy Bob already agreed to is made his to change, and the row here says what he may do with it.
+        Assert.Equal(ShareMode.Editable, _storeB.FindReceived(sent.Id)!.Mode);
+        Assert.Equal(("n1", false), Assert.Single(_notesB.ModeChanges));
+
+        // A share that was never sent from here has no row to change.
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => _shareA.SetModeAsync("nobody", ShareMode.Editable));
+    }
+
+    [Fact]
+    public async Task Changing_the_mode_of_an_offer_that_is_still_waiting_installs_with_the_new_mode()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1", ShareMode.ReadOnly);
+
+        await _shareA.SetModeAsync(sent.Id, ShareMode.Editable);
+
+        // Nothing is installed yet, so only the offer's own mode changes here.
+        Assert.Equal(ShareMode.Editable, _storeB.FindReceived(sent.Id)!.Mode);
+        Assert.Empty(_notesB.ModeChanges);
+
+        await _shareB.AcceptAsync(sent.Id);
+
+        Assert.Equal(ShareMode.Editable, Assert.Single(_notesB.Applied).Mode);
+        Assert.Empty(_notesB.ModeChanges);
+    }
+
+    [Fact]
+    public async Task A_second_toggle_wins_and_each_one_reaches_the_copy()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1", ShareMode.ReadOnly);
+        await _shareB.AcceptAsync(sent.Id);
+
+        await _shareA.SetModeAsync(sent.Id, ShareMode.Editable);
+        await _shareA.SetModeAsync(sent.Id, ShareMode.ReadOnly);
+
+        Assert.Equal(ShareMode.ReadOnly, _storeA.FindOutgoing(sent.Id)!.Mode);
+        Assert.Equal(ShareMode.ReadOnly, _storeB.FindReceived(sent.Id)!.Mode);
+        Assert.Equal(2, _notesB.ModeChanges.Count);
+        Assert.Equal(("n1", true), _notesB.ModeChanges[^1]);
+    }
+
+    [Fact]
+    public async Task A_mode_message_for_a_share_this_machine_never_received_is_passed_over()
+    {
+        await _shareB.HandleAsync(new PeerEnvelope(Guid.NewGuid().ToString("N"), ShareItFeature.ModeKind, "strangerpeer", "Stranger", DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { mode = "readonly" }, PeerProtocol.JsonOptions)));
+
+        Assert.Empty(_storeB.Feed().Incoming);
+        Assert.Empty(_notesB.ModeChanges);
+    }
+
+    [Fact]
+    public async Task A_mode_message_from_a_stranger_cannot_unlock_the_copy()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1", ShareMode.ReadOnly);
+        await _shareB.AcceptAsync(sent.Id);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _shareB.HandleAsync(new PeerEnvelope(sent.Id, ShareItFeature.ModeKind, "strangerpeer", "Stranger", DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { mode = "editable" }, PeerProtocol.JsonOptions))));
+
+        Assert.Equal(ShareMode.ReadOnly, _storeB.FindReceived(sent.Id)!.Mode);
+        Assert.Empty(_notesB.ModeChanges);
+    }
+
+    [Fact]
+    public async Task A_failed_mode_change_is_kept_and_a_clean_one_clears_it()
+    {
+        var sent = await _shareA.SendAsync(_idB.Id, "notes", "n1", ShareMode.ReadOnly);
+        await _shareB.AcceptAsync(sent.Id);
+        await _serverB.DisposeAsync();
+
+        var toggled = await _shareA.SetModeAsync(sent.Id, ShareMode.Editable);
+
+        Assert.Equal(ShareMode.Editable, toggled.Mode);
+        Assert.NotNull(toggled.Error);
+
+        // With the peer reachable again, the row never keeps a lie: a clean send clears the older failure.
+        _serverB = new PeerServer(_idB, new[] { _shareB }, _portB, "127.0.0.1");
+        Assert.Null(await _serverB.StartAsync());
+
+        var retoggled = await _shareA.SetModeAsync(sent.Id, ShareMode.ReadOnly);
+
+        Assert.Equal(ShareMode.ReadOnly, retoggled.Mode);
+        Assert.Null(retoggled.Error);
+    }
+
     // --- Helpers -------------------------------------------------------------------
 
     private static ShareModuleRegistry Modules(ShareItStore store, FakeNotesModule notes) =>
@@ -506,6 +603,9 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
         /// <summary>What a proposal wrote over an item, as (itemId, json), in the order it happened.</summary>
         public List<(string ItemId, string Json)> Restored { get; } = new();
 
+        /// <summary>What a change of mode set on a copy, as (sourceItemId, readOnly), in the order it happened.</summary>
+        public List<(string SourceItemId, bool ReadOnly)> ModeChanges { get; } = new();
+
         public string Id => "notes";
         public string Title => "Notes";
         public bool TakesPath => false;
@@ -537,5 +637,7 @@ public sealed class ShareItFeatureTests : IAsyncLifetime
         }
 
         public string SharedSourceId(string itemId) => itemId == "n2" ? "n1" : string.Empty;
+
+        public void SetSharedMode(string sourceItemId, bool readOnly) => ModeChanges.Add((sourceItemId, readOnly));
     }
 }

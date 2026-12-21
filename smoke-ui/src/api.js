@@ -420,6 +420,9 @@ export const shareItApi = {
   send: (peerId, moduleId, itemId, mode) =>
     request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId, mode }) }),
   accept: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
+  // mode is 'readonly' or 'editable': what the other machine may do with the copy, changed after the share was sent.
+  setMode: (id, mode) =>
+    request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/mode`, { method: 'POST', body: JSON.stringify({ mode }) }),
   decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
   install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),
   forget: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/forget`, { method: 'POST' }),

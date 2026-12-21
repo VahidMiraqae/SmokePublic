@@ -26,6 +26,9 @@ public sealed class ShareItFeature : IPeerFeature
     /// <summary>The owner's answer to such a change, carrying its own copy of the item.</summary>
     public const string DecideKind = "shareit.decide";
 
+    /// <summary>A change of mode on a share this machine sent: what the other machine may do with the copy now.</summary>
+    public const string ModeKind = "shareit.mode";
+
     /// <summary>Keeps an offer inside one row of the peer log on both machines.</summary>
     public const int MaxTitleLength = 160;
     public const int MaxDetailLength = 400;
@@ -65,6 +68,9 @@ public sealed class ShareItFeature : IPeerFeature
                 break;
             case DecideKind:
                 AnswerProposal(envelope);
+                break;
+            case ModeKind:
+                ChangeMode(envelope);
                 break;
             default:
                 throw new ArgumentException("This peer does not handle that share message.");
@@ -168,6 +174,42 @@ public sealed class ShareItFeature : IPeerFeature
             outgoing.AnsweredUtc = DateTime.UtcNow;
             outgoing.Error = agreed ? null : ReadString(envelope.Payload, "reason");
             _store.UpdateOutgoing(outgoing);
+        }
+    }
+
+    /// <summary>
+    /// The sender changed what its copy may be done with. This machine's row takes the new mode, and a copy it has
+    /// already agreed to is flipped to match. An offer this machine never saw - one that was dropped, or one from a
+    /// sender that is gone - has no row to update, so the message is passed over. Two quick toggles from the sender can
+    /// land here out of order; the row takes whatever arrives last, and a later toggle corrects it.
+    /// </summary>
+    private void ChangeMode(PeerEnvelope envelope)
+    {
+        // The offer envelope carries the sender's share id, and this row kept it, so the two machines name the same share.
+        var share = _store.FindReceived(envelope.Id);
+        if (share is null) return;
+
+        // Only the member this share went to may change its mode: the row keeps who that is and the envelope names the
+        // machine that sent it, so a stranger on the LAN cannot unlock a copy this machine agreed to keep read-only.
+        if (!string.Equals(envelope.From, share.PeerId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("That share came from another member.");
+
+        var mode = string.Equals(ReadString(envelope.Payload, "mode"), "readonly", StringComparison.OrdinalIgnoreCase)
+            ? ShareMode.ReadOnly
+            : ShareMode.Editable;
+        share.Mode = mode;
+        _store.UpdateReceived(share);
+
+        // A copy that is still waiting takes the new mode when it is agreed. Only one already agreed to is written here.
+        if (share.Decision != ShareDecision.Accepted) return;
+        try
+        {
+            _modules.Find(share.Module).SetSharedMode(share.ItemId, mode == ShareMode.ReadOnly);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The row keeps the sender's new mode even when this machine cannot write it to the copy.
+            ErrorLog.Write("ShareIt mode", ex);
         }
     }
 
@@ -285,6 +327,26 @@ public sealed class ShareItFeature : IPeerFeature
             share.Error = error;
             _store.UpdateOutgoing(share);
         }
+        return share;
+    }
+
+    /// <summary>
+    /// Changes what a share this machine sent may be done with, after it was sent. The row keeps the new mode and the
+    /// other machine is told: a copy it already agreed to is flipped to match, and an offer still waiting there takes the
+    /// new mode when it is agreed. Throws KeyNotFoundException when no share of that id was sent from here, and
+    /// InvalidOperationException when the share is closed - declined or failed - and has no mode left to change.
+    /// </summary>
+    public async Task<OutgoingShare> SetModeAsync(string id, ShareMode mode, CancellationToken cancellationToken = default)
+    {
+        var share = _store.FindOutgoing(id) ?? throw new KeyNotFoundException("That share is not one this Smoke sent.");
+        // Only an offer still open, or one already agreed to with a copy on the other PC, has a mode to change: a
+        // declined or failed share has no copy there and nothing left to re-send.
+        if (share.Status is not (ShareStatus.Waiting or ShareStatus.Accepted))
+            throw new InvalidOperationException("That share is closed, so its mode cannot change.");
+        share.Mode = mode;
+        _store.UpdateOutgoing(share);
+
+        await SendModeAsync(share, cancellationToken);
         return share;
     }
 
@@ -506,6 +568,36 @@ public sealed class ShareItFeature : IPeerFeature
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             ErrorLog.Write("ShareIt answer", ex);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// Tells the member this share went to what the copy may be done with now. A message that does not land is kept on
+    /// the row the same way a send that never arrives is kept, so the page never reports a mode change that did not go out.
+    /// </summary>
+    private async Task SendModeAsync(OutgoingShare share, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var peer = _registry.Find(share.PeerId);
+            if (peer is null) return;
+            // The envelope id is the share id, which is the id of the offer this machine sent: the other machine finds its
+            // own row for that offer by it, even one that arrived before this kind existed.
+            var error = await PeerClient.SendAsync(peer, new PeerEnvelope(
+                share.Id, ModeKind, _identity.Id, _identity.Name, DateTime.UtcNow,
+                JsonSerializer.SerializeToElement(new
+                {
+                    shareId = share.Id,
+                    mode = share.Mode.ToString().ToLowerInvariant(),
+                }, PeerProtocol.JsonOptions)));
+            // A clean send clears an older failure the same way an answer does: the row keeps what the last message did.
+            share.Error = error;
+            _store.UpdateOutgoing(share);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ErrorLog.Write("ShareIt mode change", ex);
         }
         cancellationToken.ThrowIfCancellationRequested();
     }
