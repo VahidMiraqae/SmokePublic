@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Trash2, Check, SkipForward, ArrowUp, ArrowDown, Pause } from 'lucide-react'
+import { Plus, X, Check, SkipForward, ArrowUp, ArrowDown, Pause } from 'lucide-react'
 import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import Loading from '../../components/Loading.jsx'
 import PageShell from '../../components/PageShell.jsx'
 import ListRow from '../../components/ListRow.jsx'
+import ItemMenu from '../../components/ItemMenu.jsx'
 import { fmtDate, fmtRange, fmtSince, todayInputValue } from '../../lib/dateFmt.js'
 
 // ---------------------------------------------------------------------------
@@ -269,6 +270,8 @@ export default function Turns() {
     if (ok) toast(`Added ${name}.`)
   }
 
+  // A move to another workspace takes the person out through the same call once the copy has landed. One used in a
+  // rotation cannot be taken out at all: the backend refuses it, and says which rotations hold it.
   async function deletePerson(p) {
     await run(() => turnsApi.deletePerson(p.id), {
       onSuccess: (data) => setState(data.state),
@@ -376,16 +379,7 @@ export default function Turns() {
                   <span className="text-secondary hint-text">used in {p.usedIn.join(', ')}</span>
                 )
               }
-              actions={
-                <button
-                  className="btn btn-ghost btn-icon btn-sm"
-                  disabled={p.usedIn.length > 0 || busy}
-                  title={p.usedIn.length > 0 ? `Used in: ${p.usedIn.join(', ')}` : 'Delete person'}
-                  onClick={() => deletePerson(p)}
-                >
-                  <Trash2 />
-                </button>
-              }
+              actions={<ItemMenu item={{ kind: 'turnPerson', id: p.id, title: p.name }} canMove={p.usedIn.length === 0} onDelete={() => deletePerson(p)} />}
             />
           ))}
         </div>

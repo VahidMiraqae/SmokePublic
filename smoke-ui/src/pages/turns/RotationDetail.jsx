@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Check, SkipForward, Pause, Play, Trash2, Plus, X, ArrowUp, ArrowDown, ChevronLeft,
+  Check, SkipForward, Pause, Play, Plus, X, ArrowUp, ArrowDown, ChevronLeft,
 } from 'lucide-react'
 import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import Loading from '../../components/Loading.jsx'
 import PageShell from '../../components/PageShell.jsx'
+import ItemMenu from '../../components/ItemMenu.jsx'
 import { fmtDate, fmtRange, fmtSince, fmtDateTime } from '../../lib/dateFmt.js'
 
 const ACTION_LABEL = { done: 'done', skip: 'skipped', slot: 'done' }
@@ -17,7 +18,7 @@ export default function RotationDetail() {
   const [state, setState] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [note, setNote] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+
   const [hist, setHist] = useState({ records: [], total: 0 })
   const toast = useToast()
   const navigate = useNavigate()
@@ -82,7 +83,9 @@ export default function RotationDetail() {
     await run(() => api(id), { onSuccess: (data) => setState(data.state) })
   }
 
-  async function deleteRotation() {
+  // A move to another workspace takes the rotation out once the copy has landed, so it does not ask again.
+  async function deleteRotation(viaMove) {
+    if (!viaMove && !confirm(`Delete rotation "${rotation.name}"?`)) return
     const ok = await run(() => turnsApi.deleteRotation(id), {
       onSuccess: () => navigate('/turns'),
     })
@@ -137,20 +140,8 @@ export default function RotationDetail() {
             >
               {rotation.paused ? <Play /> : <Pause />}
             </button>
-            {confirmDelete ? (
-              <button className="btn btn-danger" onClick={deleteRotation} disabled={busy}>
-                <Trash2 /> Confirm delete
-              </button>
-            ) : (
-              <button
-                className="btn btn-ghost btn-icon"
-                onClick={() => setConfirmDelete(true)}
-                onMouseLeave={() => setConfirmDelete(false)}
-                title="Delete rotation"
-              >
-                <Trash2 />
-              </button>
-            )}
+            <ItemMenu item={{ kind: 'turnRotation', id: rotation.id, title: rotation.name }} canMove={!busy}
+              onDelete={({ viaMove } = {}) => deleteRotation(viaMove)} />
           </>
         }
       >

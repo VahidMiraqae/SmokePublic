@@ -7,7 +7,11 @@ const SHARE_MODULE = { note: 'notes', shortcut: 'shortcuts' }
 
 // The item kinds that can be copied or moved into another workspace (Smoke/Data/ItemTransfer.cs). The names are the
 // kind ids the backend knows; a kind whose list the page holds is taken out by that page's own delete afterwards.
-const TRAVEL_KINDS = { note: 'note', shortcut: 'shortcut', snippet: 'snippet', todo: 'todo', bankCard: 'bankCard', httpRequest: 'httpRequest' }
+const TRAVEL_KINDS = {
+  note: 'note', shortcut: 'shortcut', snippet: 'snippet', todo: 'todo', bankCard: 'bankCard', httpRequest: 'httpRequest',
+  timer: 'timer', stopwatch: 'stopwatch', clockZone: 'clockZone', turnPerson: 'turnPerson', turnRotation: 'turnRotation',
+  prayerCard: 'prayerCard', multitask: 'multitask',
+}
 
 export const shareModuleFor = (kind) => SHARE_MODULE[kind] ?? null
 export const travelKindFor = (kind) => TRAVEL_KINDS[kind] ?? null

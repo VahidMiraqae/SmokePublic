@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Search, Plus, X } from 'lucide-react'
+import { Search, Plus } from 'lucide-react'
 import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
 import { DAY, localDate, formatTime, fetchPrayerDays } from '../lib/prayerTimes.js'
 import { PrayerIcon } from '../lib/prayerIcons.js'
 import PageShell from '../components/PageShell.jsx'
 import ResizablePage from '../components/ResizablePage.jsx'
 import Loading from '../components/Loading.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 
 const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 16, background: 'var(--surface)' }
 
@@ -65,7 +66,8 @@ function LocationCard({ location, now, onChange, onRemove }) {
           {city.name}
           {city.region && <span className="text-secondary" style={{ fontSize: 12, marginLeft: 6 }}>{city.region}</span>}
         </span>
-        <button className="btn btn-ghost btn-sm btn-icon" title="Remove location" onClick={onRemove}><X /></button>
+        {/* The page holds the cards, so a move takes the card out once the copy has landed. */}
+        <ItemMenu item={{ kind: 'prayerCard', id: location.id, title: city.name }} deleteLabel="Remove" onDelete={onRemove} />
       </div>
 
       {next && (
