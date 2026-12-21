@@ -9,7 +9,8 @@ namespace Smoke.Web.Controllers;
 /// <summary>
 /// ShareIt: sending one item of this machine's data to another member on the LAN, and answering the offers this
 /// machine was sent. The offer list, the modules that can be shared into and their items are all read-only here;
-/// accept, decline, install and forget are the only writes, and accept is what adds data to this PC.
+/// accept, decline, install, forget and the mode of a share that was sent are the only writes, and accept is what adds
+/// data to this PC.
 /// This page talks to this machine only: the offer itself travels over the peer channel.
 /// </summary>
 [ApiController]
@@ -67,9 +68,7 @@ public sealed class ShareItController : ControllerBase
         try
         {
             // The sender chooses what the other machine may do with the copy; anything else reads as editable.
-            var mode = string.Equals(request.Mode, "readonly", StringComparison.OrdinalIgnoreCase)
-                ? ShareMode.ReadOnly
-                : ShareMode.Editable;
+            var mode = Mode(request.Mode);
             var share = await _shareit.SendAsync(request.PeerId, request.ModuleId, request.ItemId, mode, cancellationToken);
             return Ok(new
             {
@@ -82,6 +81,40 @@ public sealed class ShareItController : ControllerBase
                 status = Name(share.Status),
                 error = share.Error,
             });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(Error(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(Error(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Changes what the other machine may do with a copy this machine offered. The row keeps the new mode, a copy the
+    /// other machine has already agreed to is changed there, and one still waiting takes it when it is agreed.
+    /// </summary>
+    [HttpPost("{id}/mode")]
+    public async Task<IActionResult> SetMode(string id, [FromBody] SetShareModeRequest? request, CancellationToken cancellationToken)
+    {
+        if (request is null) return BadRequest(Error("No mode was given."));
+        try
+        {
+            var share = _store.FindOutgoing(id) ?? throw new KeyNotFoundException("That share is not one this Smoke sent.");
+            // A file has no read-only state - agreeing to a share only keeps the file - so there is nothing to toggle.
+            if (string.Equals(share.Module, "installers", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(Error("A shared file cannot be made read-only or editable."));
+
+            // An explicit toggle has no default: a mode that is not one of the two words is refused, not read as editable.
+            ShareMode mode;
+            if (string.Equals(request.Mode, "readonly", StringComparison.OrdinalIgnoreCase)) mode = ShareMode.ReadOnly;
+            else if (string.Equals(request.Mode, "editable", StringComparison.OrdinalIgnoreCase)) mode = ShareMode.Editable;
+            else return BadRequest(Error("The mode must be 'readonly' or 'editable'."));
+
+            share = await _shareit.SetModeAsync(share.Id, mode, cancellationToken);
+            return Ok(SentRow(share));
         }
         catch (KeyNotFoundException ex)
         {
@@ -187,6 +220,10 @@ public sealed class ShareItController : ControllerBase
 
     private static object Error(string message) => new { error = new { message } };
 
+    /// <summary>"readonly" is the only other mode, so anything else - including nothing at all - reads as editable.</summary>
+    private static ShareMode Mode(string? value) =>
+        string.Equals(value, "readonly", StringComparison.OrdinalIgnoreCase) ? ShareMode.ReadOnly : ShareMode.Editable;
+
     /// <summary>
     /// One change proposed for an item. State is a word, so the page never depends on the enum order.
     /// </summary>
@@ -252,6 +289,13 @@ public sealed class ShareItController : ControllerBase
 public sealed class DecideProposalRequest
 {
     public bool Approve { get; set; }
+}
+
+/// <summary>What a share this machine sent may be done with, from now on.</summary>
+public sealed class SetShareModeRequest
+{
+    /// <summary>"readonly" or "editable": what the other machine may do with the copy. Editable when left out.</summary>
+    public string? Mode { get; set; }
 }
 
 public sealed class SendShareRequest

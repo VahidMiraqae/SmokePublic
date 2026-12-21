@@ -51,6 +51,13 @@ public interface IShareModule
     /// to a copy names that id back, so the owner knows which of its own items the change is about.
     /// </summary>
     string SharedSourceId(string itemId);
+
+    /// <summary>
+    /// Sets what this machine may do with the copy of one of its items another machine shared, named by its id on that
+    /// machine. The sender can change its mind after the copy arrived, so this writes the flag directly: the read-only
+    /// guards in the stores are there to stop an edit, not to stop a change of share state.
+    /// </summary>
+    void SetSharedMode(string sourceItemId, bool readOnly);
 }
 
 /// <summary>How a shared copy is written as JSON, and how it is read back.</summary>
@@ -134,6 +141,9 @@ public sealed class NotesShareModule : IShareModule
     }
 
     public string SharedSourceId(string itemId) => _notes.Find(itemId)?.SharedSourceId ?? string.Empty;
+
+    /// <summary>Read-only or not, for the copy of a note the sender shared under that id. Nothing happens when it is gone.</summary>
+    public void SetSharedMode(string sourceItemId, bool readOnly) => _notes.SetSharedMode(sourceItemId, readOnly);
 
     internal static string Label(Note note)
     {
@@ -229,6 +239,9 @@ public sealed class ShortcutsShareModule : IShareModule
 
     public string SharedSourceId(string itemId) => _shortcuts.GetAll().FirstOrDefault(s => s.Id == itemId)?.SharedSourceId ?? string.Empty;
 
+    /// <summary>Read-only or not, for the copy of a shortcut the sender shared under that id. Nothing happens when it is gone.</summary>
+    public void SetSharedMode(string sourceItemId, bool readOnly) => _shortcuts.SetSharedMode(sourceItemId, readOnly);
+
     /// <summary>What goes over the wire for one shortcut. The id is left out: the other PC makes its own.</summary>
     internal sealed class SharedShortcut
     {
@@ -312,6 +325,9 @@ public sealed class InstallerShareModule : IShareModule
 
     /// <summary>A file is not an item of a store, so it has no id on the machine that shared it.</summary>
     public string SharedSourceId(string itemId) => string.Empty;
+
+    /// <summary>A file has no read-only state: agreeing to a share only keeps the file, so there is nothing to set.</summary>
+    public void SetSharedMode(string sourceItemId, bool readOnly) { }
 
     public static bool IsAllowed(string path) =>
         AllowedExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);

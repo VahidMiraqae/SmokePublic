@@ -16,7 +16,7 @@ public sealed class Note
     public List<string> Images { get; set; } = new();
     /// <summary>
     /// True when another machine shared this note as read-only: it can be read here, but not changed or deleted.
-    /// Set once, when the share is agreed to, and never by an edit.
+    /// Set when the share is agreed to, and changed only when its sender changes the mode of that share - never by an edit.
     /// </summary>
     public bool ReadOnly { get; set; }
     /// <summary>
@@ -128,6 +128,24 @@ public sealed class NotesStore
     {
         lock (_lock)
             return _items.FirstOrDefault(n => n.Id == id);
+    }
+
+    /// <summary>
+    /// Sets the read-only flag of the note this machine got when another Smoke shared the item <paramref name="sourceItemId"/>
+    /// of its own. The sender can change its mind after the share was agreed, and that is share state, not an edit: the
+    /// guard Upsert and Delete have is not in the way, and the note is not marked as changed here - its UpdatedUtc is
+    /// left alone, so a flip does not out-rank an edit in a merge; the next sync still carries the flag.
+    /// </summary>
+    public void SetSharedMode(string sourceItemId, bool readOnly)
+    {
+        // An empty id would match every note this machine made itself, so it is refused here rather than sweeping them.
+        if (string.IsNullOrWhiteSpace(sourceItemId)) return;
+        lock (_lock)
+        {
+            var shared = _items.Where(n => n.SharedSourceId == sourceItemId).ToList();
+            foreach (var note in shared) note.ReadOnly = readOnly;
+            if (shared.Count > 0) Save();
+        }
     }
 
     public Note? Upsert(string? id, Note input)
