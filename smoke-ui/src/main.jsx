@@ -50,6 +50,7 @@ const Messaging = lazy(() => import('./pages/Messaging.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 const Environment = lazy(() => import('./pages/Environment.jsx'))
+const SystemInfo = lazy(() => import('./pages/SystemInfo.jsx'))
 const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Disk = lazy(() => import('./pages/Disk.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
@@ -140,6 +141,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="smtp" element={<Smtp />} />
             {extraRoutes}
 
+            <Route path="system" element={<SystemInfo />} />
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />
             <Route path="disk" element={<Disk />} />

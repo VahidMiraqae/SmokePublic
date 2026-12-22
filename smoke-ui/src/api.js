@@ -274,6 +274,14 @@ export const envApi = {
   removeUser: (name) => request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 }
 
+// The system report: hardware, drivers, services and installed software. `report` returns the same markdown the
+// system_info MCP tool gives an AI, so what is copied is what an outside tool would read.
+export const systemApi = {
+  inventory: (refresh = false) => request(backends.smoke, `/api/system${refresh ? '?refresh=true' : ''}`),
+  report: (section) =>
+    request(backends.smoke, `/api/system/report${section ? `?section=${encodeURIComponent(section)}` : ''}`),
+}
+
 // --- Disk: sizes, the folders that grow, and emptying the safe ones (runs on the Smoke backend) ---
 export const storageApi = {
   overview: () => request(backends.smoke, '/api/storage'),
