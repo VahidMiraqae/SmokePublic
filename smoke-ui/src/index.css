@@ -955,6 +955,15 @@ tbody tr.running,
 .shareit-list { display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
 .shareit-offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
 .shareit-offer.pending { border-color: var(--accent); background: var(--accent-soft); }
+
+/* --- File plans --- */
+.file-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
+.file-run { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.file-run .upload-bar { margin: 4px 0 0; }
+.file-step { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.file-step:last-of-type { border-bottom: none; }
+.file-step .field { margin-top: 8px; }
+@media (max-width: 900px) { .file-layout { grid-template-columns: minmax(0, 1fr); } }
 .shareit-offer-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .shareit-offer-who { font-weight: 600; }
 .shareit-offer-meta { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }

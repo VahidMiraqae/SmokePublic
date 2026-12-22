@@ -282,6 +282,21 @@ export const systemApi = {
     request(backends.smoke, `/api/system/report${section ? `?section=${encodeURIComponent(section)}` : ''}`),
 }
 
+// --- File plans: named copy/move steps that run one after another (runs on the Smoke backend) ---
+// One run is active at a time, so `run` answers whether one is going and where it has got to; the page reads it
+// while it is open rather than opening a stream, the way the Transfers page reads BITS jobs.
+export const filesApi = {
+  list: () => request(backends.smoke, '/api/files'),
+  save: (plan) => request(backends.smoke, '/api/files', { method: 'POST', body: JSON.stringify(plan) }),
+  update: (id, plan) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(plan) }),
+  remove: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  start: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+  run: () => request(backends.smoke, '/api/files/run'),
+  pause: () => request(backends.smoke, '/api/files/run/pause', { method: 'POST' }),
+  resume: () => request(backends.smoke, '/api/files/run/resume', { method: 'POST' }),
+  cancel: () => request(backends.smoke, '/api/files/run/cancel', { method: 'POST' }),
+}
+
 // --- Disk: sizes, the folders that grow, and emptying the safe ones (runs on the Smoke backend) ---
 export const storageApi = {
   overview: () => request(backends.smoke, '/api/storage'),

@@ -54,6 +54,11 @@ public sealed class WebHost : IAsyncDisposable
         var notes = new Smoke.Notes.NotesStore();
         builder.Services.AddSingleton(shortcuts);
         builder.Services.AddSingleton(notes);
+
+        // File plans: named copy/move steps the Files page builds and starts. The runner is one instance, because only
+        // one run may be going at a time, and it holds its progress in memory rather than in the store.
+        builder.Services.AddSingleton(new Smoke.Files.FilePlanStore());
+        builder.Services.AddSingleton<Smoke.Files.FilePlanRunner>();
         builder.Services.AddSingleton<Smoke.Sync.DataSync>();
 
         // AI gateway dashboard. It reads the server over SSH only when the page asks.
@@ -196,13 +201,29 @@ public sealed class WebHost : IAsyncDisposable
     }
 
 
-    public void StopHostedApps() => _app?.Services.GetService<HosterManager>()?.StopAllHosts();
+    public void StopHostedApps()
+    {
+        _app?.Services.GetService<HosterManager>()?.StopAllHosts();
+        // A file run stopped here keeps what it has already copied. DisposeAsync below gives it a bounded window to
+        // notice the cancel and take its .part file away; a hard kill leaves that one file beside the target, and the
+        // next run of the step writes over it.
+        _app?.Services.GetService<Smoke.Files.FilePlanRunner>()?.CancelIfRunning();
+    }
 
     public async ValueTask DisposeAsync()
     {
         if (_app is not null)
         {
             _retryCts?.Cancel();
+            // StopHostedApps cancelled any file run: give it up to five seconds to notice that and take its .part file
+            // away, instead of leaving it beside the destination when the process exits. This is off the UI thread -
+            // OnExit waits ten seconds for all of DisposeAsync and runs it on a thread-pool thread - so a run that
+            // will not stop cannot hold the shutdown.
+            if (_app.Services.GetService<Smoke.Files.FilePlanRunner>() is { } fileRun)
+            {
+                try { await fileRun.UntilFinishedAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("A file run did not stop in time: " + ex.Message); }
+            }
             try { await _app.Services.GetRequiredService<Smoke.Share.ShareServer>().DisposeAsync(); } catch { }
             try { await _app.Services.GetRequiredService<Smoke.Peers.PeerDiscovery>().DisposeAsync(); } catch { }
             try { await _app.Services.GetRequiredService<Smoke.Peers.PeerServer>().DisposeAsync(); } catch { }
