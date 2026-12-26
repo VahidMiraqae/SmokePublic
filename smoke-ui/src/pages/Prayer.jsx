@@ -149,7 +149,7 @@ export default function Prayer() {
 
   return (
     <ResizablePage storageKey="pages.width.prayer" defaultWidth={640}>
-      <PageShell title="Prayer times" subtitle="Tehran Geophysics Institute"
+      <PageShell title="Prayer times"
         actions={!adding ? <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus /> Add location</button> : null}>
 
       {adding && (

@@ -150,7 +150,7 @@ function ExternalStatus() {
           <button className="btn btn-secondary" onClick={() => act('EndDay')} disabled={busy || (snap.status !== 1 && snap.status !== 2)}><Square /> End day</button>
         </>}
         <button className="btn btn-secondary" onClick={() => run(load)} disabled={busy}><RefreshCw /> Refresh</button>
-        <button className="btn btn-secondary" onClick={() => window.open('https://timetracker.npgnasr.com/Time')}><ExternalLink /> Open site</button>
+        <button className="btn btn-secondary" onClick={() => window.open('https://timetracker.example.com/Time')}><ExternalLink /> Open site</button>
       </div>
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}
       {snap && (

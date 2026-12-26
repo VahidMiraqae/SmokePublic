@@ -47,11 +47,11 @@ public sealed class TurnsStoreTests : IDisposable
         var (store, legacy) = NewWorkspace(sqlite);
         using var unused = store;
 
-        new TurnsStore(store, legacy).Save(State("Vahid"));
+        new TurnsStore(store, legacy).Save(State("Sam"));
 
         // A new instance - what the next start of Smoke is - reads the same state back.
         var again = new TurnsStore(store, legacy).Load();
-        Assert.Equal("Vahid", Assert.Single(again.People).Name);
+        Assert.Equal("Sam", Assert.Single(again.People).Name);
         Assert.Equal("Kitchen", Assert.Single(again.Rotations).Name);
     }
 

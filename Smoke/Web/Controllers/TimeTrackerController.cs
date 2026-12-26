@@ -11,7 +11,7 @@ namespace Smoke.Web.Controllers;
 [ApiController]
 public class TimeTrackerController : ControllerBase
 {
-    private const string Base = "https://timetracker.npgnasr.com";
+    private const string Base = "https://timetracker.example.com";
     private static readonly string[] Actions = { "StartDay", "StartBreak", "EndBreak", "EndDay" };
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static (DateTime At, JsonElement Snap)? _cache;

@@ -74,7 +74,7 @@ function Clocks() {
         <select className="input" style={{ width: 160 }} value={format} onChange={(e) => setFormat(e.target.value)}>
           {Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <input className="input" list="tzs" placeholder="Add region, e.g. Asia/Tehran" style={{ width: 260 }} value={pick}
+        <input className="input" list="tzs" placeholder="Add region, e.g. Europe/London" style={{ width: 260 }} value={pick}
           onChange={(e) => setPick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id="tzs">{all.map((z) => <option key={z} value={z} />)}</datalist>
         <button className="btn btn-primary" onClick={add} disabled={!all.includes(pick)}><Plus /> Add</button>

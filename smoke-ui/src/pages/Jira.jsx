@@ -682,7 +682,7 @@ Combine with AND / OR / NOT, and sort with ORDER BY <field> ASC|DESC.
 
 Examples:
   assignee = currentUser() AND status != Done
-  project = SLWEB AND created >= -7d ORDER BY created DESC
+  project = ABC AND created >= -7d ORDER BY created DESC
   text ~ "login bug"`}</pre>
         </Dialog>
       )}
@@ -1045,7 +1045,7 @@ const formatDate = (value) => {
 // Counts of zero are noise in an otherwise empty column, so show a dash.
 const countOrDash = (n) => (n > 0 ? String(n) : '\u2014')
 
-// Splits "Vahid Mir" into parts. Anything not two or more words is returned
+// Splits "Alex Morgan" into parts. Anything not two or more words is returned
 // whole by every variant, so single-word names never render as blanks.
 function splitName(name) {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)

@@ -111,7 +111,7 @@ public class McpController : ControllerBase
             "port", "confirm"),
     };
 
-    private static readonly object PathSchema = new { type = "string", description = "Full path, for example C:\\Users\\Vahid\\Downloads." };
+    private static readonly object PathSchema = new { type = "string", description = "Full path, for example C:\\Users\\Public\\Downloads." };
     private static readonly object TakeSchema = new { type = "integer", minimum = 1, maximum = 50, description = "How many subfolders to report. 15 by default." };
 
     // Sizes, measured the way the Disk page measures them (see DiskUsage), so the answer matches what Smoke shows.

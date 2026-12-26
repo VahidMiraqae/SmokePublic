@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useOutletContext } from 'react-router-dom'
-import { Bug, GitBranch } from 'lucide-react'
 import { homeLink, navGroups, topbarSections } from '../sections.js'
 import UpdatesSection from '../updates/UpdatesSection.jsx'
 import { startupApi, smokeApi, workspacesApi } from '../api.js'
@@ -381,12 +380,6 @@ export default function Settings() {
                 />
                 Run at startup
               </label>
-              <a href="https://github.com/VahidMiraqae/SmokePublic" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
-                <GitBranch />GitHub repo
-              </a>
-              <a href="https://github.com/VahidMiraqae/SmokePublic/issues/new" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
-                <Bug />Report issue
-              </a>
             </div>
           </section>
 

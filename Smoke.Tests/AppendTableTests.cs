@@ -26,7 +26,7 @@ public sealed class AppendTableTests : IDisposable
     {
         using var table = Open();
         var at = new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Local);
-        table.Add(at, "C:\\Users\\Vahid\\Downloads", "cleared");
+        table.Add(at, "C:\\Users\\Public\\Downloads", "cleared");
         table.Add(at.AddMinutes(5), "C:\\Windows\\Temp", "cleared");
 
         var rows = table.Newest(10);
