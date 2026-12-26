@@ -21,6 +21,18 @@ public class McpController : ControllerBase
 {
     private const string ProtocolVersion = "2025-06-18";
     private const string ClockPattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$";
+
+    // The MCP instructions field: clients such as OpenCode put it into the agent's system prompt, so the
+    // guidance travels with the published server and the agent learns how to use the tools from it,
+    // without any document being installed anywhere. Kept short because it sits in every system prompt.
+    private const string Instructions =
+        "Smoke runs on the user's own computer; its tools need no API keys. " +
+        "google_search searches Google through a browser on this computer: a normal search answers in a few seconds. " +
+        "If Google asks for a captcha, Smoke's window opens for the user to answer it and stays open for a minute; " +
+        "an unanswered captcha comes back as a captcha error, so offer to run it again with show: true and have the user answer it in the window. " +
+        "A 'no result' answer means no browser was found or Google did not answer; SMOKE_BROWSER_PATH can point Smoke at one browser. " +
+        "hoster_publish and hoster_start can take minutes; hoster_delete needs confirm: true. " +
+        "disk_size and disk_children measure the disk the way Smoke's Disk page does.";
     private readonly HosterManager _hoster;
     private readonly IGoogleSearch _search;
 
@@ -158,6 +170,7 @@ public class McpController : ControllerBase
                     protocolVersion = ProtocolVersion,
                     capabilities = new { tools = new { } },
                     serverInfo = new { name = "Smoke", version = "1.0" },
+                    instructions = Instructions,
                 });
             case "ping":
                 return Result(id, new { });
