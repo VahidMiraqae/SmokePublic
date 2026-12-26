@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@git-diff-view/react": "0.1.8",
+    "@microsoft/signalr": "^11.0.0",
     "cronstrue": "^3.24.0",
     "lucide-react": "^1.57.0",
     "markdown-it": "^15.1.1",

@@ -12,10 +12,14 @@ const BACKEND = 'http://127.0.0.1:5253'
 // block cross-site writes. The dev server runs on 5174 and browsers send an Origin header on
 // POST/PUT/DELETE, so writes would be rejected with 403. `changeOrigin` only fixes Host, so
 // forward the backend's own Origin too - that makes dev behave like production.
+// A websocket handshake is not a request: http-proxy emits proxyReqWs instead of proxyReq for it, and
+// the hub sends an Origin on that too, so both events are rewritten the same way.
 function asSameOrigin(proxy) {
-  proxy.on('proxyReq', (proxyReq, req) => {
+  const sameOrigin = (req, proxyReq) => {
     if (req.headers.origin) proxyReq.setHeader('origin', BACKEND)
-  })
+  }
+  proxy.on('proxyReq', (proxyReq, req) => sameOrigin(req, proxyReq))
+  proxy.on('proxyReqWs', (proxyReq, req) => sameOrigin(req, proxyReq))
 }
 
 export default defineConfig({
@@ -33,6 +37,14 @@ export default defineConfig({
         changeOrigin: true,
         configure: asSameOrigin,
         rewrite: (path) => path.replace(/^\/smoke/, ''),
+      },
+      // The games hub is a WebSocket, so the proxy has to upgrade, not just forward requests. It needs the same
+      // origin as the other two: the middleware refuses a foreign Origin, and the handshake sends one.
+      '/hub': {
+        target: BACKEND,
+        ws: true,
+        changeOrigin: true,
+        configure: asSameOrigin,
       },
     },
   },

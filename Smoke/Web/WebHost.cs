@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using Smoke.Git.Core;
 using Smoke.Hoster.Core;
 using Smoke.Jira.Core;
@@ -96,8 +98,30 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(shareit);
         builder.Services.AddSingleton(sp => new Smoke.Peers.PeerServer(
             sp.GetRequiredService<Smoke.Peers.PeerIdentity>(),
-            sp.GetServices<Smoke.Peers.IPeerFeature>()));
+            sp.GetServices<Smoke.Peers.IPeerFeature>(),
+            registry: sp.GetRequiredService<Smoke.Peers.PeerRegistry>()));
         builder.Services.AddSingleton<Smoke.Peers.PeerDiscovery>();
+
+        // LAN games, played with the peers above. The browser plays through the SignalR hub on this same port;
+        // the loop keeps the network games moving and pushes our status to the peers on the list.
+        var stateSignal = new Smoke.Games.Web.StateSignal();
+        var gameStore = new Smoke.Games.Web.GameStore(stateSignal);
+        builder.Services.AddSingleton(stateSignal);
+        builder.Services.AddSingleton(gameStore);
+        builder.Services.AddSingleton<Smoke.Games.Solo.SoloService>();
+        builder.Services.AddSingleton<Smoke.Games.Solo.SoloBattleService>();
+        builder.Services.AddSingleton<Smoke.Games.Solo.SoloFourService>();
+        var gamesPeerClient = new Smoke.Games.Lan.SmokePeerClient(peerIdentity);
+        builder.Services.AddSingleton(gamesPeerClient);
+        builder.Services.AddSingleton<Smoke.Games.Lan.IPeerClient>(gamesPeerClient);
+        builder.Services.AddSingleton<Smoke.Games.Lan.LanService>();
+        builder.Services.AddSingleton(sp => new Smoke.Games.Lan.GamesFeature(
+            sp.GetRequiredService<Smoke.Games.Lan.LanService>(), peerRegistry, gamesPeerClient));
+        builder.Services.AddSingleton<Smoke.Peers.IPeerFeature>(sp => sp.GetRequiredService<Smoke.Games.Lan.GamesFeature>());
+        builder.Services.AddHostedService<Smoke.Games.Web.StateBroadcaster>();
+        builder.Services.AddHostedService<Smoke.Games.Lan.GamesLoop>();
+        // Enums travel as words, so the browser sees "white" and "Easy" rather than a number.
+        builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
         // LAN file sharing: its own listener on another port, so the Smoke API itself stays on loopback.
         var shareStore = new Smoke.Share.ShareStore();
@@ -154,6 +178,9 @@ public sealed class WebHost : IAsyncDisposable
         });
         _app.UseSmokeTokenAuth();
 
+        // The games hub is local: the token middleware lets a loopback page through and refuses a network POST,
+        // so another computer cannot play this computer's games. See SmokeTokenAuthMiddleware.
+        _app.MapHub<Smoke.Games.Web.GameHub>("/hub");
         _app.MapControllers();
         _app.MapFallbackToFile("index.html");
 
