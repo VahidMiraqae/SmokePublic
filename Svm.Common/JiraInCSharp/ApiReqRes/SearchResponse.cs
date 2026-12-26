@@ -2,7 +2,7 @@
 
 namespace Svm.Common.JiraInCSharp.ApiReqRes;
 
-public class SearchResponse : JiranResponseBase
+public class SearchResponse : JiraResponseBase
 {
     public string? Expand { get; set; }
     public int StartAt { get; set; }

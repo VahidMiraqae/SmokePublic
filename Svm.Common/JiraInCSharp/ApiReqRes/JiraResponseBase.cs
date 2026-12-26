@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Svm.Common.JiraInCSharp.ApiReqRes;
 
-public class JiranResponseBase
+public class JiraResponseBase
 {
     public HttpStatusCode HttpStatusCode { get; set; }
     // Any 2xx is success. Jira answers 201 Created for POSTs such as the

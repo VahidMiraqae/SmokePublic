@@ -2,7 +2,7 @@
 
 namespace Svm.Common.JiraInCSharp.ApiReqRes;
 
-public class MyselfResponse : JiranResponseBase
+public class MyselfResponse : JiraResponseBase
 {
     public string? Self { get; set; }
     public string? Key { get; set; }

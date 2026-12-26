@@ -215,7 +215,7 @@ public class JiraApiCaller
             Comment = comment,
             TimeSpentSeconds = timeSpentSeconds,
             // Jira's worklog "started" wants the offset WITHOUT a colon
-            // (+0330, not +03:30). The zzz specifier emits the colon form,
+            // (+0000, not +00:00). The zzz specifier emits the colon form,
             // which Jira rejects with a 500. The doc comment above already
             // documents the +0000 shape.
             Started = started.ToString("yyyy-MM-ddTHH:mm:ss.fff") + started.ToString("zzz").Replace(":", "")
@@ -302,7 +302,7 @@ public class JiraApiCaller
 
     /// <summary>Turns a response into <typeparamref name="U"/> without throwing on a
     /// non-JSON or empty body (error pages), and records a lost session.</summary>
-    private async Task<U> ReadAsync<U>(HttpResponseMessage res) where U : JiranResponseBase, new()
+    private async Task<U> ReadAsync<U>(HttpResponseMessage res) where U : JiraResponseBase, new()
     {
         if (res.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             AuthRejected = true;
@@ -331,7 +331,7 @@ public class JiraApiCaller
     }
 
     public async Task<U> Call<T, U>(Func<JiraApiRepository, JiraApiBase<T, U>> selector, T request)
-        where U : JiranResponseBase, new()
+        where U : JiraResponseBase, new()
     {
         var s = selector(_repo);
         HttpContent? content = null;
