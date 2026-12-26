@@ -93,6 +93,13 @@ public partial class SearchWindow : Window
         }
 
         if (sawCaptcha) SetStatus("کپچا پاسخ داده نشد؛ جست‌وجو به حالت بدون صفحه می‌رود.");
+        else if (!cancellation.IsCancellationRequested)
+        {
+            // Google did not answer: no results, an error page, or a page that never loaded. The window
+            // opens so the person sees what Google actually showed, the same as it does for a captcha.
+            Reveal();
+            SetStatus("گوگل جواب نداد؛ صفحه همین‌جا باز است؛ جست‌وجو به حالت بدون صفحه می‌رود.");
+        }
         return string.Empty;
     }
 
