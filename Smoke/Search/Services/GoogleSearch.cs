@@ -33,8 +33,9 @@ namespace Smoke.Search.Services
         // How long a captcha in Smoke's own window is waited for, so the person has time to answer it.
         private static readonly TimeSpan AnswerBudget = TimeSpan.FromMinutes(2);
         // When nobody said they would answer one, a captcha is not worth an MCP call held open for two
-        // minutes: the window still opens, but the search moves on to the fallbacks soon after.
-        private static readonly TimeSpan UnattendedCaptchaBudget = TimeSpan.FromSeconds(30);
+        // minutes: the window still opens, and the person gets a minute to answer it before the search
+        // moves on to the fallbacks.
+        private static readonly TimeSpan UnattendedCaptchaBudget = TimeSpan.FromSeconds(60);
         private static readonly HttpClient BingClient = new() { Timeout = TimeSpan.FromSeconds(15) };
         // For google.com/goto links: the redirect is the answer, it must not be followed.
         private static readonly HttpClient RedirectClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
