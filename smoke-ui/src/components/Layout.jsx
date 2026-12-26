@@ -1,19 +1,22 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Sun, Moon, Settings, Star } from 'lucide-react'
-import { homeLink, navGroups } from '../sections.js'
+import { Sun, Moon, Settings, Star, MoreVertical, EyeOff, Palette, Pin, ExternalLink, Copy, Cog } from 'lucide-react'
+import { homeLink, navGroups, navLinks } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
 import { getTheme, applyTheme } from '../theme.js'
 import { smokeApi, workspacesApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import TopBar from './TopBar.jsx'
+import Dialog from './Dialog.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
 
 const NAV_HIDDEN_KEY = 'smoke.nav.hidden'
 const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
 const NAV_DEFAULTS_KEY = 'smoke.nav.defaults'
+const NAV_COLORS_KEY = 'smoke.nav.colors'
+const NAV_PINNED_KEY = 'smoke.nav.pinned'
 
 const DEFAULT_HIDDEN = navGroups.filter((g) => g.hiddenByDefault).flatMap((g) => g.links.map((l) => sectionKey(l.to)))
 
@@ -32,18 +35,32 @@ export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [hiddenNav, setHiddenNav] = useState(initialHiddenNav)
   const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
-  // The left panel's edit mode, and the right-click menu that opens it.
-  const [editing, setEditing] = useState(false)
-  const [menu, setMenu] = useState(null)
+  const [colors, setColors] = useState(() => kvGet(NAV_COLORS_KEY, {}))
+  const [pinned, setPinned] = useState(() => kvGet(NAV_PINNED_KEY, []))
+  // Per-item kebab menu: { key, x, y } for the item being configured.
+  const [itemMenu, setItemMenu] = useState(null)
+  // Color picker dialog state: { key, label } when open.
+  const [colorPicker, setColorPicker] = useState(null)
+  // Group settings dialog state: { groupLabel } when open.
+  const [groupSettings, setGroupSettings] = useState(null)
   const { update } = useUpdate()
   const [workspaceName, setWorkspaceName] = useState('')
   const allowed = useLanNav()
   const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
-  const favoriteLinks = navGroups.flatMap((g) => g.links).filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
+  const favoriteLinks = [homeLink, ...navGroups.flatMap((g) => g.links)].filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
   // Favorites leave their own group and go to the Favorites group at the top.
   const visibleGroups = navGroups
     .map((g) => ({ ...g, links: g.links.filter((l) => isVisible(l) && !favorites.includes(sectionKey(l.to))) }))
     .filter((g) => g.links.length > 0)
+    .map((g) => ({
+      ...g,
+      // Pinned items move to the front of their group, keeping their relative order.
+      links: [...g.links].sort((a, b) => {
+        const pa = pinned.includes(sectionKey(a.to)) ? 0 : 1
+        const pb = pinned.includes(sectionKey(b.to)) ? 0 : 1
+        return pa - pb
+      }),
+    }))
 
   // The current data workspace, shown under the brand so the user knows which data is open.
   useEffect(() => {
@@ -54,11 +71,11 @@ export default function Layout() {
   }, [])
 
   useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
+    if (!itemMenu) return
+    const close = () => setItemMenu(null)
     window.addEventListener('click', close)
     return () => window.removeEventListener('click', close)
-  }, [menu])
+  }, [itemMenu])
   // A page shown inside a Multitask pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
   // Settings reads and changes the same state as the left panel.
@@ -82,6 +99,44 @@ export default function Layout() {
     kvSet(NAV_FAVORITES_KEY, next)
   }
 
+  function setColor(key, color) {
+    const next = { ...colors }
+    if (color) {
+      next[key] = color
+    } else {
+      delete next[key]
+    }
+    setColors(next)
+    kvSet(NAV_COLORS_KEY, next)
+  }
+
+  function togglePin(key) {
+    const next = pinned.includes(key) ? pinned.filter((k) => k !== key) : [...pinned, key]
+    setPinned(next)
+    kvSet(NAV_PINNED_KEY, next)
+  }
+
+  function copyLink(key) {
+    const link = navLinks.find((l) => sectionKey(l.to) === key)
+    if (link) navigator.clipboard?.writeText(link.to).catch(() => {})
+  }
+
+  function hideItem(key) {
+    toggleNavShown(key, false)
+    setItemMenu(null)
+  }
+
+  // Get all links that belong to a specific group (for group settings dialog)
+  function getGroupLinks(groupLabel) {
+    if (groupLabel === 'Favorites') {
+      return [homeLink, ...navGroups.flatMap((g) => g.links)].filter((l) => favorites.includes(sectionKey(l.to)))
+    }
+    const group = navGroups.find((g) => g.label === groupLabel)
+    if (!group) return []
+    // Include the home link if it's in this group (it won't be, but for completeness)
+    return group.links
+  }
+
   if (embedded) {
     return (
       <div className="app-root">
@@ -101,7 +156,7 @@ export default function Layout() {
       <TopBar />
       <CommandPalette />
       <div className="app">
-      <aside className="sidebar" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
+      <aside className="sidebar">
         <div className="brand-row">
           <span className="brand">
             <img src="/favicon.svg" alt="" className="brand-mark" />
@@ -125,68 +180,125 @@ export default function Layout() {
           </div>
         </div>
         {workspaceName && <div className="brand-workspace" title="Current data workspace">{workspaceName}</div>}
-        {menu && (
-          <div style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 1000, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 4 }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(true); setMenu(null) }}>Edit menu</button>
-          </div>
-        )}
-        {editing ? (
-          <nav>
-            <div className="flex gap-8 items-center" style={{ justifyContent: 'space-between', padding: '4px 8px' }}>
-              <span className="nav-group-title">Edit menu</span>
-              <button className="btn btn-sm" onClick={() => setEditing(false)}>Done</button>
-            </div>
-            {[homeLink, ...navGroups.flatMap((g) => g.links)].map((link) => {
-              const key = sectionKey(link.to)
-              const fav = favorites.includes(key)
-              return (
-                <div key={key} className="flex gap-8 items-center" style={{ padding: '4px 8px' }}>
-                  <input type="checkbox" checked={!hiddenNav.includes(key)} onChange={(e) => toggleNavShown(key, e.target.checked)} title="Visible" />
-                  <span style={{ flex: 1 }}>{link.label}</span>
-                  <button className="btn btn-ghost btn-icon btn-sm" title={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(key)}>
-                    <Star fill={fav ? 'currentColor' : 'none'} />
-                  </button>
-                </div>
-              )
-            })}
-          </nav>
-        ) : (
-          <nav>
-            {isVisible(homeLink) && (
-              <NavLink to={homeLink.to} end={homeLink.end}>
+        <nav>
+          {isVisible(homeLink) && !favorites.includes(sectionKey(homeLink.to)) && (
+            <div className="nav-item-wrapper">
+              <NavLink to={homeLink.to} end={homeLink.end} style={colors[sectionKey(homeLink.to)] ? { color: colors[sectionKey(homeLink.to)] } : undefined}>
                 <homeLink.icon />
                 {homeLink.label}
               </NavLink>
-            )}
-            {favoriteLinks.length > 0 && (
-              <div className="nav-group">
-                <div className="nav-group-title">Favorites</div>
-                {favoriteLinks.map((link) => {
-                  const Icon = link.icon
-                  return (
-                    <NavLink key={link.to} to={link.to} end={link.end}>
+              <button
+                className="btn btn-ghost btn-icon btn-sm nav-item-kebab"
+                title="Menu"
+                onClick={(e) => { e.stopPropagation(); setItemMenu({ key: sectionKey(homeLink.to), label: homeLink.label, x: e.clientX, y: e.clientY }) }}
+              >
+                <MoreVertical size={14} />
+              </button>
+            </div>
+          )}
+          {favoriteLinks.length > 0 && (
+            <div className="nav-group">
+              <div className="nav-group-title-row">
+                <span className="nav-group-title">Favorites</span>
+                <button
+                  className="btn btn-ghost btn-icon btn-sm nav-group-gear"
+                  title="Group settings"
+                  onClick={() => setGroupSettings({ groupLabel: 'Favorites' })}
+                >
+                  <Cog size={14} />
+                </button>
+              </div>
+              {favoriteLinks.map((link) => {
+                const Icon = link.icon
+                const key = sectionKey(link.to)
+                return (
+                  <div key={link.to} className="nav-item-wrapper">
+                    <NavLink to={link.to} end={link.end} style={colors[key] ? { color: colors[key] } : undefined}>
                       {Icon && <Icon />}
                       {link.label}
                     </NavLink>
-                  )
-                })}
+                    <button
+                      className="btn btn-ghost btn-icon btn-sm nav-item-kebab"
+                      title="Menu"
+                      onClick={(e) => { e.stopPropagation(); setItemMenu({ key, label: link.label, x: e.clientX, y: e.clientY }) }}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {visibleGroups.map((group) => (
+            <div key={group.label} className="nav-group">
+              <div className="nav-group-title-row">
+                <span className="nav-group-title">{group.label}</span>
+                <button
+                  className="btn btn-ghost btn-icon btn-sm nav-group-gear"
+                  title="Group settings"
+                  onClick={() => setGroupSettings({ groupLabel: group.label })}
+                >
+                  <Cog size={14} />
+                </button>
               </div>
-            )}
-            {visibleGroups.map((group) => (
-              <div key={group.label} className="nav-group">
-                <div className="nav-group-title">{group.label}</div>
-                {group.links.map((link) => {
-                  const Icon = link.icon
-                  return (
-                    <NavLink key={link.to} to={link.to} end={link.end}>
+              {group.links.map((link) => {
+                const Icon = link.icon
+                const key = sectionKey(link.to)
+                return (
+                  <div key={link.to} className="nav-item-wrapper">
+                    <NavLink to={link.to} end={link.end} style={colors[key] ? { color: colors[key] } : undefined}>
                       {Icon && <Icon />}
                       {link.label}
                     </NavLink>
-                  )
-                })}
-              </div>
-            ))}
-          </nav>
+                    <button
+                      className="btn btn-ghost btn-icon btn-sm nav-item-kebab"
+                      title="Menu"
+                      onClick={(e) => { e.stopPropagation(); setItemMenu({ key, label: link.label, x: e.clientX, y: e.clientY }) }}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </nav>
+        {itemMenu && (
+          <>
+            <div className="menu-backdrop" onClick={() => setItemMenu(null)} onContextMenu={(e) => { e.preventDefault(); setItemMenu(null) }} />
+            <div className="menu nav-item-menu" style={{ position: 'fixed', left: itemMenu.x, top: itemMenu.y }}>
+              <button className="menu-item" onClick={() => { toggleFavorite(itemMenu.key); setItemMenu(null) }}>
+                <Star size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                {favorites.includes(itemMenu.key) ? 'Remove from favorites' : 'Add to favorites'}
+              </button>
+              <button className="menu-item" onClick={() => { togglePin(itemMenu.key); setItemMenu(null) }}>
+                <Pin size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                {pinned.includes(itemMenu.key) ? 'Unpin' : 'Pin to top'}
+              </button>
+              <button className="menu-item" onClick={() => hideItem(itemMenu.key)}>
+                <EyeOff size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                Hide
+              </button>
+              <button className="menu-item" onClick={() => { setColorPicker({ key: itemMenu.key, label: itemMenu.label }); setItemMenu(null) }}>
+                <Palette size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                Set color
+              </button>
+              <button className="menu-item" onClick={() => { copyLink(itemMenu.key); setItemMenu(null) }}>
+                <Copy size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                Copy link
+              </button>
+              <a
+                className="menu-item"
+                href={[homeLink, ...navGroups.flatMap((g) => g.links)].find((l) => sectionKey(l.to) === itemMenu.key)?.to ?? '#'}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setItemMenu(null)}
+              >
+                <ExternalLink size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                Open in new tab
+              </a>
+            </div>
+          </>
         )}
       </aside>
       <main className="content">
@@ -196,6 +308,62 @@ export default function Layout() {
           <Outlet context={outletContext} />
         </Suspense>
       </main>
+      {colorPicker && (
+        <Dialog
+          title={`Set color for "${colorPicker.label}"`}
+          onClose={() => setColorPicker(null)}
+          footer={
+            <button className="btn btn-secondary" onClick={() => setColorPicker(null)}>Close</button>
+          }
+        >
+          <div className="field">
+            <label>Color</label>
+            <div className="flex gap-8 items-center">
+              <input
+                type="color"
+                value={colors[colorPicker.key] || '#6b7280'}
+                onChange={(e) => setColor(colorPicker.key, e.target.value)}
+                style={{ width: 48, height: 32, padding: 0, border: '1px solid var(--border)', borderRadius: 4 }}
+              />
+              {colors[colorPicker.key] && (
+                <button className="btn btn-ghost btn-sm" onClick={() => setColor(colorPicker.key, '')}>
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {groupSettings && (
+        <Dialog
+          title={`Manage "${groupSettings.groupLabel}" items`}
+          onClose={() => setGroupSettings(null)}
+          footer={
+            <button className="btn btn-secondary" onClick={() => setGroupSettings(null)}>Done</button>
+          }
+        >
+          <div className="field">
+            <label>Show/hide menu items:</label>
+            <div style={{ maxHeight: 300, overflowY: 'auto', marginTop: 8 }}>
+              {getGroupLinks(groupSettings.groupLabel).map((link) => {
+                const key = sectionKey(link.to)
+                const isHidden = hiddenNav.includes(key)
+                return (
+                  <div key={key} className="flex gap-8 items-center" style={{ padding: '6px 0' }}>
+                    <input
+                      type="checkbox"
+                      checked={!isHidden}
+                      onChange={(e) => toggleNavShown(key, e.target.checked)}
+                      title="Visible"
+                    />
+                    <span style={{ flex: 1 }}>{link.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </Dialog>
+      )}
       </div>
     </div>
   )
