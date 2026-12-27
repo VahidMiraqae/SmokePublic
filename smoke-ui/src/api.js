@@ -625,10 +625,7 @@ export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
 }
 
-// SSE endpoint for live handover output.
-export function handoverStreamPath() {
-  return `${backends.smoke.base}/api/handover/stream`
-}
+
 
 // Convenience: probe both backends.
 export async function probeBackends() {

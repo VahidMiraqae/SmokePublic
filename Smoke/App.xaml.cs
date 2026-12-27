@@ -54,7 +54,7 @@ public partial class App : System.Windows.Application
         // A restore the Backup page armed, before any store, WebView2 or Automation code has the data folders open - it
         // replaces the workspace's files and databases, so it is only possible while nothing holds them. It also runs
         // before any name migration or the web host, which would otherwise have moved or opened those folders already.
-        // It has to come after the handover above: RestartSmoke starts the new process while this one is still alive,
+        // It has to come after the mutex is taken: RestartSmoke starts the new process while this one is still alive,
         // so until this process owns the mutex the old one still has the databases open and the renames a restore makes
         // would fail with a sharing violation.
         ApplyPendingRestore();
