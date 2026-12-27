@@ -1,13 +1,18 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Search, Download, Upload } from 'lucide-react'
+import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Download, Upload } from 'lucide-react'
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
-import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
+import EmptyState from '../components/EmptyState.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
+import SearchField from '../components/SearchField.jsx'
+import { useResource } from '../lib/useResource.js'
+import { clickable } from '../lib/clickable.js'
+import { askConfirm } from '../lib/confirm.js'
 
 const MAX_DIM = 1280
 
@@ -46,8 +51,13 @@ const noteTitle = (n) => (n.title || '').trim() || (n.body || '').trim().slice(0
 // The editor is a bare writing surface: borderless title and body, images
 // inline, and one toolbar with icon tools and the single primary action.
 // A note another machine shared read-only opens the same way, with nothing to change.
-function Editor({ initial, onSave, onDelete, busy }) {
+// `changed` is a ref the dialog reads before it closes, so a note that was written but not saved is not lost to Esc.
+function Editor({ initial, onSave, onDelete, busy, changed }) {
   const [n, setN] = useState(initial)
+  useEffect(() => {
+    changed.current = n !== initial
+    return () => { changed.current = false }
+  }, [n, initial, changed])
   const fileRef = useRef(null)
   const toast = useToast()
   const readOnly = !!initial.readOnly
@@ -109,21 +119,15 @@ function Editor({ initial, onSave, onDelete, busy }) {
 }
 
 export default function Notes() {
-  const [notes, setNotes] = useState(null)
+  const { data: notes, setData: setNotes, error, reload } = useResource(() => notesApi.list().then((r) => r.notes))
+  const notesRef = useRef(notes)
+  useEffect(() => { notesRef.current = notes })
+  const changed = useRef(false)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null) // null | 'new' | note id
   const [full, setFull] = useState(null) // the opened note, with images
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
-
-  useEffect(() => {
-    reload()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Reads the list again: after a move takes an item out of this workspace, or after a share changes nothing here.
-  function reload() {
-    notesApi.list().then((r) => setNotes(r.notes)).catch((e) => toast(e.message, 'error'))
-  }
 
   // The list has no images; the editor loads the note in full when it opens.
   useEffect(() => {
@@ -149,12 +153,12 @@ export default function Notes() {
   }, [notes, lowered, deferredQuery])
 
   // Save and delete return only the changed note (or its id); the list is merged, not replaced.
-  const saved = (r) => { setNotes((l) => mergeNote(l, r.note)); setEditing(null) }
+  const saved = (r) => { setNotes(mergeNote(notesRef.current, r.note)); setEditing(null) }
   const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: saved })
-  const remove = (id) => {
-    if (!confirm('Move this note to the trash?')) return
+  const remove = async (id) => {
+    if (!(await askConfirm('Move this note to the trash?', { action: 'Move to trash' }))) return
     run(() => notesApi.remove(id), {
-      onSuccess: (r) => { setNotes((l) => l.filter((x) => x.id !== r.id)); setEditing(null) },
+      onSuccess: (r) => { setNotes(notesRef.current.filter((x) => x.id !== r.id)); setEditing(null) },
     })
   }
 
@@ -202,14 +206,14 @@ export default function Notes() {
       }
       toast(`Imported ${added.length} note${added.length === 1 ? '' : 's'}`, 'success')
       return added
-    }, { onSuccess: (added) => setNotes((l) => added.reduce(mergeNote, l)) })
+    }, { onSuccess: (added) => setNotes(added.reduce(mergeNote, notesRef.current)) })
   }
 
-  if (!notes) return <Loading />
+  if (!notes) return <PagePending title="Notes" label="notes" error={error} onRetry={reload} />
+  const add = <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
 
   return (
-    <ResizablePage storageKey="pages.width.notes" defaultWidth={800}>
-      <PageShell title="Notes"
+      <PageShell title="Notes" width={{ storageKey: 'pages.width.notes', defaultWidth: 860 }}
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
@@ -217,18 +221,13 @@ export default function Notes() {
             onClick={() => importRef.current.click()}><Upload /></button>
           <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={busy || !notes.length}
             onClick={exportNotes}><Download /></button>
-          <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
+          {notes.length > 0 && add}
         </>}>
-      {busy && <Loading label="notes" />}
-      <div className="note-search">
-        <Search size={16} />
-        <input className="input" placeholder="Search" aria-label="Search notes" value={query}
-          onChange={(e) => setQuery(e.target.value)} />
-      </div>
+      {notes.length > 0 && <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search notes" /></div>}
       {editing && (
-        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : (full?.readOnly ? 'Note (read-only)' : 'Edit note')} onClose={() => setEditing(null)}>
+        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : (full?.readOnly ? 'Note (read-only)' : 'Edit note')} guard={() => changed.current} onClose={() => setEditing(null)}>
           {editing === 'new' || full?.id === editing
-            ? <Editor initial={editing === 'new' ? blank : full} busy={busy}
+            ? <Editor initial={editing === 'new' ? blank : full} busy={busy} changed={changed}
               onSave={(n) => save(editing === 'new' ? null : editing, n)}
               onDelete={editing === 'new' || full?.readOnly ? undefined : () => remove(editing)} />
             : <Loading />}
@@ -236,17 +235,14 @@ export default function Notes() {
       )}
       {shown.length === 0
         ? (
-          <div className="note-empty">
-            <StickyNote aria-hidden="true" />
-            <div>{query ? 'No matching notes' : 'No notes yet'}</div>
-          </div>
+          query
+            ? <EmptyState title="No matching notes" />
+            : <EmptyState icon={StickyNote} title="No notes yet" action={add}>Write something down, or paste an image into a new note.</EmptyState>
         )
         : (
           <div className="note-grid">
             {shown.map((n) => (
-              <div key={n.id} className="note-card" role="button" tabIndex={0}
-                onClick={() => setEditing(n.id)}
-                onKeyDown={(e) => { if (e.key === 'Enter') setEditing(n.id) }}>
+              <div key={n.id} className="note-card" {...clickable(() => setEditing(n.id))}>
                 <div className="note-card-head">
                   {n.pinned && <Pin aria-label="Pinned" />}
                   {n.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
@@ -266,6 +262,5 @@ export default function Notes() {
           </div>
         )}
       </PageShell>
-    </ResizablePage>
   )
 }

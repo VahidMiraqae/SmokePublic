@@ -43,7 +43,7 @@ public static class LegacyNameMigration
     private static void RemoveStaleKeys() => KvStore.Remove("smoke.mcp.tokens");
 
     private static string MarkerPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NewName, "migration.json");
+        Path.Combine(Smoke.Data.DataFolders.Local, NewName, "migration.json");
 
     private static bool IsMigrated() => File.Exists(MarkerPath());
 
@@ -67,13 +67,12 @@ public static class LegacyNameMigration
     // a. Folders: <root>\AShort is merged into <root>\Smoke, then removed when empty.
     private static void MoveFolders()
     {
-        MoveFolder(Environment.SpecialFolder.LocalApplicationData);
-        MoveFolder(Environment.SpecialFolder.ApplicationData);
+        MoveFolder(DataFolders.Local);
+        MoveFolder(DataFolders.Roaming);
     }
 
-    private static void MoveFolder(Environment.SpecialFolder special)
+    private static void MoveFolder(string root)
     {
-        var root = Environment.GetFolderPath(special);
         if (string.IsNullOrEmpty(root)) return;
         var source = Path.Combine(root, OldName);
         if (!Directory.Exists(source)) return;
@@ -117,7 +116,7 @@ public static class LegacyNameMigration
     private static void RenameDataFiles()
     {
         var root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NewName);
+            Smoke.Data.DataFolders.Local, NewName);
         using var store = Smoke.Storage.KvStores.Open(root);
 
         var taken = new HashSet<string>(store.Keys(), StringComparer.OrdinalIgnoreCase);

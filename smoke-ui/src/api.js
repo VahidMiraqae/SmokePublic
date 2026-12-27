@@ -38,8 +38,11 @@ export async function request(backend, url, options = {}) {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: res.statusText } }))
-    const error = new Error(err.error?.message || res.statusText)
+    // The contract is { error: { code, message } }; the top bar API, which outside scripts use, sends a plain string.
+    const message = typeof err.error === 'string' ? err.error : err.error?.message
+    const error = new Error(message || res.statusText || `The request failed (status ${res.status}).`)
     error.status = res.status
+    error.code = err.error?.code
     throw error
   }
   if (res.status === 204) return null
@@ -272,6 +275,29 @@ export const envApi = {
   setUser: (name, value) =>
     request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
   removeUser: (name) => request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+}
+
+// The system report: hardware, drivers, services and installed software. `report` returns the same markdown the
+// system_info MCP tool gives an AI, so what is copied is what an outside tool would read.
+export const systemApi = {
+  inventory: (refresh = false) => request(backends.smoke, `/api/system${refresh ? '?refresh=true' : ''}`),
+  report: (section) =>
+    request(backends.smoke, `/api/system/report${section ? `?section=${encodeURIComponent(section)}` : ''}`),
+}
+
+// --- File plans: named copy/move steps that run one after another (runs on the Smoke backend) ---
+// One run is active at a time, so `run` answers whether one is going and where it has got to; the page reads it
+// while it is open rather than opening a stream, the way the Transfers page reads BITS jobs.
+export const filesApi = {
+  list: () => request(backends.smoke, '/api/files'),
+  save: (plan) => request(backends.smoke, '/api/files', { method: 'POST', body: JSON.stringify(plan) }),
+  update: (id, plan) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(plan) }),
+  remove: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  start: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+  run: () => request(backends.smoke, '/api/files/run'),
+  pause: () => request(backends.smoke, '/api/files/run/pause', { method: 'POST' }),
+  resume: () => request(backends.smoke, '/api/files/run/resume', { method: 'POST' }),
+  cancel: () => request(backends.smoke, '/api/files/run/cancel', { method: 'POST' }),
 }
 
 // --- Disk: sizes, the folders that grow, and emptying the safe ones (runs on the Smoke backend) ---
@@ -597,6 +623,11 @@ export const gitApi = {
 
 export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
+}
+
+// SSE endpoint for live handover output.
+export function handoverStreamPath() {
+  return `${backends.smoke.base}/api/handover/stream`
 }
 
 // Convenience: probe both backends.

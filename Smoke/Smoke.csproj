@@ -47,10 +47,6 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\Svm.Common\Svm.Common.csproj" />
-  </ItemGroup>
-
   <!-- Smoke.Tests covers the storage helpers that are internal to this assembly (JsonFile, the store primitives). -->
   <ItemGroup>
     <InternalsVisibleTo Include="Smoke.Tests" />

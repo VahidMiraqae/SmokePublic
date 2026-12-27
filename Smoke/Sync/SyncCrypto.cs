@@ -42,7 +42,7 @@ public static class SyncCrypto
         : "Enter your passphrase in Backup to unlock sync.";
 
     /// <summary>The folder on this PC that holds the passphrase and the seen markers. Tests point it at a temporary folder.</summary>
-    public static string StateFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
+    public static string StateFolder { get; set; } = Path.Combine(Smoke.Data.DataFolders.Local, "Smoke");
 
     private sealed record Envelope(
         [property: JsonPropertyName(Marker)] int Version,

@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
-import Loading from '../components/Loading.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import PagePending from '../components/PagePending.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
-import { kvGet, kvSet } from '../lib/serverStore.js'
+import { useResource } from '../lib/useResource.js'
+import { kvUpdate } from '../lib/serverStore.js'
 import { mutateTodos } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
+import { askConfirm } from '../lib/confirm.js'
 
 const SNIPPETS_KEY = 'smoke.snippets' // the key the Snippets page saves to
 const BANK_CARDS_KEY = 'smoke.bankCards' // the key the Bank cards page saves to
@@ -17,47 +19,37 @@ const KIND = { note: 'Note', shortcut: 'Shortcut', secret: 'Secret', snippet: 'S
 export default function Trash() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
-  const [items, setItems] = useState(null)
-
-  useEffect(() => { trashApi.list().then((r) => setItems(r.items)).catch((e) => toast(e.message, 'error')) }, [toast])
+  const { data: items, setData: setItems, error, reload } = useResource(() => trashApi.list().then((r) => r.items))
 
   // Notes, shortcuts and secrets are restored by the server. Snippets, todos and bank cards live in the page data, so they are
-  // put back here first, and only then removed from the trash. Both steps repeat safely: an item already there is not added twice.
+  // put back here first, and only once that save is confirmed removed from the trash; otherwise a failed save would lose the
+  // item for good. Both steps repeat safely: an item already there is not added twice.
   async function restore(entry) {
-    if (entry.kind === 'snippet') {
-      const list = kvGet(SNIPPETS_KEY, [])
-      if (!list.some((s) => s.id === entry.item.id)) kvSet(SNIPPETS_KEY, [...list, entry.item])
-      return trashApi.remove(entry.id)
-    }
-    if (entry.kind === 'bankCard') {
-      const list = kvGet(BANK_CARDS_KEY, [])
-      if (!list.some((c) => c.id === entry.item.id)) kvSet(BANK_CARDS_KEY, [...list, entry.item])
-      return trashApi.remove(entry.id)
-    }
-    if (entry.kind === 'todo') {
-      await mutateTodos((all) => (all.some((t) => t.id === entry.item.id) ? all : [...all, entry.item]))
-      return trashApi.remove(entry.id)
-    }
+    const putBack = (all) => (all.some((x) => x.id === entry.item.id) ? all : [...all, entry.item])
+    const key = { snippet: SNIPPETS_KEY, bankCard: BANK_CARDS_KEY }[entry.kind]
+    if (key) await kvUpdate(key, putBack, [])
+    else if (entry.kind === 'todo') await mutateTodos(putBack)
+    if (key || entry.kind === 'todo') return trashApi.remove(entry.id)
     return trashApi.restore(entry.id)
   }
 
-  const discard = (entry) => {
-    if (!confirm(`Delete "${entry.label}" for good? This cannot be undone.`)) return
+  const discard = async (entry) => {
+    if (!(await askConfirm(`Delete "${entry.label}" for good? This cannot be undone.`, { action: 'Delete for good' }))) return
     run(() => trashApi.remove(entry.id), { onSuccess: (r) => setItems(r.items) })
   }
 
-  const empty = () => {
+  const empty = async () => {
     const n = items.length
-    if (!confirm(`Delete all ${n} item${n === 1 ? '' : 's'} in the trash for good? This cannot be undone.`)) return
+    if (!(await askConfirm(`Delete all ${n} item${n === 1 ? '' : 's'} in the trash for good? This cannot be undone.`, { action: 'Empty trash' }))) return
     run(() => trashApi.empty(), { onSuccess: (r) => setItems(r.items) })
   }
 
-  if (!items) return <Loading label="trash" />
+  if (!items) return <PagePending title="Trash" label="the trash" error={error} onRetry={reload} />
 
   return (
     <PageShell
         title="Trash"
-        subtitle="Deleted notes, shortcuts, secrets, snippets and todos. Restore an item, or empty the trash to delete them for good."
+        subtitle="Restore what you deleted, or empty the trash to delete it for good."
         actions={items.length > 0 && <button className="btn btn-ghost" disabled={busy} onClick={empty}><Trash2 /> Empty trash</button>}
       >
       <div className="list">
@@ -66,23 +58,23 @@ export default function Trash() {
             key={e.id}
             actionsAlways
             leading={
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.label || '(no name)'}</div>
-                <div className="text-secondary" style={{ fontSize: 12 }}>{KIND[e.kind] ?? e.kind} · deleted {fmtDateTime(e.deletedUtc)}</div>
+              <div className="row-text">
+                <div className="list-title">{e.label || '(no name)'}</div>
+                <div className="list-sub">{KIND[e.kind] ?? e.kind} · deleted {fmtDateTime(e.deletedUtc)}</div>
               </div>
             }
             actions={
               <>
-                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => restore(e), { onSuccess: (r) => setItems(r.items) })}>
+                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => restore(e), { onSuccess: (r) => { setItems(r.items); toast(`"${e.label || '(no name)'}" restored`, 'success') } })}>
                   <RotateCcw /> Restore
                 </button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete for good" disabled={busy} onClick={() => discard(e)}><Trash2 /></button>
+                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete for good" aria-label={`Delete ${e.label} for good`} disabled={busy} onClick={() => discard(e)}><Trash2 /></button>
               </>
             }
           />
         ))}
       </div>
-      {items.length === 0 && <p className="text-secondary">The trash is empty.</p>}
+      {items.length === 0 && <EmptyState icon={Trash2} title="The trash is empty">Deleted notes, shortcuts, secrets, snippets, todos and bank cards wait here until you empty it.</EmptyState>}
     </PageShell>
   )
 }

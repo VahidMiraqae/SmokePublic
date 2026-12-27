@@ -122,4 +122,4 @@ export function wholeUsage(pairs) {
   return { used: a.used, onPace: a.elapsedPct, gap: a.used - a.elapsedPct, label: win.label, status: a.status }
 }
 
-export const toneColor = { ok: '#16a34a', warn: '#d97706', danger: '#dc2626' }
+export const toneColor = { ok: 'var(--success)', warn: 'var(--warning)', danger: 'var(--danger)' }

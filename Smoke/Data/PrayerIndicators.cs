@@ -94,7 +94,7 @@ public static class PrayerIndicators
 
         if (pulse) Announced[announceId] = current.At;
         var minutesLeft = current.At > now ? (long)Math.Ceiling((current.At - now) / (double)OneMinute) : 0;
-        var detail = pulse && minutesLeft > 0 ? $"{minutesLeft} دقیقه تا {current.Name}" : null;
+        var detail = pulse && minutesLeft > 0 ? $"{minutesLeft} minutes until {current.Name}" : null;
 
         TopBarStore.Set(new TopBarIndicator(
             Key: key,

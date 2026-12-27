@@ -9,10 +9,12 @@ import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 import PageShell from '../components/PageShell.jsx'
 import { formatDuration, formatAgo } from '../lib/duration.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { useAsyncEffect } from '../lib/useAsyncEffect.js'
+import Field from '../components/Field.jsx'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -34,6 +36,8 @@ const COMPACT_KEEP = new Set(['Timer', 'LogTime', 'Key', 'Summary', 'Status'])
 export default function Jira() {
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [querying, setQuerying] = useState(false)
   const [jql, setJql] = useState(DEFAULT_JQL)
@@ -99,17 +103,21 @@ export default function Jira() {
     try {
       const s = await jiraApi.getState()
       if (!isLive()) return
+      setLoadError('')
       apply(s)
       if (s?.loggedIn) {
         const fresh = await jiraApi.refresh()
         if (isLive()) apply(fresh)
       }
     } catch (e) {
-      if (isLive()) toast(e.message, 'error')
+      // Without a first answer it is unknown whether you are signed in, so the sign-in form must not appear.
+      if (!isLive()) return
+      if (stateRef.current) toast(e.message, 'error')
+      else setLoadError(e.message)
     } finally {
       if (isLive()) setLoading(false)
     }
-  }, [apply, toast])
+  }, [apply, toast, attempt])
 
   // Tick the elapsed time locally while any timer runs. This replaced a 1 Hz
   // getState() poll that rebuilt and re-sent every row once a second.
@@ -433,7 +441,7 @@ export default function Jira() {
     onRowKey: (e, t) => rowHandlers.current.onRowKey(e, t),
   }), [])
 
-  if (loading) return <Loading label="Jira" />
+  if (loading || loadError) return <PagePending title="Jira" label="Jira" error={loadError} onRetry={() => { setLoadError(''); setLoading(true); setAttempt((n) => n + 1) }} />
 
   if (!state?.loggedIn) {
     return (
@@ -441,21 +449,17 @@ export default function Jira() {
         {state?.sessionLost && (
           <div className="section"><div className="jira-error" role="alert">{state.refreshError || 'Jira rejected your credentials. Log in again to reconnect.'}</div></div>
         )}
-        <div className="section">
-          <form onSubmit={login} style={{ maxWidth: 420 }}>
-            <div className="field">
-              <label>Host</label>
+        <div className="form-section" style={{ maxWidth: 460 }}>
+          <form onSubmit={login}>
+            <Field label="Host">
               <input value={host} onChange={(e) => setHost(e.target.value)} placeholder="https://jira.example.com" autoComplete="off" />
-            </div>
-            <div className="field">
-              <label>Username</label>
+            </Field>
+            <Field label="Username">
               <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-            </div>
-            <div className="field">
-              <label>Password</label>
+            </Field>
+            <Field label="Password" hint="Stored encrypted with Windows DPAPI, not in plaintext.">
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-              <div className="hint">Stored encrypted with Windows DPAPI, not in plaintext.</div>
-            </div>
+            </Field>
             <button className="btn btn-primary" disabled={busy}>Login</button>
           </form>
         </div>
@@ -682,7 +686,7 @@ Combine with AND / OR / NOT, and sort with ORDER BY <field> ASC|DESC.
 
 Examples:
   assignee = currentUser() AND status != Done
-  project = SLWEB AND created >= -7d ORDER BY created DESC
+  project = ABC AND created >= -7d ORDER BY created DESC
   text ~ "login bug"`}</pre>
         </Dialog>
       )}
@@ -1045,7 +1049,7 @@ const formatDate = (value) => {
 // Counts of zero are noise in an otherwise empty column, so show a dash.
 const countOrDash = (n) => (n > 0 ? String(n) : '\u2014')
 
-// Splits "Vahid Mir" into parts. Anything not two or more words is returned
+// Splits "Alex Morgan" into parts. Anything not two or more words is returned
 // whole by every variant, so single-word names never render as blanks.
 function splitName(name) {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
@@ -1392,10 +1396,9 @@ function SaveQueryDialog({ initialName, onCancel, onSave }) {
               <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
               <button className="btn btn-primary" disabled={!name.trim()} onClick={() => onSave(name.trim())}>Save</button>
             </>}>
-      <div className="field">
-        <label>Name for this query</label>
+      <Field label="Name for this query">
         <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1427,16 +1430,14 @@ function CorrectTimeDialog({ task, busy, onCancel, onSave }) {
         Set the total tracked today for {task.key}. Currently {formatDuration(current)}.
       </div>
       <div className="jira-correct-time">
-        <div className="field">
-          <label>Hours</label>
+        <Field label="Hours">
           <input type="number" min="0" step="1" value={hours}
                  onChange={(e) => setHours(e.target.value)} autoFocus />
-        </div>
-        <div className="field">
-          <label>Minutes</label>
+        </Field>
+        <Field label="Minutes">
           <input type="number" min="0" max="59" step="1" value={minutes}
                  onChange={(e) => setMinutes(e.target.value)} />
-        </div>
+        </Field>
       </div>
       {!valid && (
         <div className="text-secondary">
@@ -1466,15 +1467,13 @@ function LogTimeDialog({ task, onCancel, onLog }) {
                 Log {formatDuration(minutes * 60)}
               </button>
             </>}>
-      <div className="field">
-        <label>Description for {task.key}</label>
+      <Field label={<>Description for {task.key}</>}>
         <input value={description} onChange={(e) => setDescription(e.target.value)} autoFocus />
-      </div>
-      <div className="field">
-        <label>Minutes (1 to {maxMinutes})</label>
+      </Field>
+      <Field label={<>Minutes (1 to {maxMinutes})</>}>
         <input type="number" min={1} max={maxMinutes} value={Number.isNaN(minutes) ? '' : minutes}
                onChange={(e) => setMinutes(e.target.value === '' ? NaN : parseInt(e.target.value, 10))} />
-      </div>
+      </Field>
       <div className="hint" data-testid="log-preview">
         Will log {formatDuration((Number.isNaN(minutes) ? 0 : minutes) * 60)} on {task.key}, started {started.toLocaleString()}, comment: “{description.trim()}”
       </div>

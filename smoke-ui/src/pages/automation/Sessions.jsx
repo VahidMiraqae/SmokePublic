@@ -58,6 +58,7 @@ export default function Sessions() {
     const id = Number(fromUrl)
     return fromUrl && Number.isFinite(id) ? id : null
   })
+  const [, setSearchParams] = useSearchParams()
   const toast = useToast()
   const guard = useStaleGuard()
   // Separate guard so a list refetch cannot invalidate an in-flight detail load.
@@ -240,7 +241,7 @@ export default function Sessions() {
                     </tr>
                     {open && (
                       <tr>
-                        <td colSpan={6} style={{ background: 'var(--surface-2, transparent)' }}>
+                        <td colSpan={6} style={{ background: 'var(--surface-muted)' }}>
                           <SessionSteps detail={detail} onRefresh={refreshDetail} />
                         </td>
                       </tr>

@@ -4,15 +4,15 @@
 // Day order. `prayer` marks the five prayers (styled as prayers; the others are styled muted).
 // `alert` marks entries the user can get a top bar alert for; all of them can.
 export const DAY = [
-  { key: 'imsak', name: 'امساک', prayer: false, alert: true },
-  { key: 'fajr', name: 'اذان صبح', prayer: true, alert: true },
-  { key: 'sunrise', name: 'طلوع', prayer: false, alert: true },
-  { key: 'dhuhr', name: 'اذان ظهر', prayer: true, alert: true },
-  { key: 'asr', name: 'اذان عصر', prayer: true, alert: true },
-  { key: 'sunset', name: 'غروب', prayer: false, alert: true },
-  { key: 'maghrib', name: 'اذان مغرب', prayer: true, alert: true },
-  { key: 'isha', name: 'اذان عشا', prayer: true, alert: true },
-  { key: 'midnight', name: 'نیمه شب', prayer: false, alert: true },
+  { key: 'imsak', name: 'Imsak', prayer: false, alert: true },
+  { key: 'fajr', name: 'Fajr', prayer: true, alert: true },
+  { key: 'sunrise', name: 'Sunrise', prayer: false, alert: true },
+  { key: 'dhuhr', name: 'Dhuhr', prayer: true, alert: true },
+  { key: 'asr', name: 'Asr', prayer: true, alert: true },
+  { key: 'sunset', name: 'Sunset', prayer: false, alert: true },
+  { key: 'maghrib', name: 'Maghrib', prayer: true, alert: true },
+  { key: 'isha', name: 'Isha', prayer: true, alert: true },
+  { key: 'midnight', name: 'Midnight', prayer: false, alert: true },
 ]
 
 // Calendar date {y, m, d} of an instant in a time zone.

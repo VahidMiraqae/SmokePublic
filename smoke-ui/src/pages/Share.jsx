@@ -6,11 +6,14 @@ import {
 import PageShell from '../components/PageShell.jsx'
 import ListRow from '../components/ListRow.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 import ErrorText from '../components/ErrorText.jsx'
+import { usePrompt } from '../components/PromptDialog.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
 import { shareApi, shareUpload } from '../api.js'
+import { askConfirm } from '../lib/confirm.js'
 
 // LAN file sharing. Uploads land in %LocalAppData%\Smoke\Share\<id>; a second listener on
 // port 5254 shows the same folder tree to anyone on the network who has the link.
@@ -53,11 +56,13 @@ async function droppedItems(list) {
 
 export default function Share() {
   const toast = useToast()
+  const ask = usePrompt()
   const { busy, run } = useAsyncAction(toast)
   const [state, setState] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [openId, setOpenId] = useState(null)
 
-  const load = () => shareApi.state().then(setState).catch((e) => toast(e.message, 'error'))
+  const load = () => shareApi.state().then((r) => { setState(r); setLoadError('') }).catch((e) => { setLoadError(e.message); if (state) toast(e.message, 'error') })
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = state?.shares?.find((s) => s.id === openId) || null
@@ -68,22 +73,22 @@ export default function Share() {
       .catch((e) => toast(`Could not copy: ${e.message}`, 'error'))
 
   // Create and rename reply with the one share only, so the page reloads the full state instead.
-  const createShare = () => {
-    const name = window.prompt('Name this share (shown at the top of the page):')
+  const createShare = async () => {
+    const name = await ask('Name (shown at the top of the page)', 'New share', { action: 'Create' })
     if (name === null) return
     run(() => shareApi.create(name.trim()), {
       onSuccess: (r) => { load(); setOpenId(r.share.id); toast('Share created.', 'success') },
     })
   }
 
-  const renameShare = (share) => {
-    const name = window.prompt('Share name:', share.name)
+  const renameShare = async (share) => {
+    const name = (await ask('Name', `Rename "${share.name}"`, { action: 'Rename', initial: share.name }))?.trim()
     if (!name || name === share.name) return
-    run(() => shareApi.rename(share.id, name.trim()), { onSuccess: () => load() })
+    run(() => shareApi.rename(share.id, name), { onSuccess: () => load() })
   }
 
-  const deleteShare = (share) => {
-    if (!window.confirm(`Delete "${share.name}" and its ${share.files} uploaded file(s)? This cannot be undone.`)) return
+  const deleteShare = async (share) => {
+    if (!(await askConfirm(`Delete "${share.name}" and its ${share.files} uploaded file(s)? This cannot be undone.`, { action: 'Delete share' }))) return
     run(() => shareApi.remove(share.id), {
       onSuccess: (r) => { setState(r); if (openId === share.id) setOpenId(null) },
     })
@@ -91,7 +96,7 @@ export default function Share() {
 
   const setServer = (on) => run(() => shareApi.setServer(on), { onSuccess: setState })
 
-  if (!state) return <Loading label="sharing" />
+  if (!state) return <PagePending title="Share" label="your shares" error={loadError} onRetry={load} />
 
   const addresses = state.addresses || []
 
@@ -354,7 +359,7 @@ function Browser({ share, state, toast, onCopy, onChanged }) {
     const what = items.length === 1
       ? `${items[0].isDir ? 'folder' : 'file'} "${items[0].name}"${items[0].isDir ? ' and everything in it' : ''}`
       : plural(items.length, 'item')
-    if (!window.confirm(`Delete ${what} from this share? This cannot be undone.`)) return
+    if (!(await askConfirm(`Delete ${what} from this share? This cannot be undone.`, { action: 'Delete' }))) return
     await run(async () => {
       for (const e of items) await shareApi.removeItem(share.id, e.path)
     })

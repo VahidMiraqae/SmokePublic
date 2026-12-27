@@ -1,24 +1,20 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Save, ChevronRight, ChevronDown } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import Loading from '../../components/Loading.jsx'
+import ErrorText from '../../components/ErrorText.jsx'
+import { useResource } from '../../lib/useResource.js'
+import Field from '../../components/Field.jsx'
 
 export default function Settings() {
-  const [settings, setSettings] = useState({})
-  const [loading, setLoading] = useState(true)
+  // The form shows only what the server really answered. An empty form after a failed load could be saved over the settings.
+  const { data: settings, setData: setSettings, error, reload } = useResource(() => managerApi.getSettings().then((data) => data || {}))
   const [saving, setSaving] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const toast = useToast()
 
-  useEffect(() => {
-    managerApi.getSettings()
-      .then((data) => setSettings(data || {}))
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => setLoading(false))
-  }, [])
-
-  const set = (key, value) => setSettings((prev) => ({ ...prev, [key]: value }))
+  const set = (key, value) => setSettings({ ...settings, [key]: value })
 
   async function handleSave() {
     setSaving(true)
@@ -32,28 +28,26 @@ export default function Settings() {
     }
   }
 
-  if (loading) return <Loading label="settings" />
+  if (!settings) return error ? <ErrorText message={error} prefix="Could not load the settings: " onRetry={reload} /> : <Loading label="settings" />
 
   return (
     <div>
       <div className="flex-between mb-16">
         <span className="text-secondary">Automation Manager service configuration.</span>
-        <button className="btn btn-primary btn-icon" onClick={handleSave} disabled={saving} title="Save">
-          <Save />
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+          <Save /> Save
         </button>
       </div>
 
-      <div className="section">
+      <div className="form-section">
         <h2 className="section-title">Default notifications</h2>
-        <div className="field">
-          <label className="flex gap-8 items-center" style={{ fontWeight: 400 }}>
+        <div className="form-checks">
+          <label>
             <input type="checkbox" checked={settings.defaultNotifyOnSuccess === 'true'}
               onChange={(e) => set('defaultNotifyOnSuccess', e.target.checked ? 'true' : 'false')} />
             On success
           </label>
-        </div>
-        <div className="field">
-          <label className="flex gap-8 items-center" style={{ fontWeight: 400 }}>
+          <label>
             <input type="checkbox" checked={settings.defaultNotifyOnFailure === 'true'}
               onChange={(e) => set('defaultNotifyOnFailure', e.target.checked ? 'true' : 'false')} />
             On failure
@@ -61,7 +55,7 @@ export default function Settings() {
         </div>
       </div>
 
-      <div className="section">
+      <div className="form-section">
         <button className="btn btn-ghost btn-sm" onClick={() => setShowAdvanced((v) => !v)}>
           {showAdvanced ? <ChevronDown /> : <ChevronRight />}
           Advanced
@@ -69,15 +63,12 @@ export default function Settings() {
 
         {showAdvanced && (
           <div className="mt-16">
-            <div className="field">
-              <label>Default throttle (seconds)</label>
+            <Field label="Default throttle (seconds)">
               <input type="number" value={settings.defaultThrottleSeconds || '300'} onChange={(e) => set('defaultThrottleSeconds', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Log retention (days)</label>
+            </Field>
+            <Field label="Log retention (days)" hint="Log files and records older than this are deleted automatically.">
               <input type="number" value={settings.logRetentionDays || '30'} onChange={(e) => set('logRetentionDays', e.target.value)} />
-              <div className="hint">Log files and records older than this are deleted automatically.</div>
-            </div>
+            </Field>
           </div>
         )}
       </div>

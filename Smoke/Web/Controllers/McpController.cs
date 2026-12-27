@@ -123,7 +123,7 @@ public class McpController : ControllerBase
             "port", "confirm"),
     };
 
-    private static readonly object PathSchema = new { type = "string", description = "Full path, for example C:\\Users\\Vahid\\Downloads." };
+    private static readonly object PathSchema = new { type = "string", description = "Full path, for example C:\\Users\\Public\\Downloads." };
     private static readonly object TakeSchema = new { type = "integer", minimum = 1, maximum = 50, description = "How many subfolders to report. 15 by default." };
 
     // Sizes, measured the way the Disk page measures them (see DiskUsage), so the answer matches what Smoke shows.
@@ -139,7 +139,21 @@ public class McpController : ControllerBase
             "path"),
     };
 
-    private static readonly object[] AllTools = [ReportUsageTool, GoogleSearchTool, .. DiskTools, .. HosterTools];
+    // The system report the System info page shows: the hardware of this PC, its drivers and services, and the
+    // software installed on it. Same collector, same text as the page copies.
+    private static readonly object SectionSchema = new
+    {
+        type = "string",
+        description = "One section of the report, for example overview, processors, memory, graphics, monitors, storage, volumes, network, ipconfig, devices, drivers, kernelDrivers, services, autostart, software or patches. Omit it for the whole report.",
+    };
+    private static readonly object FormatSchema = new { type = "string", @enum = new[] { "markdown", "json" }, description = "markdown (the default) or json." };
+    private static readonly object RefreshSchema = new { type = "boolean", description = "Re-read the machine instead of answering from the snapshot Smoke keeps for 10 minutes." };
+
+    private static readonly object SystemInfoTool = Tool("system_info",
+        "Describes this computer: hardware (CPU, memory, graphics, monitors, disks, volumes, network adapters and their IP configuration), its devices and drivers, kernel drivers, services, startup programs, installed software and patches. It is the same report the System info page shows, so pass section to ask for one part - the drivers and software tables are long.",
+        new { section = SectionSchema, format = FormatSchema, refresh = RefreshSchema });
+
+    private static readonly object[] AllTools = [ReportUsageTool, GoogleSearchTool, SystemInfoTool, .. DiskTools, .. HosterTools];
 
     private static object Tool(string name, string description, object properties, params string[] required)
     {
@@ -190,6 +204,7 @@ public class McpController : ControllerBase
         if (name is not null && name.StartsWith("hoster_", StringComparison.Ordinal)) return await CallHosterTool(id, name, args);
         if (name is not null && name.StartsWith("disk_", StringComparison.Ordinal)) return CallDiskTool(id, name, args);
         if (name == "google_search") return await CallSearchTool(id, args);
+        if (name == "system_info") return await CallSystemInfoTool(id, args);
         if (name != "report_usage") return Failure(id, -32602, $"Unknown tool: {name}.");
         UsageReport report;
         try
@@ -210,6 +225,33 @@ public class McpController : ControllerBase
             content = new[] { new { type = "text", text = $"Usage saved: {usage!.ToJsonString()}" } },
             isError = false,
         });
+    }
+
+    // The read walks the device tree, so it runs off the request thread like the page's does.
+    private async Task<IActionResult> CallSystemInfoTool(object id, JsonElement args)
+    {
+        string? section = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("section", out var s) && s.ValueKind == JsonValueKind.String
+            ? s.GetString()
+            : null;
+        bool asJson = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.String &&
+            string.Equals(f.GetString(), "json", StringComparison.OrdinalIgnoreCase);
+        bool refresh = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("refresh", out var r) && r.ValueKind == JsonValueKind.True;
+
+        try
+        {
+            var inventory = await Task.Run(() => SystemInventory.Get(refresh));
+            if (section is not null && inventory.Find(section) is null)
+                return ToolError(id, $"No section '{section}'. The report has: {string.Join(", ", inventory.Sections.Select(s => s.Id))}.");
+
+            string text = asJson
+                ? JsonSerializer.Serialize(inventory, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true })
+                : SystemReport.Markdown(inventory, section);
+            return ToolText(id, text);
+        }
+        catch (Exception ex)
+        {
+            return ToolError(id, ex.Message);
+        }
     }
 
     private async Task<IActionResult> CallSearchTool(object id, JsonElement args)

@@ -5,9 +5,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Smoke.Jira.Models;
 using Smoke.Jira.Services;
-using Svm.Common.JiraInCSharp;
-using Svm.Common.JiraInCSharp.ApiObjects;
-using Svm.Common.JiraInCSharp.ApiReqRes;
+using Smoke.Common.JiraInCSharp;
+using Smoke.Common.JiraInCSharp.ApiObjects;
+using Smoke.Common.JiraInCSharp.ApiReqRes;
 
 namespace Smoke.Jira.Core;
 

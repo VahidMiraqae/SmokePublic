@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CornerLeftUp, FileText, Folder, FolderOpen, X } from 'lucide-react'
 import { markdownApi } from '../api.js'
 import { renderMarkdown } from '../lib/markdown.js'
+import { askConfirm } from '../lib/confirm.js'
 import { useToast } from '../components/Toast.jsx'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
@@ -89,11 +90,11 @@ export default function MarkdownPreview() {
 
   // The editor buffer belongs to the active tab, so opening another file, switching
   // tabs or closing one drops unsaved edits - ask before discarding them.
-  const confirmDiscard = useCallback(() => !dirty || confirm('Discard unsaved changes?'), [dirty])
+  const confirmDiscard = useCallback(() => !dirty || askConfirm('Discard unsaved changes?', { action: 'Discard', danger: false }), [dirty])
 
-  const open = useCallback((path) => {
+  const open = useCallback(async (path) => {
     if (!path) return
-    if (path !== active && !confirmDiscard()) return
+    if (path !== active && !(await confirmDiscard())) return
     markdownApi.addLink(path)
       .then((r) => {
         setLinks(r.links)
@@ -104,8 +105,8 @@ export default function MarkdownPreview() {
       .catch((e) => toast(e.message, 'error'))
   }, [active, confirmDiscard, toast])
 
-  const close = useCallback((path) => {
-    if (active === path && !confirmDiscard()) return
+  const close = useCallback(async (path) => {
+    if (active === path && !(await confirmDiscard())) return
     markdownApi.removeLink(path)
       .then((r) => {
         setLinks(r.links)
@@ -114,8 +115,8 @@ export default function MarkdownPreview() {
       .catch((e) => toast(e.message, 'error'))
   }, [active, confirmDiscard, toast])
 
-  const switchTo = useCallback((path) => {
-    if (path !== active && !confirmDiscard()) return
+  const switchTo = useCallback(async (path) => {
+    if (path !== active && !(await confirmDiscard())) return
     setActive(path)
   }, [active, confirmDiscard])
 

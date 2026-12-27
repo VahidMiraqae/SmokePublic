@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { FolderGit2, Hash, Check, X } from 'lucide-react'
 import Dialog from './Dialog.jsx'
 import DirectoryPicker from './DirectoryPicker.jsx'
+import ErrorText from './ErrorText.jsx'
+import Field from './Field.jsx'
 
 // Dialog to create a host (port + project directory) or edit an existing one.
 // `host` is null when creating.
@@ -26,15 +27,12 @@ export default function HostDialog({ host, onSave, onClose, busy }) {
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-secondary btn-icon" onClick={onClose} title="Cancel"><X /></button>
-          <button className="btn btn-primary btn-icon" onClick={submit} disabled={busy} title={editing ? 'Save' : 'Create'}>
-            <Check />
-          </button>
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={submit} disabled={busy}>{editing ? 'Save' : 'Create'}</button>
         </>
       }
     >
-      <div className="field">
-        <label className="flex gap-6 items-center"><Hash className="icon-muted" /> Port</label>
+      <Field label="Port" hint={editing && 'The port cannot be changed after creation.'}>
         <input
           type="number"
           value={port}
@@ -42,15 +40,13 @@ export default function HostDialog({ host, onSave, onClose, busy }) {
           disabled={editing}
           placeholder="5000"
         />
-        {editing && <div className="hint">The port cannot be changed after creation.</div>}
-      </div>
+      </Field>
 
-      <div className="field">
-        <label className="flex gap-6 items-center"><FolderGit2 className="icon-muted" /> Project directory</label>
+      <Field label="Project directory">
         <DirectoryPicker value={projectDirectory} onChange={setProjectDirectory} placeholder="Paste or browse to a project folder" />
-      </div>
+      </Field>
 
-      {error && <div className="text-secondary" style={{ color: 'var(--danger)' }}>{error}</div>}
+      <ErrorText message={error} />
     </Dialog>
   )
 }

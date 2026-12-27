@@ -3,6 +3,7 @@ import { Send } from 'lucide-react'
 import { smokeApi } from '../api.js'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
+import Field from '../components/Field.jsx'
 
 export default function ToastTester() {
   const [title, setTitle] = useState('Smoke')
@@ -19,18 +20,11 @@ export default function ToastTester() {
     <PageShell
       title="Toast"
       subtitle="Send a toast through Smoke's native host."
-      actions={<button className="btn btn-primary btn-icon" onClick={send} disabled={busy} title="Send toast"><Send /></button>}
+      actions={<button className="btn btn-primary" onClick={send} disabled={busy}><Send /> Send toast</button>}
     >
-    <div>
-
-      <div className="field">
-        <label>Title</label>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} />
-      </div>
-      <div className="field">
-        <label>Body</label>
-        <textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
-      </div>
+    <div className="form-section">
+      <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+      <Field label="Body"><textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
 
       {status && <p className="text-secondary">{status}</p>}
     </div>

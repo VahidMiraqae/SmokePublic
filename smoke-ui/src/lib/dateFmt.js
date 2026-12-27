@@ -41,6 +41,13 @@ export function fmtDateTime(v) {
   return `${fmtDate(v)} ${hh}:${mm}`
 }
 
+// A moment the server stored in UTC, in the local time and format of this computer. Older rows carry no "Z".
+export function fmtUtc(v) {
+  if (!v) return '—'
+  const d = parse(/(Z|[+-]\d\d:\d\d)$/.test(v) ? v : `${v}Z`)
+  return d ? d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'
+}
+
 export function todayInputValue() {
   const d = new Date()
   const mm = String(d.getMonth() + 1).padStart(2, '0')

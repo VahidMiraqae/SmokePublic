@@ -90,7 +90,7 @@ export default function HttpClient() {
             <div key={i} className="flex gap-6" style={{ marginBottom: 4 }}>
               <input className="input" style={{ width: 200 }} placeholder="Name" value={h.k} onChange={(e) => setHeader(i, { k: e.target.value })} />
               <input className="input" style={{ flex: 1 }} placeholder="Value" value={h.v} onChange={(e) => setHeader(i, { v: e.target.value })} />
-              <button className="btn btn-ghost btn-sm btn-icon" onClick={() => set({ headers: req.headers.length > 1 ? req.headers.filter((_, j) => j !== i) : [{ k: '', v: '' }] })}><X /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Remove header" onClick={() => set({ headers: req.headers.length > 1 ? req.headers.filter((_, j) => j !== i) : [{ k: '', v: '' }] })}><X /></button>
             </div>
           ))}
           <button className="btn btn-ghost btn-sm" onClick={() => set({ headers: [...req.headers, { k: '', v: '' }] })}><Plus /> Header</button>

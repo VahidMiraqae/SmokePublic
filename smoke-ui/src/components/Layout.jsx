@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Sun, Moon, Settings, Star } from 'lucide-react'
 import { homeLink, navGroups } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
@@ -7,9 +7,12 @@ import { getTheme, applyTheme } from '../theme.js'
 import { smokeApi, workspacesApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
+import { splitSections } from '../lib/splitSections.js'
 import TopBar from './TopBar.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
+import Loading from './Loading.jsx'
 
 const NAV_HIDDEN_KEY = 'smoke.nav.hidden'
 const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
@@ -20,7 +23,7 @@ const DEFAULT_HIDDEN = navGroups.filter((g) => g.hiddenByDefault).flatMap((g) =>
 // Sections of a hiddenByDefault group start hidden. This runs once: it adds them to the saved hidden list, so an
 // existing user does not see them appear. After that the saved list is the only source.
 function initialHiddenNav() {
-  const saved = kvGet(NAV_HIDDEN_KEY, [])
+  const saved = splitSections(kvGet(NAV_HIDDEN_KEY, []))
   if (kvGet(NAV_DEFAULTS_KEY, false)) return saved
   const next = [...new Set([...saved, ...DEFAULT_HIDDEN])]
   kvSet(NAV_HIDDEN_KEY, next)
@@ -31,11 +34,12 @@ function initialHiddenNav() {
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [hiddenNav, setHiddenNav] = useState(initialHiddenNav)
-  const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
+  const [favorites, setFavorites] = useState(() => splitSections(kvGet(NAV_FAVORITES_KEY, [])))
   // The left panel's edit mode, and the right-click menu that opens it.
   const [editing, setEditing] = useState(false)
   const [menu, setMenu] = useState(null)
   const { update } = useUpdate()
+  const { pathname } = useLocation()
   const [workspaceName, setWorkspaceName] = useState('')
   const allowed = useLanNav()
   const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
@@ -87,9 +91,11 @@ export default function Layout() {
       <div className="app-root">
         <div className="app">
           <main className="content embedded">
-            <Suspense fallback={<p className="text-secondary">Loading…</p>}>
-              <Outlet context={outletContext} />
-            </Suspense>
+            <ErrorBoundary resetKey={pathname}>
+              <Suspense fallback={<Loading />}>
+                <Outlet context={outletContext} />
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
@@ -126,8 +132,8 @@ export default function Layout() {
         </div>
         {workspaceName && <div className="brand-workspace" title="Current data workspace">{workspaceName}</div>}
         {menu && (
-          <div style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 1000, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 4 }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(true); setMenu(null) }}>Edit menu</button>
+          <div className="menu menu-anchored" role="menu" style={{ left: menu.x, top: menu.y }}>
+            <button className="menu-item" role="menuitem" onClick={() => { setEditing(true); setMenu(null) }}>Edit menu</button>
           </div>
         )}
         {editing ? (
@@ -192,9 +198,11 @@ export default function Layout() {
       <main className="content">
         {/* Boundary sits inside the shell so the sidebar survives a page
             chunk loading in. */}
-        <Suspense fallback={<p className="text-secondary">Loading…</p>}>
-          <Outlet context={outletContext} />
-        </Suspense>
+        <ErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<Loading />}>
+            <Outlet context={outletContext} />
+          </Suspense>
+        </ErrorBoundary>
       </main>
       </div>
     </div>

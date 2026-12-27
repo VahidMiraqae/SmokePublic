@@ -40,7 +40,7 @@ public static class DataWorkspaces
     }
 
     private static string LocalBase => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke");
+        Smoke.Data.DataFolders.Local, "Smoke");
 
     /// <summary>
     /// %LocalAppData%\Smoke: the root that holds every workspace's folder and the shared registry. Needed by anything
@@ -61,7 +61,7 @@ public static class DataWorkspaces
         IsDefault(id) ? LocalBase : Path.Combine(LocalBase, "workspaces", id, "local");
 
     public static string RoamingRootFor(string id) => IsDefault(id)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Smoke")
+        ? Path.Combine(Smoke.Data.DataFolders.Roaming, "Smoke")
         : Path.Combine(LocalBase, "workspaces", id, "roaming");
 
     // Read once per process. Switching a workspace restarts Smoke, so every store starts on the new data.

@@ -11,6 +11,7 @@ import StatusDot from '../components/StatusDot.jsx'
 import ListRow from '../components/ListRow.jsx'
 import ActionButtons from '../components/ActionButtons.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 
 function dash(v) {
   return v && String(v).trim() ? v : '—'
@@ -32,6 +33,7 @@ const HosterConsole = forwardRef(function HosterConsole(_props, ref) {
 
 export default function Hoster() {
   const [state, setState] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [selectedPort, setSelectedPort] = useState(null)
   const [statusByPort, setStatusByPort] = useState({})
   const [busy, setBusy] = useState(false) // hosts-folder change: blocks the whole page
@@ -55,10 +57,11 @@ export default function Hoster() {
         if (prev && data.state.ports.some((p) => p.port === prev)) return prev
         return data.state.ports[0]?.port ?? null
       })
+      setLoadError('')
     } catch (e) {
-      toast(e.message, 'error')
+      setLoadError(e.message)
     }
-  }, [toast])
+  }, [])
 
   useEffect(() => { refresh() }, [refresh])
 
@@ -198,7 +201,7 @@ export default function Hoster() {
     ]
   }
 
-  if (!state) return <Loading label="hoster" className="mt-16" />
+  if (!state) return <PagePending title="Hoster" label="the hosts" error={loadError} onRetry={refresh} />
 
   return (
     <PageShell

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useOutletContext } from 'react-router-dom'
-import { Bug, GitBranch } from 'lucide-react'
 import { homeLink, navGroups, topbarSections } from '../sections.js'
 import UpdatesSection from '../updates/UpdatesSection.jsx'
 import { startupApi, smokeApi, workspacesApi } from '../api.js'
@@ -8,6 +7,8 @@ import { useToast } from '../components/Toast.jsx'
 import { sectionKey } from '../lib/lanNav.js'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
+import { askConfirm } from '../lib/confirm.js'
 
 const TABS = [
   { key: 'general', label: 'General' },
@@ -41,6 +42,7 @@ function size(bytes) {
 function WorkspacesSection() {
   const toast = useToast()
   const [state, setState] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState(null)
   const [editName, setEditName] = useState('')
@@ -50,9 +52,8 @@ function WorkspacesSection() {
   const [items, setItems] = useState(null) // what the chosen workspace holds, read when it is chosen
   const [picked, setPicked] = useState({})
 
-  useEffect(() => {
-    workspacesApi.list().then(setState).catch((e) => toast(e.message, 'error'))
-  }, [])
+  const load = () => workspacesApi.list().then((r) => { setState(r); setLoadError('') }).catch((e) => setLoadError(e.message))
+  useEffect(() => { load() }, [])
 
   // Every action returns the whole list, so the page shows what the server now has.
   async function run(action, done) {
@@ -80,30 +81,30 @@ function WorkspacesSection() {
     run(() => workspacesApi.rename(w, editName), () => setEditing(null))
   }
 
-  function remove(w) {
+  async function remove(w) {
     const text = w.local && w.github
       ? `Delete "${w.name}" from GitHub and from this PC? Its data on this PC is deleted too.`
       : w.github
         ? `Delete "${w.name}" from GitHub? It disappears for every PC.`
         : `Delete "${w.name}" and its data on this PC? This cannot be undone.`
-    if (!window.confirm(text)) return
+    if (!(await askConfirm(text, { action: 'Delete' }))) return
     run(() => workspacesApi.remove(w))
   }
 
-  function link(w, remoteId, target) {
+  async function link(w, remoteId, target) {
     const text = remoteId
       ? `Merge "${w.name}" into "${target.name}" on GitHub? Notes and shortcuts are merged by id; other sections that differ on both sides are left for you to choose.`
       : `Create "${w.name}" on GitHub?`
-    if (!window.confirm(text)) return
+    if (!(await askConfirm(text, { action: 'Connect', danger: false }))) return
     run(() => workspacesApi.link(w, remoteId), () => toast(`Connected "${w.name}" to GitHub.`, 'success'))
   }
 
   // Switching restarts Smoke, so the list is not refreshed afterwards.
-  function use(w) {
+  async function use(w) {
     const text = w.local
       ? `Switch to "${w.name}"? Smoke will restart to load its data.`
       : `Load "${w.name}" on this PC? Smoke will restart to load it.`
-    if (!window.confirm(text)) return
+    if (!(await askConfirm(text, { action: 'Restart', danger: false }))) return
     setBusy(true)
     workspacesApi.use(w)
       .then(() => toast(`Restarting Smoke for "${w.name}"…`, 'success'))
@@ -119,14 +120,14 @@ function WorkspacesSection() {
   }
 
   // Bringing data in replaces what the workspace in use has, and Smoke restarts to read it, like switching does.
-  function transfer(move) {
+  async function transfer(move) {
     const keys = (items ?? []).filter((i) => picked[i.key]).map((i) => i.key)
     if (keys.length === 0) { toast('Choose what to copy.', 'error'); return }
     const from = state.items.find((w) => w.id === fromId)
     const text = move
       ? `Move ${keys.length} item(s) from "${from?.name}" to "${state.activeName}"? They are removed from "${from?.name}".`
       : `Copy ${keys.length} item(s) from "${from?.name}" into "${state.activeName}"? What is already there is replaced.`
-    if (!window.confirm(`${text} Smoke will restart to load them.`)) return
+    if (!(await askConfirm(`${text} Smoke will restart to load them.`, { action: 'Continue', danger: false }))) return
     setBusy(true)
     workspacesApi.transfer(fromId, keys, move)
       .then(() => {
@@ -137,7 +138,7 @@ function WorkspacesSection() {
       .catch((e) => { setBusy(false); toast(e.message, 'error') })
   }
 
-  if (!state) return <Loading label="workspaces" />
+  if (!state) return <PagePending title="Settings" label="the settings" error={loadError} onRetry={load} />
 
   // GitHub workspaces this PC has no local copy of: the ones an unlinked local workspace can merge into.
   const targets = state.items.filter((r) => !r.local && r.github)
@@ -381,12 +382,6 @@ export default function Settings() {
                 />
                 Run at startup
               </label>
-              <a href="https://github.com/VahidMiraqae/SmokePublic" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
-                <GitBranch />GitHub repo
-              </a>
-              <a href="https://github.com/VahidMiraqae/SmokePublic/issues/new" target="_blank" rel="noreferrer" className="flex gap-6 items-center">
-                <Bug />Report issue
-              </a>
             </div>
           </section>
 

@@ -12,4 +12,4 @@ Call load_skill with a name to load its full instructions when relevant.
 - code-review: Any "review", "inspect" or "audit" of code or a pull request: read-only findings with severity and confidence labels, the engineering pillars of this repo, and its review checklist (Vault secrets, guarded shared state, honest errors, server-true UI claims, tests for decision logic).
 - review-gated-batching: Batch a large refactor into small one-commit slices, pause for an independent review before each commit, and push only when explicitly asked.
 - tool-friction-retrospective: Run an honest post-mortem of friction hit while using DustII's agent tools in a session.
-- When the user asks to save an issue or feature "for later", add it to BACKLOG.md at the repo root.
+- When the user asks to save an issue or feature "for later", open a GitHub issue in VahidMiraqae/SmokePublic (use the stored git credential for API access).

@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { messagingApi } from '../api.js'
+import { askConfirm } from '../lib/confirm.js'
 
 // Plain text messages between Smoke instances on the same network. Peers find each other by UDP
 // announce; messages travel over the peer listener on port 5255. Only text for now.
@@ -213,8 +214,8 @@ export default function Messaging() {
     }).then(() => loadThread(selected)).catch(() => {})
   }
 
-  const deleteMessage = (m) => {
-    if (!window.confirm('Delete this message? This cannot be undone.')) return
+  const deleteMessage = async (m) => {
+    if (!(await askConfirm('Delete this message? This cannot be undone.', { action: 'Delete' }))) return
     run(() => messagingApi.remove(m.id), {
       onSuccess: (r) => {
         if (r?.peerError) toast(`Deleted here only: ${r.peerError}`, 'error')

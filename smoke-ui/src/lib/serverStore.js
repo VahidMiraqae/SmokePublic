@@ -26,7 +26,6 @@ const saving = {}             // key -> true while a save is in flight
 const blocked = {}            // key -> true after a version conflict; nothing more is written for it until reload
 const failed = new Set()      // keys whose last save failed
 const localCopies = new Map() // migrated keys: server key -> the browser name it came from, removed once the server confirms the value
-let reloadAsked = false
 
 // Rejects when the backend cannot be reached; main.jsx then shows an offline message instead of the app.
 // Keys a LAN visitor may read. The full key list is denied to them, so these are fetched one by one.
@@ -97,6 +96,36 @@ export async function kvRefresh(key) {
   }
 }
 
+// Saves a value and waits for the server to confirm it; throws when it did not. For a change something else depends on,
+// such as restoring from the trash: kvSet returns before anything is saved, so the trash copy could be deleted while the
+// save still fails. `change` gets the stored value, so a change another window saved meanwhile is kept.
+export async function kvUpdate(key, change, fallback = null) {
+  // One writer per key: a save already on its way would come back as a conflict with this one.
+  while (saving[key]) await new Promise((resolve) => setTimeout(resolve, 50))
+  saving[key] = true
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { value, tag } = await dataApi.getVersioned(key)
+      // An edit of this page that was not sent yet comes first, and is saved together with the change.
+      const unsent = pending[key]
+      const next = change(unsent ?? value ?? fallback)
+      try {
+        const saved = await dataApi.putVersioned(key, next, tag)
+        if (pending[key] === unsent) delete pending[key]
+        cache[key] = next
+        tags[key] = saved.tag
+        return next
+      } catch (e) {
+        if (e.status !== 412) throw e
+      }
+    }
+    throw new Error('This data kept changing. Try again.')
+  } finally {
+    saving[key] = false
+    if (key in pending) save(key)
+  }
+}
+
 export function kvSet(key, value) {
   cache[key] = value
   pending[key] = value
@@ -156,19 +185,14 @@ async function save(key) {
 // A version conflict means another window saved this data after this page loaded. Saving over it would lose that
 // change, so nothing more is written for the key until the page reloads.
 function askToReload() {
-  if (!reloadAsked) {
-    reloadAsked = true
-    if (confirm('This data was changed in another window, so your last change here was not saved.\n\nReload to see the latest version? Unsaved changes in this window will be lost.')) {
-      location.reload()
-      return
-    }
-  }
-  notify('Not saved: this data was changed in another window. Reload to continue.', 'error')
+  // The message stays until it is answered; a page that keeps saving does not add another one.
+  notify('Not saved: this data was changed in another window. Reload to see the latest version; unsaved changes here are lost.',
+    'error', { label: 'Reload', onClick: () => location.reload() })
 }
 
 // Shown as a toast by Toast.jsx. This module runs outside React, so it reports through an event.
-function notify(message, type) {
-  window.dispatchEvent(new CustomEvent('smoke:notice', { detail: { message, type } }))
+function notify(message, type, action) {
+  window.dispatchEvent(new CustomEvent('smoke:notice', { detail: { message, type, action } }))
 }
 
 // Changes still waiting when the page closes are sent with keepalive, so the request outlives the page.

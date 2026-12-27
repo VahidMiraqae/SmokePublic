@@ -2,17 +2,19 @@ import { useEffect, useState } from 'react'
 import { Coffee, ExternalLink, Play, RefreshCw, Square } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
+import ErrorText from '../components/ErrorText.jsx'
 import { timeTrackerApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { todayInputValue } from '../lib/dateFmt.js'
+import { askConfirm } from '../lib/confirm.js'
 
 const STATUS = [
-  ['Not started', '#6b7280'],
-  ['Working', '#16a34a'],
-  ['On break', '#d97706'],
-  ['Day ended', '#2563eb'],
+  ['Not started', 'var(--text-secondary)'],
+  ['Working', 'var(--success)'],
+  ['On break', 'var(--warning)'],
+  ['Day ended', 'var(--accent)'],
 ]
 const utc = (s) => (s && !/[zZ]|[+-]\d\d:\d\d$/.test(s) ? `${s}Z` : s)
 const hms = (sec) => {
@@ -20,10 +22,6 @@ const hms = (sec) => {
   return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map((n) => String(n).padStart(2, '0')).join(':')
 }
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-const big = { fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }
-const heading = { fontSize: 15, fontWeight: 600, margin: '0 0 10px' }
 
 // Smoke's own tracker. Kept per day on the Smoke backend; a new day starts empty.
 // status is an index into STATUS. since is when the current work or break segment started (ms).
@@ -69,20 +67,20 @@ function LocalTracker() {
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div className="toolbar">
         {v.status === 0 && <button className="btn btn-primary" onClick={start}><Play /> Start day</button>}
         {v.status === 1 && <button className="btn btn-secondary" onClick={startBreak}><Coffee /> Start break</button>}
         {v.status === 2 && <button className="btn btn-primary" onClick={resume}><Play /> End break</button>}
         {(v.status === 1 || v.status === 2) && <button className="btn btn-secondary" onClick={end}><Square /> End day</button>}
         {v.status === 3 && <button className="btn btn-primary" onClick={resumeDay}><Play /> Resume day</button>}
       </div>
-      <div style={grid}>
-        <div style={card}><div className="text-secondary">Status</div><div style={{ ...big, color }}>{label}</div></div>
-        <div style={card}><div className="text-secondary">Worked today</div><div style={big}>{hms(work)}</div></div>
-        <div style={card}><div className="text-secondary">Breaks ({v.breaks})</div><div style={big}>{hms(brk)}</div></div>
-        <div style={card}>
+      <div className="card-grid">
+        <div className="card stat-card"><div className="text-secondary">Status</div><div className="stat-lg" style={{ color }}>{label}</div></div>
+        <div className="card stat-card"><div className="text-secondary">Worked today</div><div className="stat-lg">{hms(work)}</div></div>
+        <div className="card stat-card"><div className="text-secondary">Breaks ({v.breaks})</div><div className="stat-lg">{hms(brk)}</div></div>
+        <div className="card stat-card">
           <div className="text-secondary">Day started</div>
-          <div style={big}>{v.dayStart ? clock(v.dayStart) : '—'}</div>
+          <div className="stat-lg">{v.dayStart ? clock(v.dayStart) : '—'}</div>
           {v.dayEnd ? <div className="text-secondary">ended {clock(v.dayEnd)}</div> : null}
         </div>
       </div>
@@ -104,8 +102,8 @@ function RunningCounters({ snap, fetchedAt }) {
   const brk = snap.totalBreakSeconds + (snap.status === 2 ? since : 0)
   return (
     <>
-      <div style={card}><div className="text-secondary">Worked today</div><div style={big}>{hms(work)}</div></div>
-      <div style={card}><div className="text-secondary">Breaks ({snap.breakCount})</div><div style={big}>{hms(brk)}</div></div>
+      <div className="card stat-card"><div className="text-secondary">Worked today</div><div className="stat-lg">{hms(work)}</div></div>
+      <div className="card stat-card"><div className="text-secondary">Breaks ({snap.breakCount})</div><div className="stat-lg">{hms(brk)}</div></div>
     </>
   )
 }
@@ -122,8 +120,8 @@ function ExternalStatus() {
     .catch((e) => setError(e.message))
 
   // Runs one of the site's buttons. The site's own confirmation is repeated for ending the day.
-  const act = (action) => {
-    if (action === 'EndDay' && !confirm('Are you sure you want to end your day?\n\nOnce ended, you will not be able to add more time today.')) return
+  const act = async (action) => {
+    if (action === 'EndDay' && !(await askConfirm('Are you sure you want to end your day?\n\nOnce ended, you will not be able to add more time today.', { action: 'End day' }))) return
     run(async () => {
       const r = await timeTrackerApi.act(action)
       setSnap(r.snapshot); setFetchedAt(Date.now()); setError('')
@@ -138,11 +136,11 @@ function ExternalStatus() {
 
   if (!snap && !error) return <Loading label="time tracker site" />
 
-  const [label, color] = snap ? STATUS[snap.status] || ['Unknown', '#6b7280'] : []
+  const [label, color] = snap ? STATUS[snap.status] || ['Unknown', 'var(--text-secondary)'] : []
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div className="toolbar">
         {snap && <>
           <button className="btn btn-primary" onClick={() => act('StartDay')} disabled={busy || snap.status !== 0}><Play /> Start day</button>
           <button className="btn btn-secondary" onClick={() => act('StartBreak')} disabled={busy || snap.status !== 1}><Coffee /> Start break</button>
@@ -150,16 +148,16 @@ function ExternalStatus() {
           <button className="btn btn-secondary" onClick={() => act('EndDay')} disabled={busy || (snap.status !== 1 && snap.status !== 2)}><Square /> End day</button>
         </>}
         <button className="btn btn-secondary" onClick={() => run(load)} disabled={busy}><RefreshCw /> Refresh</button>
-        <button className="btn btn-secondary" onClick={() => window.open('https://timetracker.npgnasr.com/Time')}><ExternalLink /> Open site</button>
+        <button className="btn btn-secondary" onClick={() => window.open('https://timetracker.example.com/Time')}><ExternalLink /> Open site</button>
       </div>
-      {error && <p style={{ color: '#dc2626' }}>{error}</p>}
+      <ErrorText message={error} />
       {snap && (
-        <div style={grid}>
-          <div style={card}><div className="text-secondary">Status</div><div style={{ ...big, color }}>{label}</div></div>
+        <div className="card-grid">
+          <div className="card stat-card"><div className="text-secondary">Status</div><div className="stat-lg" style={{ color }}>{label}</div></div>
           <RunningCounters snap={snap} fetchedAt={fetchedAt} />
-          <div style={card}>
+          <div className="card stat-card">
             <div className="text-secondary">Day started</div>
-            <div style={big}>{snap.dayStartUtc ? new Date(utc(snap.dayStartUtc)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
+            <div className="stat-lg">{snap.dayStartUtc ? new Date(utc(snap.dayStartUtc)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
             {snap.dayEndUtc && <div className="text-secondary">ended {new Date(utc(snap.dayEndUtc)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>}
           </div>
         </div>
@@ -172,11 +170,11 @@ export default function TimeTracker() {
   return (
     <PageShell title="Time" subtitle="Track your day in Smoke. Connect a Time Tracker account to see that site here too.">
       <section style={{ marginBottom: 28 }}>
-        <h2 style={heading}>Smoke</h2>
+        <h2 className="card-title">Smoke</h2>
         <LocalTracker />
       </section>
       <section>
-        <h2 style={heading}>Time Tracker site</h2>
+        <h2 className="card-title">Time Tracker site</h2>
         <ExternalStatus />
       </section>
     </PageShell>
