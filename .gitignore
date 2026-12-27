@@ -362,3 +362,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# The MCP server at the repo root keeps what it writes here.
+mcp-data/
