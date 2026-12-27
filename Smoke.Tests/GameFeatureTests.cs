@@ -169,6 +169,20 @@ public sealed class GameFeatureTests
     }
 
     [Fact]
+    public async Task A_player_the_page_reports_as_out_ends_a_race_nobody_else_is_in()
+    {
+        var host = await StartedRaceAsync("easy");
+        // Through the controller, because the page's report once lost its "failed" there.
+        var report = JsonSerializer.Deserialize<Smoke.Web.Controllers.RaceProgressRequest>(
+            """{"revealed":5,"safe":71,"hits":4,"finished":false,"failed":true,"elapsedMs":3000,"score":43000}""", JsonSerializerOptions.Web)!;
+        await new Smoke.Web.Controllers.GameController(host).Progress(report);
+
+        var race = State(host).GetProperty("race");
+        Assert.True(race.GetProperty("players")[0].GetProperty("progress").GetProperty("failed").GetBoolean());
+        Assert.True(race.GetProperty("ended").GetBoolean());
+    }
+
+    [Fact]
     public async Task Reporting_progress_outside_a_race_is_rejected()
     {
         var host = NewGame("Alice");

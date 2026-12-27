@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 import Dialog from '../components/Dialog.jsx'
 
 const fileName = (p) => p.split(/[\\/]/).pop()
@@ -356,6 +357,7 @@ function FormField({ pin, value, ctx, onPatch, onRemove, compact, busy }) {
 
 export default function JsonViewer() {
   const [links, setLinks] = useState(null)
+  const [linksError, setLinksError] = useState('')
   const [active, setActive] = useState(null)
   const [data, setData] = useState(undefined)
   const [newPath, setNewPath] = useState('')
@@ -376,9 +378,8 @@ export default function JsonViewer() {
   const view = (active && views[active]) || DEFAULT_VIEW
   const setView = (patch) => active && setViews((v) => ({ ...v, [active]: { ...(v[active] || DEFAULT_VIEW), ...patch } }))
 
-  useEffect(() => {
-    jsonApi.links().then((r) => setLinks(r.links)).catch((e) => toast(e.message, 'error'))
-  }, [toast])
+  const loadLinks = () => jsonApi.links().then((r) => { setLinks(r.links); setLinksError('') }).catch((e) => setLinksError(e.message))
+  useEffect(() => { loadLinks() }, [])
 
   useEffect(() => {
     setSelected(null)
@@ -469,7 +470,7 @@ export default function JsonViewer() {
   }, [data, q, v, view.shape, view.off, view.depth, anchor, depth])
   const rows = useMemo(() => collectOwn(tree), [tree])
 
-  if (links === null) return <Loading label="files" />
+  if (links === null) return <PagePending title="JSON" label="your files" error={linksError} onRetry={loadLinks} />
 
   const ready = active && data !== undefined
   const leafAt = (path) => {

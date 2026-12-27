@@ -1,4 +1,4 @@
-import { Home as HomeIcon, CreditCard, Cpu, Gamepad2, Joystick, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, FileText, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, FolderInput, Gauge, Sunrise, LayoutGrid, GitMerge, HardDrive, Activity } from 'lucide-react'
+import { Home as HomeIcon, CreditCard, Bomb, ChessKnight, CircleDot, Cpu, Ship, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, FileText, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, FolderInput, Gauge, Sunrise, LayoutGrid, GitMerge, HardDrive, Activity } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators; "System" holds
@@ -52,8 +52,10 @@ const baseGroups = [
   {
     label: 'Games',
     links: [
-      { to: '/game', label: 'Minesweeper', icon: Gamepad2 },
-      { to: '/games', label: 'LAN games', icon: Joystick },
+      { to: '/game', label: 'Minesweeper', icon: Bomb },
+      { to: '/chess', label: 'Chess', icon: ChessKnight },
+      { to: '/battleship', label: 'Battleship', icon: Ship },
+      { to: '/connectfour', label: 'Connect Four', icon: CircleDot },
     ],
   },
   {

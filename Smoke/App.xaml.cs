@@ -115,6 +115,9 @@ public partial class App : System.Windows.Application
     /// </summary>
     private static void ApplyPendingRestore()
     {
+        // Everything here writes with the file only: the restore renames the very folder the workspace database sits in,
+        // and a connection opened here would hold it.
+
         // A restore renames the workspace folders aside before the copy is written back into them, so a process killed or
         // the PC losing power in between leaves a workspace folder missing with its data in a .before-restore-* folder
         // beside it. That is repaired first, before another restore is attempted, so a half-empty workspace can never be

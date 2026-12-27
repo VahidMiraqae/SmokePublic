@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw, ExternalLink } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
+import ErrorText from '../components/ErrorText.jsx'
 import { gitlabApi } from '../api.js'
 
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 const row = { display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)', minWidth: 0 }
 
 // One merge request. The title opens it in GitLab.
@@ -33,7 +33,7 @@ function Section({ title, total, items, query }) {
   const q = query.trim().toLowerCase()
   const shown = q ? items.filter((mr) => [mr.title, mr.project, mr.author, mr.targetBranch].some((v) => v.toLowerCase().includes(q))) : items
   return (
-    <div style={{ ...card, marginBottom: 12 }}>
+    <div className="card block mb-16">
       <div style={{ fontWeight: 500, marginBottom: 4 }}>{title} ({q ? `${shown.length} of ${total}` : total})</div>
       {shown.length === 0 && <p className="text-secondary" style={{ margin: '8px 0' }}>{items.length === 0 ? 'None.' : 'No matches.'}</p>}
       {shown.map((mr) => <MergeRequestRow key={mr.id} mr={mr} />)}
@@ -70,7 +70,7 @@ export default function GitLab() {
   return (
     <PageShell title="GitLab" subtitle="Open merge requests. The token is read from the Vault entry named GitLab."
       actions={<button className="btn btn-secondary" onClick={load} disabled={busy}><RefreshCw /> Refresh</button>}>
-      {error && <p style={{ color: '#dc2626' }}>{error}</p>}
+      <ErrorText message={error} />
       {data && (
         <>
           <input className="input" placeholder="Filter by title, project, author or branch" value={query}

@@ -8,6 +8,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
 import { storageApi } from '../api.js'
+import { askConfirm } from '../lib/confirm.js'
 
 // What is using the disk, in the folders that grow without anyone noticing, with a button for the ones that are
 // safe to empty and an honest size for the ones that are not. The size a folder shows is measured sharing-aware:
@@ -53,8 +54,8 @@ export default function Disk() {
     toast('Sizes measured again.', 'success')
   })
 
-  const empty = (target) => {
-    if (!confirm(`Empty ${target.title}?\n\n${target.path}\n\nIt holds ${size(target.bytes)}. Anything Windows or a program still needs it downloads again.`)) return
+  const empty = async (target) => {
+    if (!(await askConfirm(`Empty ${target.title}?\n\n${target.path}\n\nIt holds ${size(target.bytes)}. Anything Windows or a program still needs it downloads again.`, { action: 'Empty' }))) return
     run(async () => {
       const result = await storageApi.empty(target.key)
       toast(`${target.title}: ${size(result.freedBytes)} freed.`, result.freedBytes > 0 ? 'success' : 'info')
@@ -98,7 +99,7 @@ export default function Disk() {
                     <strong>{volume.name}</strong>{' '}
                     <span className="text-secondary">{volume.label || volume.kind}{volume.fileSystem ? ` · ${volume.fileSystem}` : ''}</span>
                   </span>
-                  <span className="text-secondary" style={{ fontSize: 12 }}>
+                  <span className="list-sub">
                     {size(volume.freeBytes)} free of {size(volume.totalBytes)}
                   </span>
                 </div>
@@ -115,15 +116,15 @@ export default function Disk() {
                   key={target.key}
                   actionsAlways
                   leading={
-                    <div style={{ minWidth: 0 }}>
+                    <div className="row-text">
                       <div style={{ fontWeight: 500 }}>
                         {target.title}{' '}
                         <span className="text-secondary" style={{ fontWeight: 400 }}>{size(target.bytes)}</span>
-                        {target.shared && <span className="text-secondary" style={{ fontSize: 12 }}> · shared, not real space</span>}
-                        {!target.complete && <span className="text-secondary" style={{ fontSize: 12 }}> · still counting</span>}
+                        {target.shared && <span className="list-sub"> · shared, not real space</span>}
+                        {!target.complete && <span className="list-sub"> · still counting</span>}
                       </div>
-                      <div className="text-secondary" style={{ fontSize: 12 }}>{target.path}</div>
-                      <div className="text-secondary" style={{ fontSize: 12 }}>
+                      <div className="list-sub">{target.path}</div>
+                      <div className="list-sub">
                         {target.what}{target.note ? ` ${target.note}` : ''}
                       </div>
                     </div>
@@ -133,7 +134,7 @@ export default function Disk() {
                       <Trash2 /> Empty
                     </button>
                   ) : (
-                    <span className="text-secondary" style={{ fontSize: 12 }}>Windows owns it</span>
+                    <span className="list-sub">Windows owns it</span>
                   )}
                 />
               ))}
@@ -147,7 +148,7 @@ export default function Disk() {
                 onClick={() => open(browse?.parent ?? 'C:\\')}>
                 <ChevronLeft /> Up
               </button>
-              <span className="text-secondary" style={{ fontSize: 12 }}>{browse?.path ?? browsePath}</span>
+              <span className="list-sub">{browse?.path ?? browsePath}</span>
             </div>
             {!browse && <p className="text-secondary">Pick a folder to see which of its subfolders is taking the room.</p>}
             {browse && browse.items.length === 0 && <p className="text-secondary">Nothing but files here.</p>}
@@ -162,14 +163,14 @@ export default function Disk() {
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="flex gap-6 items-center" style={{ justifyContent: 'space-between' }}>
                           <span style={{ fontWeight: 500 }}>{item.name}</span>
-                          <span className="text-secondary" style={{ fontSize: 12 }}>
+                          <span className="list-sub">
                             {size(item.bytes)}{item.shared ? ' · shared' : ''}{!item.complete ? ' · still counting' : ''}
                           </span>
                         </div>
                         <Bar used={item.bytes} total={browse.items[0].bytes} />
                       </div>
                     }
-                    actions={<button className="btn btn-ghost btn-sm btn-icon" onClick={(e) => { e.stopPropagation(); open(item.path) }}><FolderOpen /></button>}
+                    actions={<button className="btn btn-ghost btn-sm btn-icon" title={`Open ${item.name}`} onClick={(e) => { e.stopPropagation(); open(item.path) }}><FolderOpen /></button>}
                   />
                 ))}
               </div>
@@ -188,9 +189,9 @@ export default function Disk() {
                   <ListRow
                     key={change.id}
                     leading={
-                      <div style={{ minWidth: 0 }}>
+                      <div className="row-text">
                         <div>{change.what}</div>
-                        <div className="text-secondary" style={{ fontSize: 12 }}>{fmtDateTime(change.at)} · {change.detail}</div>
+                        <div className="list-sub">{fmtDateTime(change.at)} · {change.detail}</div>
                       </div>
                     }
                   />

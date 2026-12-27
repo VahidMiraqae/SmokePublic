@@ -27,8 +27,15 @@ public sealed class WebHost : IAsyncDisposable
     public const int Port = 5253;
     public const string BaseUrl = "http://127.0.0.1:5253";
 
+    private readonly bool _localOnly;
     private WebApplication? _app;
     private CancellationTokenSource? _retryCts;
+
+    /// <param name="localOnly">
+    /// Listens on this computer only: no LAN address and no peer discovery. For running the server on its own during
+    /// development (together with SMOKE_DATA_ROOT) without announcing it to the network.
+    /// </param>
+    public WebHost(bool localOnly = false) => _localOnly = localOnly;
 
     public async Task StartAsync()
     {
@@ -40,7 +47,8 @@ public sealed class WebHost : IAsyncDisposable
 
         builder.Logging.ClearProviders();
 
-        builder.WebHost.UseUrls(BaseUrl, "http://0.0.0.0:5253");
+        if (_localOnly) builder.WebHost.UseUrls(BaseUrl);
+        else builder.WebHost.UseUrls(BaseUrl, "http://0.0.0.0:5253");
 
         builder.Services.AddSingleton<HosterManager>();
         builder.Services.AddSingleton<JiraManager>();
@@ -144,7 +152,8 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddHostedService<Smoke.Services.WorkspaceSnapshot>();
 
         builder.Services.AddControllers()
-            .AddApplicationPart(typeof(ToastController).Assembly);
+            .AddApplicationPart(typeof(ToastController).Assembly)
+            .AddApiErrors();
 
         _app = builder.Build();
 
@@ -177,18 +186,20 @@ public sealed class WebHost : IAsyncDisposable
             await next();
         });
         _app.UseSmokeTokenAuth();
+        _app.UseApiErrors();
 
         // The games hub is local: the token middleware lets a loopback page through and refuses a network POST,
         // so another computer cannot play this computer's games. See SmokeTokenAuthMiddleware.
         _app.MapHub<Smoke.Games.Web.GameHub>("/hub");
         _app.MapControllers();
+        _app.MapUnknownApi();
         _app.MapFallbackToFile("index.html");
 
         await _app.StartAsync();
 
         // Announce this instance on the LAN only when its peer listener is up; the Messages page shows any error.
         var peerServer = _app.Services.GetRequiredService<Smoke.Peers.PeerServer>();
-        if (await peerServer.StartAsync() is null)
+        if (!_localOnly && await peerServer.StartAsync() is null)
             _app.Services.GetRequiredService<Smoke.Peers.PeerDiscovery>().Start(Smoke.Peers.PeerServer.Port);
 
         // Resend failed messages once their receiver is online again.

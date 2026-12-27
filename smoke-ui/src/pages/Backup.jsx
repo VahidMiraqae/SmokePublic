@@ -3,6 +3,7 @@ import { Download, Upload } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import { absoluteUrl, backends, dataApi, syncApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
+import { askConfirm } from '../lib/confirm.js'
 
 const when = (t) => (t ? new Date(t).toLocaleString() : 'never')
 
@@ -63,11 +64,11 @@ export default function Backup() {
   const wanted = useRef(null)
   const saves = useRef(Promise.resolve())
 
-  const toggleSection = (key) => {
+  const toggleSection = async (key) => {
     const current = wanted.current ?? sync.sections
     const on = current.includes(key)
     if (!on && sync.available.find(s => s.key === key)?.sensitive
-      && !window.confirm('This section holds passwords or card details. They are stored in your private GitHub repository, encrypted only if you set a passphrase. Sync it anyway?')) return
+      && !(await askConfirm('This section holds passwords or card details. They are stored in your private GitHub repository, encrypted only if you set a passphrase. Sync it anyway?', { action: 'Sync it' }))) return
     const next = on ? current.filter(s => s !== key) : [...current, key]
     wanted.current = next
     // Show the choice at once and keep the other boxes usable; the server answers after saving the choice.
@@ -93,15 +94,15 @@ export default function Backup() {
     return syncApi.status()
   }, 'Passphrase saved')
 
-  const resetEncryption = () => {
-    if (!window.confirm('Reset encryption on this PC? Synced data is written as plain text from now on, unless you set a passphrase again.')) return
+  const resetEncryption = async () => {
+    if (!(await askConfirm('Reset encryption on this PC? Synced data is written as plain text from now on, unless you set a passphrase again.', { action: 'Reset encryption' }))) return
     runSync(syncApi.forgetEncryption, 'Encryption reset')
   }
 
   const connect = (target, login) => runSync(() => syncApi.connect(target), `Connected as ${login}`)
 
-  const disconnect = () => {
-    if (!window.confirm(`Disconnect ${sync.login}? Syncing stops on this PC. Nothing is deleted on GitHub.`)) return
+  const disconnect = async () => {
+    if (!(await askConfirm(`Disconnect ${sync.login}? Syncing stops on this PC. Nothing is deleted on GitHub.`, { action: 'Disconnect' }))) return
     runSync(syncApi.disconnect, 'Disconnected')
   }
 
@@ -127,8 +128,8 @@ export default function Backup() {
 
   // A restore cannot happen while Smoke is running: it replaces the data the app holds open. So it is armed for the
   // next start, and Smoke restarts itself.
-  const restore = (c) => {
-    if (!window.confirm(`Restore the copy from ${when(c.takenAtUtc)}? Smoke replaces this workspace's data with that copy, keeps the data it replaces in a folder beside it, and restarts.`)) return
+  const restore = async (c) => {
+    if (!(await askConfirm(`Restore the copy from ${when(c.takenAtUtc)}? Smoke replaces this workspace's data with that copy, keeps the data it replaces in a folder beside it, and restarts.`, { action: 'Restore and restart' }))) return
     setBusy(true)
     dataApi.restoreSnapshot(c.folder)
       .then(() => toast('Smoke is restarting to restore that copy.', 'success'))

@@ -1,74 +1,84 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, Pause, Pin, PinOff, Play, Search, Trash2 } from 'lucide-react'
+import { Clipboard as ClipboardIcon, Copy, Pause, Pin, PinOff, Play, Trash2 } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
-import Loading from '../components/Loading.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import ErrorText from '../components/ErrorText.jsx'
+import PagePending from '../components/PagePending.jsx'
+import SearchField from '../components/SearchField.jsx'
 import { clipboardApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useCopy } from '../lib/useCopy.js'
+import { fmtUtc } from '../lib/dateFmt.js'
+import { askConfirm } from '../lib/confirm.js'
 
 export default function Clipboard() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
+  const copy = useCopy()
   const [state, setState] = useState(null)
+  const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const sent = useRef(0)     // number of the newest request sent
   const shownId = useRef(0)  // number of the newest response on screen
-  const failing = useRef(false)
   // Only a response newer than the one on screen is shown, so a slow poll cannot bring back an older list.
   const show = (id) => (r) => { if (id > shownId.current) { shownId.current = id; setState(r) } }
+  // The error stays on the page while the backend is down, instead of a message every 3 seconds.
+  const load = () => {
+    const id = ++sent.current
+    return clipboardApi.list().then((r) => { setError(''); show(id)(r) }, (e) => setError(e.message))
+  }
   useEffect(() => {
-    const load = () => {
-      const id = ++sent.current
-      clipboardApi.list().then((r) => { failing.current = false; show(id)(r) }, (e) => {
-        if (!failing.current) toast(e.message, 'error') // once while the backend is down, not every 3 seconds
-        failing.current = true
-      })
-    }
     load()
     // Skip ticks while the page is hidden; the next visible tick catches up.
     const i = setInterval(() => { if (document.visibilityState !== 'hidden') load() }, 3000)
     return () => clearInterval(i)
-  }, [toast])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!state) return <Loading label="clipboard" />
+  if (!state) return <PagePending title="Clipboard" label="the clipboard history" error={error} onRetry={load} />
   const needle = q.trim().toLowerCase()
   const shown = state.items.filter((c) => !needle || c.text.toLowerCase().includes(needle))
   const act = (fn) => { const id = ++sent.current; return run(fn, { onSuccess: show(id) }) }
-  const remove = (c) => {
-    if (!confirm('Delete this clipboard entry? This cannot be undone.')) return
+  const remove = async (c) => {
+    if (!(await askConfirm('Delete this clipboard entry? This cannot be undone.', { action: 'Delete' }))) return
     act(() => clipboardApi.remove(c.id))
   }
-  const clearUnpinned = () => {
+  const clearUnpinned = async () => {
     const n = state.items.filter((c) => !c.pinned).length
     const hidden = needle ? ' This includes entries hidden by the search.' : ''
-    if (!confirm(`Delete ${n} unpinned ${n === 1 ? 'entry' : 'entries'}?${hidden} Pinned entries are kept. This cannot be undone.`)) return
+    if (!(await askConfirm(`Delete ${n} unpinned ${n === 1 ? 'entry' : 'entries'}?${hidden} Pinned entries are kept. This cannot be undone.`, { action: 'Delete' }))) return
     act(() => clipboardApi.clear())
   }
 
   return (
-    <PageShell title="Clipboard" subtitle="Text you copied while Smoke was running. Latest 200, up to 20,000 characters each; unpinned entries go after 24 hours. Encrypted on this PC. Password-manager, Vault and message-window copies are not kept."
+    <PageShell title="Clipboard" subtitle="The last 200 texts you copied, encrypted on this PC. Unpinned entries go after 24 hours; passwords from the Vault or a password manager are never kept."
       actions={<>
         <button className="btn btn-secondary" onClick={() => act(() => clipboardApi.pause(!state.paused))} disabled={busy}>
           {state.paused ? <><Play /> Resume capture</> : <><Pause /> Pause capture</>}
         </button>
         <button className="btn btn-secondary" onClick={clearUnpinned} disabled={busy || !state.items.some((c) => !c.pinned)}>Clear unpinned</button>
       </>}>
-      <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
-        <Search size={16} />
-        <input className="input" style={{ flex: 1 }} placeholder="Search clipboard history" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      {shown.map((c) => (
-        <div key={c.id} className="flex gap-8 items-center" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: 'monospace', fontSize: 12, maxHeight: 54, overflow: 'hidden', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{c.text}</div>
-            <div className="text-secondary" style={{ fontSize: 11 }}>{new Date(c.timeUtc + (c.timeUtc.endsWith('Z') ? '' : 'Z')).toLocaleString()}</div>
+      <ErrorText message={error} prefix="Not up to date: " />
+      <div className="toolbar"><SearchField value={q} onChange={setQ} label="Search clipboard history" /></div>
+      <div className="list">
+        {shown.map((c) => (
+          <div key={c.id} className="list-row">
+            <div className="flex-1">
+              <div className="clip-text mono">{c.text}</div>
+              <div className="list-sub">{fmtUtc(c.timeUtc)}</div>
+            </div>
+            <div className="row-actions always">
+              <button className="btn btn-ghost btn-sm btn-icon" title="Copy" aria-label="Copy" onClick={() => copy(c.text)}><Copy /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title={c.pinned ? 'Unpin' : 'Pin'} aria-label={c.pinned ? 'Unpin' : 'Pin'} aria-pressed={c.pinned}
+                onClick={() => act(() => clipboardApi.pin(c.id))} disabled={busy}>{c.pinned ? <PinOff /> : <Pin />}</button>
+              <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" aria-label="Delete" onClick={() => remove(c)} disabled={busy}><Trash2 /></button>
+            </div>
           </div>
-          <button className="btn btn-ghost btn-sm btn-icon" title="Copy" onClick={() => navigator.clipboard.writeText(c.text).then(() => toast('Copied', 'success'), (e) => toast(`Copy failed: ${e.message}`, 'error'))}><Copy /></button>
-          <button className="btn btn-ghost btn-sm btn-icon" title={c.pinned ? 'Unpin' : 'Pin'} onClick={() => act(() => clipboardApi.pin(c.id))} disabled={busy}>{c.pinned ? <PinOff /> : <Pin />}</button>
-          <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => remove(c)} disabled={busy}><Trash2 /></button>
-        </div>
-      ))}
-      {shown.length === 0 && <p className="text-secondary">{needle ? 'No matches.' : 'Nothing captured yet. Copy some text.'}</p>}
+        ))}
+      </div>
+      {shown.length === 0 && (needle
+        ? <EmptyState title="No matches" />
+        : <EmptyState icon={ClipboardIcon} title="Nothing captured yet">{state.paused ? 'Capture is paused. Resume it to keep what you copy.' : 'Copy some text and it appears here.'}</EmptyState>)}
     </PageShell>
   )
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { GameSide } from './GameSide.jsx'
 
 const COLUMNS = [0, 1, 2, 3, 4, 5, 6]
 const ROWS_FROM_TOP = [5, 4, 3, 2, 1, 0]
@@ -15,9 +15,8 @@ function headline(game) {
   return game.myTurn ? 'Your turn: choose a column' : `Waiting for ${opponent}`
 }
 
-export function FourScreen({ game, kind, myName, canRematch, call, onLobby }) {
-  const [confirmResign, setConfirmResign] = useState(false)
-  const over = game.reason !== null
+export function FourScreen({ game, myName, play, controls }) {
+  const { over } = controls
   const mine = game.playsFirst ? 'red' : 'yellow'
   const theirs = game.playsFirst ? 'yellow' : 'red'
 
@@ -34,7 +33,7 @@ export function FourScreen({ game, kind, myName, canRematch, call, onLobby }) {
   )
 
   return (
-    <main className="gm-game">
+    <div className="gm-game">
       <div className="gm-four">
         <div className="gm-players">
           {player(myName, mine, game.myTurn)}
@@ -50,7 +49,7 @@ export function FourScreen({ game, kind, myName, canRematch, call, onLobby }) {
                 className={`gm-column gm-${mine}`}
                 disabled={!game.openColumns.includes(column)}
                 aria-label={`Column ${column + 1}: ${stack.length === 0 ? 'empty' : `from the bottom ${stack.join(', ')}`}`}
-                onClick={() => void call(kind === 'lan' ? 'LanDrop' : 'FourDrop', column)}
+                onClick={() => play('Drop', column)}
               >
                 {ROWS_FROM_TOP.map((row) => {
                   const color = stack[row]
@@ -69,43 +68,9 @@ export function FourScreen({ game, kind, myName, canRematch, call, onLobby }) {
         </div>
       </div>
 
-      <aside className="gm-side">
-        <h2 role="status" className={`gm-headline${game.connectionLost ? ' gm-warn' : ''}`}>{headline(game)}</h2>
+      <GameSide headline={headline(game)} game={game} controls={controls}>
         {latest !== undefined && !over && <p className="gm-hint">Last disc: column {latest + 1}.</p>}
-
-        <div className="gm-actions">
-          {kind === 'solo' && <button type="button" className="btn btn-secondary" disabled={!game.canUndo} onClick={() => void call('FourUndo')}>Take back</button>}
-          {!over && !confirmResign && (
-            <button type="button" className="btn btn-secondary" onClick={() => setConfirmResign(true)}>{game.connectionLost ? 'Give up this game' : 'Resign'}</button>
-          )}
-          {!over && confirmResign && (
-            <div className="gm-row">
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  setConfirmResign(false)
-                  void call(kind === 'solo' ? 'FourResign' : game.connectionLost ? 'LanLeave' : 'LanResign')
-                }}
-              >
-                {game.connectionLost ? 'End without a winner' : 'Resign the game'}
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setConfirmResign(false)}>Keep playing</button>
-            </div>
-          )}
-          {over && kind === 'solo' && (
-            <button type="button" className="btn btn-primary" onClick={() => void call('FourStart', game.playsFirst ? 'black' : 'white', game.level)}>
-              Play again, {game.playsFirst ? 'computer starts' : 'you start'}
-            </button>
-          )}
-          {over && kind === 'lan' && canRematch && (
-            <button type="button" className="btn btn-primary" onClick={() => void call('Challenge', game.opponentId, 'connectfour', game.playsFirst ? 'black' : 'white')}>
-              Challenge again, {game.playsFirst ? 'they start' : 'you start'}
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost" onClick={onLobby}>Back to lobby</button>
-        </div>
-      </aside>
-    </main>
+      </GameSide>
+    </div>
   )
 }

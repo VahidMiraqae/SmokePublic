@@ -7,14 +7,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Smoke.Git.Models;
 using Smoke.Git.Services;
-using Svm.Common.GitInCSharp;
-using Svm.Common.WinCmd;
+using Smoke.Common.GitInCSharp;
+using Smoke.Common.WinCmd;
 
 namespace Smoke.Git.Core;
 
 /// <summary>
 /// Headless port of GitMyWay's git section (GitRepoVm + GitRepoVm.Commands + GitRepoCollectionVm).
-/// Owns one state entry per open repository tab, runs git through Svm.Common's GitRepo, and
+/// Owns one state entry per open repository tab, runs git through Smoke.Common's GitRepo, and
 /// exposes everything as plain data for the web UI. Free of any UI dependency.
 /// </summary>
 public class GitManager

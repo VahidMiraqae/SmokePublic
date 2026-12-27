@@ -6,6 +6,8 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
+import { askConfirm } from '../lib/confirm.js'
+import Field from '../components/Field.jsx'
 
 const STORAGE_KEY = 'smoke.smtp.form' // the form as it was left: stored with the workspace, so it is the same on another PC
 // Profiles live on the Smoke backend (data folder), not in the browser. The password is never part of a profile.
@@ -96,9 +98,9 @@ export default function Smtp() {
   const commitProfiles = (next) => { setProfiles(next); kvSet(PROFILES_KEY, next) }
   const chooseProfile = (id) => { setActiveId(id); kvSet(ACTIVE_KEY, id) }
 
-  function selectProfile(id) {
+  async function selectProfile(id) {
     if (id === (activeId || '')) return
-    if (dirty && !confirm(`Discard the unsaved changes to "${active.name}"?`)) return
+    if (dirty && !(await askConfirm(`Discard the unsaved changes to "${active.name}"?`, { action: 'Discard' }))) return
     if (!id) return chooseProfile(null) // keep the current form as an unsaved one
     const p = profiles.find((x) => x.id === id)
     if (!p) return
@@ -127,8 +129,8 @@ export default function Smtp() {
     setNameDialog(null)
   }
 
-  function removeProfile() {
-    if (!active || !confirm(`Delete the profile "${active.name}"? The form keeps its current values.`)) return
+  async function removeProfile() {
+    if (!active || !(await askConfirm(`Delete the profile "${active.name}"? The form keeps its current values.`, { action: 'Delete' }))) return
     commitProfiles(profiles.filter((p) => p.id !== active.id))
     chooseProfile(null)
   }
@@ -232,7 +234,7 @@ export default function Smtp() {
         }
       >
 
-      <div className="section">
+      <div className="form-section">
         <h2 className="section-title">Profile</h2>
         <div className="flex gap-6 items-center wrap">
           <select className="input" style={{ minWidth: 240 }} value={activeId || ''} onChange={(e) => selectProfile(e.target.value)}>
@@ -259,37 +261,26 @@ export default function Smtp() {
         <div className="hint">Profiles keep everything except the password, which you type again for each test.</div>
       </div>
 
-      <div className="section">
+      <div className="form-section">
         <h2 className="section-title">Server</h2>
-        <div className="grid-2">
-          <div className="field">
-            <label>Host</label>
-            <input {...text('host')} placeholder="smtp.example.com" autoFocus />
-          </div>
-          <div className="field">
-            <label>Port</label>
-            <input type="number" {...text('port')} />
-          </div>
-          <div className="field">
-            <label>Security</label>
+        <div className="form-grid">
+          <Field label="Host"><input {...text('host')} placeholder="smtp.example.com" autoFocus /></Field>
+          <Field label="Port"><input type="number" {...text('port')} /></Field>
+          <Field label="Security">
             <select {...text('security')}>
               <option value="starttls">STARTTLS</option>
               <option value="tls">SSL/TLS (implicit)</option>
               <option value="none">None</option>
             </select>
-          </div>
-          <div className="field">
-            <label>Minimum TLS version</label>
+          </Field>
+          <Field label="Minimum TLS version">
             <select {...text('minTls')} disabled={form.security === 'none'}>
               <option value="1.3">1.3</option>
               <option value="1.2">1.2</option>
               <option value="any">Any</option>
             </select>
-          </div>
-          <div className="field">
-            <label>Timeout (seconds)</label>
-            <input type="number" min="1" max="120" {...text('timeoutSeconds')} />
-          </div>
+          </Field>
+          <Field label="Timeout (seconds)"><input type="number" min="1" max="120" {...text('timeoutSeconds')} /></Field>
         </div>
         <div className="flex gap-6 wrap">
           {presets.map((p) => (
@@ -309,18 +300,15 @@ export default function Smtp() {
         </label>
       </div>
 
-      <div className="section">
+      <div className="form-section">
         <h2 className="section-title">
           <label className="flex gap-8 items-center">
             <input type="checkbox" {...check('authenticate')} /> Authenticate
           </label>
         </h2>
         {form.authenticate && (
-          <div className="grid-2">
-            <div className="field">
-              <label>Username</label>
-              <input {...text('username')} autoComplete="off" />
-            </div>
+          <div className="form-grid">
+            <Field label="Username"><input {...text('username')} autoComplete="off" /></Field>
             <div className="field">
               <label>Password</label>
               <div className="flex gap-6 items-center">
@@ -335,7 +323,7 @@ export default function Smtp() {
         )}
       </div>
 
-      <div className="section">
+      <div className="form-section">
         <h2 className="section-title">
           <label className="flex gap-8 items-center">
             <input type="checkbox" {...check('send')} /> Send a test message
@@ -344,24 +332,14 @@ export default function Smtp() {
         <div className="hint">Off: only connect, negotiate TLS and authenticate.</div>
         {form.send && (
           <>
-            <div className="grid-2 mt-8">
-              <div className="field">
-                <label>From</label>
+            <div className="form-grid mt-8">
+              <Field label="From">
                 <input {...text('from')} placeholder={form.authenticate && form.username.includes('@') ? form.username : 'me@example.com'} />
-              </div>
-              <div className="field">
-                <label>To</label>
-                <input {...text('to')} placeholder="you@example.com" />
-              </div>
+              </Field>
+              <Field label="To"><input {...text('to')} placeholder="you@example.com" /></Field>
             </div>
-            <div className="field">
-              <label>Subject</label>
-              <input {...text('subject')} />
-            </div>
-            <div className="field">
-              <label>Body</label>
-              <textarea rows={4} {...text('body')} />
-            </div>
+            <Field label="Subject"><input {...text('subject')} /></Field>
+            <Field label="Body"><textarea rows={4} {...text('body')} /></Field>
             <label className="flex gap-8 items-center">
               <input type="checkbox" {...check('htmlBody')} /> Body is HTML
             </label>
@@ -397,7 +375,7 @@ function ScanResults({ rows }) {
   const cancelled = rows.filter((r) => r.state === 'cancelled').length
   const ok = rows.filter((r) => r.state === 'ok').length
   return (
-    <div className="section">
+    <div className="form-section">
       <h2 className="section-title">All configurations ({done}/{rows.length} tested, {ok} working{cancelled > 0 && `, ${cancelled} cancelled`})</h2>
       <div className="list">
         {rows.map((r, i) => {
@@ -433,12 +411,12 @@ function Result({ result, onCopy }) {
   const tls = server?.tls
   const cert = tls?.certificate
   return (
-    <div className="section">
+    <div className="form-section">
       <h2 className="section-title flex gap-8 items-center">
         Result
         <button className="btn btn-ghost btn-sm" onClick={onCopy} title="Copy every step and reply as text"><Copy /> Copy report</button>
       </h2>
-      <p style={{ fontWeight: 600, color: result.success ? 'var(--success, #16a34a)' : 'var(--danger, #dc2626)' }}>
+      <p className={`list-title ${result.success ? 'text-success' : 'text-danger'}`}>
         {result.success ? 'Success' : 'Failed'} — {result.summary} ({result.durationMs} ms)
       </p>
       {result.diagnosis && <p>{result.diagnosis}</p>}

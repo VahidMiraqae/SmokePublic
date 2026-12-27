@@ -102,7 +102,7 @@ function LocationCard({ location, now, onChange, onRemove }) {
               </span>
               <span className="flex gap-8 items-center">
                 {p.alert && (
-                  <select className="input" style={{ width: 130, padding: '2px 6px', fontSize: 12 }}
+                  <select className="input" style={{ width: 130 }}
                     value={alerts[p.key] == null ? 'off' : String(alerts[p.key])}
                     onChange={(e) => setAlert(p.key, e.target.value)}>
                     <option value="off">Off</option>

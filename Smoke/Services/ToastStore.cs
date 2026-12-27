@@ -12,7 +12,7 @@ namespace Smoke.Services;
 public static class ToastStore
 {
     private static string Directory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Smoke.Data.DataFolders.Local,
         "AutomationService",
         "ToastMessages");
 

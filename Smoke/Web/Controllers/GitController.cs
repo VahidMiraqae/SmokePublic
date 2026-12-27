@@ -29,7 +29,7 @@ public class GitCommitIdRequest { public string Id { get; set; } = string.Empty;
 public class GitFilePathRequest { public string Id { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; }
 public class GitPushRequest { public string Id { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; public bool ForceWithLease { get; set; } public string Remote { get; set; } = "origin"; }
 public class GitResolveRequest { public string Id { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; public string? Side { get; set; } }
-public class GitInteractiveRebaseRequest { public string Id { get; set; } = string.Empty; public string BaseId { get; set; } = string.Empty; public Svm.Common.GitInCSharp.GitRepo.RebaseStep[] Steps { get; set; } = System.Array.Empty<Svm.Common.GitInCSharp.GitRepo.RebaseStep>(); }
+public class GitInteractiveRebaseRequest { public string Id { get; set; } = string.Empty; public string BaseId { get; set; } = string.Empty; public Smoke.Common.GitInCSharp.GitRepo.RebaseStep[] Steps { get; set; } = System.Array.Empty<Smoke.Common.GitInCSharp.GitRepo.RebaseStep>(); }
 public class GitWorktreeRequest { public string Id { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; public string Branch { get; set; } = string.Empty; }
 public class GitSyncRequest { public string Id { get; set; } = string.Empty; public string Remote { get; set; } = "origin"; }
 public class GitRemoteEditRequest { public string Id { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; public string? NewName { get; set; } public string? Url { get; set; } }

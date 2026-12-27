@@ -59,7 +59,7 @@ export default function ShareDialog({ item, module, onClose, onSent }) {
       <div className="field">
         <label>What they may do with it</label>
         {SHARE_MODES.map((m) => (
-          <label key={m.id} className="flex gap-6 items-center" style={{ marginBottom: 6 }}>
+          <label key={m.id} className="checkbox-label">
             <input type="radio" name="share-dialog-mode" value={m.id}
               checked={mode === m.id} onChange={() => setMode(m.id)} />
             <span><strong>{m.label}</strong> <span className="text-secondary">{m.hint}</span></span>

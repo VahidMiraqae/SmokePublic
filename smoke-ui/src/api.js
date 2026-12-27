@@ -38,8 +38,11 @@ export async function request(backend, url, options = {}) {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: res.statusText } }))
-    const error = new Error(err.error?.message || res.statusText)
+    // The contract is { error: { code, message } }; the top bar API, which outside scripts use, sends a plain string.
+    const message = typeof err.error === 'string' ? err.error : err.error?.message
+    const error = new Error(message || res.statusText || `The request failed (status ${res.status}).`)
     error.status = res.status
+    error.code = err.error?.code
     throw error
   }
   if (res.status === 204) return null
@@ -620,6 +623,11 @@ export const gitApi = {
 
 export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
+}
+
+// SSE endpoint for live handover output.
+export function handoverStreamPath() {
+  return `${backends.smoke.base}/api/handover/stream`
 }
 
 // Convenience: probe both backends.

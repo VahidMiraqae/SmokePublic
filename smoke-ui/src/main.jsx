@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
 import { PromptProvider } from './components/PromptDialog.jsx'
+import ConfirmDialog from './components/ConfirmDialog.jsx'
 import Layout from './components/Layout.jsx'
 import TopBarStrip from './components/TopBarStrip.jsx'
 import { initStore } from './lib/serverStore.js'
@@ -31,8 +32,8 @@ const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const MarkdownPreview = lazy(() => import('./pages/MarkdownPreview.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
 const Clocks = lazy(() => import('./pages/Clocks.jsx'))
-const Game = lazy(() => import('./pages/Game.jsx'))
-const Games = lazy(() => import('./pages/games/Games.jsx'))
+const Minesweeper = lazy(() => import('./pages/games/Minesweeper.jsx'))
+const GamePage = lazy(() => import('./pages/games/GamePage.jsx'))
 const Prayer = lazy(() => import('./pages/Prayer.jsx'))
 const Todos = lazy(() => import('./pages/Todos.jsx'))
 const HttpClient = lazy(() => import('./pages/HttpClient.jsx'))
@@ -117,9 +118,15 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             {/* Turns section */}
             <Route path="clocks" element={<Clocks />} />
-            <Route path="game" element={<Game />} />
-            <Route path="games" element={<Games />} />
             <Route path="prayer" element={<Prayer />} />
+
+            {/* Games. /games is the old address of the page that held all three. */}
+            <Route path="game" element={<Minesweeper />} />
+            <Route path="chess" element={<GamePage kind="chess" />} />
+            <Route path="battleship" element={<GamePage kind="battleship" />} />
+            <Route path="connectfour" element={<GamePage kind="connectfour" />} />
+            <Route path="games" element={<Navigate to="/chess" replace />} />
+
             <Route path="todos" element={<Todos />} />
             <Route path="http" element={<HttpClient />} />
             <Route path="timetracker" element={<TimeTracker />} />
@@ -157,6 +164,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        <ConfirmDialog />
         </PromptProvider>
       </ToastProvider>
     </BrowserRouter>

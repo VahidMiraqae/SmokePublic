@@ -11,6 +11,7 @@ import ActionButtons from '../../components/ActionButtons.jsx'
 import { fmtDateTime } from '../../lib/dateFmt.js'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import { flowLabel } from '../../lib/flow.js'
+import { askConfirm } from '../../lib/confirm.js'
 
 function resultLabel(status) {
   if (status === 'Success') return 'Succeeded'
@@ -62,14 +63,14 @@ export default function Workflows() {
   }
 
   async function handleDelete(id, name) {
-    if (!window.confirm(`Delete workflow "${name}"? Its run history goes with it.`)) return
+    if (!(await askConfirm(`Delete workflow "${name}"? Its run history goes with it.`, { action: 'Delete workflow' }))) return
     await run(() => managerApi.deleteJob(id), {
       onSuccess: () => { toast('Workflow deleted'); load() },
     })
   }
 
   if (loading) return <Loading label="workflows" />
-  if (error) return <ErrorText message={error} prefix="Failed to load: " />
+  if (error) return <ErrorText message={error} prefix="Failed to load: " onRetry={load} />
 
   return (
     <div>

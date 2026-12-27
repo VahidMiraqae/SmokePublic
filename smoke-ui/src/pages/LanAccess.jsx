@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
 import PageShell from '../components/PageShell.jsx'
-import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 import { useToast } from '../components/Toast.jsx'
+import { useResource } from '../lib/useResource.js'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { homeLink, navGroups } from '../sections.js'
 import { lanApi } from '../api.js'
@@ -18,20 +18,17 @@ const groups = [
 export default function LanAccess() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
-  const [checked, setChecked] = useState(null) // Set of section keys
+  // Set of section keys
+  const { data: checked, setData: setChecked, error, reload } = useResource(() => lanApi.get().then((r) => new Set(r.allowed)))
 
-  useEffect(() => {
-    lanApi.get().then((r) => setChecked(new Set(r.allowed))).catch((e) => toast(e.message, 'error'))
-  }, [toast])
+  if (!checked) return <PagePending title="LAN access" label="LAN access" error={error} onRetry={reload} />
 
-  if (!checked) return <Loading label="LAN access" />
-
-  const toggle = (key) => setChecked((prev) => {
-    const next = new Set(prev)
+  const toggle = (key) => {
+    const next = new Set(checked)
     if (next.has(key)) next.delete(key)
     else next.add(key)
-    return next
-  })
+    setChecked(next)
+  }
 
   return (
     <PageShell

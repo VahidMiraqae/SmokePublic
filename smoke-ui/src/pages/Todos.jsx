@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useState } from 'react'
-import { Plus, Bell } from 'lucide-react'
+import { Bell, ListChecks, Plus } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
+import EmptyState from '../components/EmptyState.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { trashApi } from '../api.js'
+import { usePollWhenVisible } from '../lib/usePolling.js'
 import ItemMenu from '../components/ItemMenu.jsx'
+import { askConfirm } from '../lib/confirm.js'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 const fmtDue = (d) => new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }
 
 export default function Todos() {
   const toast = useToast()
@@ -37,14 +38,16 @@ export default function Todos() {
   }
   // A move to another workspace takes the row out once the copy has landed, so it does not ask again.
   const remove = async (t, viaMove) => {
-    if (!viaMove && !confirm(`Move todo "${t.text}" to the trash?`)) return
+    if (!viaMove && !(await askConfirm(`Move todo "${t.text}" to the trash?`, { action: 'Move to trash' }))) return
     if (await toTrash([t])) mutate((all) => all.filter((x) => x.id !== t.id))
   }
   const clearCompleted = async () => {
     const completed = list.filter((t) => t.done)
     const n = completed.length
-    if (!confirm(`Move ${n} completed todo${n === 1 ? '' : 's'} to the trash?`)) return
-    if (await toTrash(completed)) mutate((all) => all.filter((t) => !t.done))
+    if (!(await askConfirm(`Move ${n} completed todo${n === 1 ? '' : 's'} to the trash?`, { action: 'Move to trash' }))) return
+    // Only what went to the trash is removed: a todo ticked meanwhile in another window is not in it.
+    const moved = new Set(completed.map((t) => t.id))
+    if (await toTrash(completed)) mutate((all) => all.filter((t) => !moved.has(t.id)))
   }
   const saveEdit = () => {
     const { id, text: newText, due: newDue } = edit
@@ -59,34 +62,40 @@ export default function Todos() {
   const byDue = (a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1
   const open = list.filter((t) => !t.done).sort(byDue)
   const done = list.filter((t) => t.done)
-  const now = Date.now()
+  // The clock moves on its own, so a todo turns overdue while the page is open.
+  const [now, setNow] = useState(Date.now)
+  usePollWhenVisible(() => setNow(Date.now()), 30000)
+
+  const overdue = (t) => !t.done && !!t.due && new Date(t.due).getTime() < now
 
   // A plain function rather than a component: a component declared here would remount on every render and lose focus while typing.
   const todoCard = (t) => edit?.id === t.id ? (
-    <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <input className="input" autoFocus value={edit.text} style={{ width: '100%' }}
+    <div className="card">
+      <input autoFocus aria-label="Todo" value={edit.text}
         onChange={(e) => setEdit({ ...edit, text: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEdit(null) }} />
-      <input className="input" type="datetime-local" style={{ width: '100%' }} value={edit.due} title="Reminder (optional)"
+      <input type="datetime-local" value={edit.due} title="Reminder (optional)" aria-label="Reminder"
         onChange={(e) => setEdit({ ...edit, due: e.target.value })} />
-      <div className="flex gap-6 items-center" style={{ marginTop: 'auto' }}>
+      <div className="flex gap-6 items-center">
         <button className="btn btn-primary btn-sm" onClick={saveEdit} disabled={!edit.text.trim()}>Save</button>
         <button className="btn btn-ghost btn-sm" onClick={() => setEdit(null)}>Cancel</button>
       </div>
     </div>
   ) : (
-    <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div className="flex gap-8" style={{ alignItems: 'flex-start' }}>
-        <input type="checkbox" checked={t.done} onChange={(e) => toggle(t, e.target.checked)} style={{ marginTop: 3 }} />
-        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', textDecoration: t.done ? 'line-through' : 'none', opacity: t.done ? 0.6 : 1 }}>{t.text}</span>
+    <div className="card">
+      <div className="flex gap-8 todo-line">
+        <label className={`todo-text${t.done ? ' done' : ''}`}>
+          <input type="checkbox" checked={t.done} onChange={(e) => toggle(t, e.target.checked)} />
+          <span>{t.text}</span>
+        </label>
         {/* The menu sits at the top right of the card, beside the text, as it does on a note or a shortcut. */}
         <ItemMenu item={{ kind: 'todo', id: t.id, title: t.text }}
           extra={[{ label: 'Edit', onClick: () => setEdit({ id: t.id, text: t.text, due: t.due || '' }) }]}
           onDelete={({ viaMove } = {}) => remove(t, viaMove)} />
       </div>
       {t.due && (
-        <span className="text-secondary" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: !t.done && new Date(t.due).getTime() < now ? 'var(--danger, #dc2626)' : undefined }}>
-          <Bell size={12} /> {fmtDue(t.due)}
+        <span className={`todo-due${overdue(t) ? ' text-danger' : ''}`}>
+          <Bell size={12} aria-hidden="true" /> {fmtDue(t.due)}{overdue(t) && ' · overdue'}
         </span>
       )}
     </div>
@@ -94,23 +103,23 @@ export default function Todos() {
 
   return (
     <PageShell title="Todos" subtitle="Tasks with optional reminders. A notification appears when one is due.">
-      <div className="flex gap-6 items-center" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
-        <input className="input" style={{ flex: 1, minWidth: 220 }} placeholder="New todo" value={text}
+      <div className="toolbar">
+        <input className="flex-1" style={{ minWidth: 220 }} placeholder="New todo" aria-label="New todo" value={text}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <input className="input" type="datetime-local" style={{ width: 210 }} value={due} onChange={(e) => setDue(e.target.value)} title="Reminder (optional)" />
+        <input type="datetime-local" aria-label="Reminder" style={{ width: 210 }} value={due} onChange={(e) => setDue(e.target.value)} title="Reminder (optional)" />
         <button className="btn btn-primary" onClick={add} disabled={!text.trim()}><Plus /> Add</button>
       </div>
-      <div style={grid}>
+      <div className="card-grid">
         {open.map((t) => <Fragment key={`${t.id}:${edit?.id === t.id ? 'edit' : 'view'}`}>{todoCard(t)}</Fragment>)}
       </div>
-      {open.length === 0 && <p className="text-secondary">Nothing to do.</p>}
+      {open.length === 0 && <EmptyState icon={ListChecks} title="Nothing to do">{done.length > 0 ? 'Everything is done.' : 'Type a todo above and press Enter. Give it a time to be reminded.'}</EmptyState>}
       {done.length > 0 && (
         <>
-          <div style={{ marginTop: 16 }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({done.length})</button>
+          <div className="mt-16">
+            <button className="btn btn-ghost btn-sm" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({done.length})</button>
             {showDone && <button className="btn btn-ghost btn-sm" onClick={clearCompleted}>Clear completed</button>}
           </div>
-          {showDone && <div style={{ ...grid, marginTop: 12 }}>{done.map((t) => <Fragment key={`${t.id}:${edit?.id === t.id ? 'edit' : 'view'}`}>{todoCard(t)}</Fragment>)}</div>}
+          {showDone && <div className="card-grid mt-8">{done.map((t) => <Fragment key={`${t.id}:${edit?.id === t.id ? 'edit' : 'view'}`}>{todoCard(t)}</Fragment>)}</div>}
         </>
       )}
     </PageShell>

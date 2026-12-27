@@ -7,11 +7,10 @@ import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import {
   DAY_NAMES, DEFAULT, USAGE_KEY as KEY, WINDOWS, analyse, fmt, hm, pad, toneColor, wholeUsage,
 } from '../lib/usagePlanner.js'
+import Field from '../components/Field.jsx'
 
 const REFRESH_MS = 30 * 1000
 
-const big = { fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
 const bar = { height: 8, borderRadius: 4, background: 'var(--border)', overflow: 'hidden' }
 const fill = (pct, color) => ({ width: `${pct}%`, height: '100%', background: color })
 
@@ -79,8 +78,8 @@ function WindowCard({ win, cfg, onChange, now, sched }) {
   const weekly = win.key === 'week'
   const set = (patch) => onChange({ ...cfg, ...patch })
   return (
-    <div style={card}>
-      <div style={{ fontWeight: 600, marginBottom: 10 }}>{win.label}</div>
+    <div className="card block">
+      <div className="card-title">{win.label}</div>
       {weekly && (
         <div className="field">
           <label>Resets on</label>
@@ -91,11 +90,10 @@ function WindowCard({ win, cfg, onChange, now, sched }) {
         <label title="Scroll over the hour or minute to change it.">Resets at</label>
         <TimeField value={cfg.time} now={now} onChange={(time) => set({ time })} />
       </div>
-      <div className="field">
-        <label>Used so far (%)</label>
+      <Field label="Used so far (%)">
         <input className="input" type="number" min="0" max="100" step="1" placeholder="e.g. 40" value={cfg.used}
           onChange={(e) => set({ used: e.target.value })} />
-      </div>
+      </Field>
       {a && a.tooFar && (
         <div className="text-secondary">
           {weekly
@@ -107,15 +105,15 @@ function WindowCard({ win, cfg, onChange, now, sched }) {
       {a && !a.tooFar && !a.noActive && (
         <>
           <div className="text-secondary">Resets {fmt(a.resetAt, now)}</div>
-          <div style={big}>{hm(a.left)}</div>
+          <div className="stat-lg">{hm(a.left)}</div>
           <div className="text-secondary" style={{ margin: '10px 0 4px' }}>Used {a.used}% · {a.remaining}% left</div>
           <div style={bar}><div style={fill(a.used, toneColor[a.status.tone])} /></div>
           <div className="text-secondary" style={{ margin: '10px 0 4px' }} title="Share of the window's active time that has passed. Idle days do not count.">On pace: {a.elapsedPct.toFixed(0)}%</div>
           <div style={{ ...bar, marginBottom: 12 }}><div style={fill(a.elapsedPct, 'var(--accent)')} /></div>
           <div className="text-secondary" title="Share of the allowance you can use per active hour, keeping the 10% reserve.">Per active hour</div>
-          <div style={{ ...big, fontSize: 22 }}>{a.perHour.toFixed(1)}%</div>
+          <div className="stat">{a.perHour.toFixed(1)}%</div>
           <div className="text-secondary" style={{ marginTop: 12 }} title="Suggested time: when the window's passed share covers your usage plus a 10% reserve. Only active hours count.">{a.now ? 'Continue now' : 'Start using next'}</div>
-          <div style={{ ...big, fontSize: 22, color: toneColor[a.now ? 'ok' : 'warn'] }}>
+          <div className="stat" style={{ color: toneColor[a.now ? 'ok' : 'warn'] }}>
             {a.now ? 'Now' : fmt(a.resumeAt, now)}
           </div>
           <div style={{ color: toneColor[a.status.tone], fontWeight: 500, marginTop: 8 }}>{a.status.text}</div>
@@ -132,8 +130,8 @@ function ActiveHours({ value, now, onChange }) {
     days: value.days.includes(day) ? value.days.filter((d) => d !== day) : [...value.days, day],
   })
   return (
-    <div style={{ ...card, alignSelf: 'start' }}>
-      <div style={{ fontWeight: 600, marginBottom: 10 }} title="Scroll over a box to change it.">Active hours</div>
+    <div className="card block" style={{ alignSelf: 'start' }}>
+      <div className="card-title" title="Scroll over a box to change it.">Active hours</div>
       <div className="field">
         <label>Days</label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -205,24 +203,24 @@ export default function Usage() {
           <button className="btn btn-secondary" onClick={refresh} title={`Updated ${fmt(now, now)}`}><RefreshCw /> Refresh</button>
           <button className="btn btn-secondary" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
         </>}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-        <div style={{ ...card, gridColumn: '1 / -1' }}>
-          <div style={{ fontWeight: 600, marginBottom: 10 }} title="Gap is real usage minus on pace, for the window furthest ahead. Above 0 is ahead.">Whole usage</div>
+      <div className="card-grid">
+        <div className="card block" style={{ gridColumn: '1 / -1' }}>
+          <div className="card-title" title="Gap is real usage minus on pace, for the window furthest ahead. Above 0 is ahead.">Whole usage</div>
           {!whole && <div className="text-secondary">No data yet.</div>}
           {whole && (
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, alignItems: 'end' }}>
                 <div>
                   <div className="text-secondary">Real usage</div>
-                  <div style={big}>{whole.used}%</div>
+                  <div className="stat-lg">{whole.used}%</div>
                 </div>
                 <div>
                   <div className="text-secondary">On pace</div>
-                  <div style={big}>{whole.onPace.toFixed(0)}%</div>
+                  <div className="stat-lg">{whole.onPace.toFixed(0)}%</div>
                 </div>
                 <div>
                   <div className="text-secondary">Gap</div>
-                  <div style={{ ...big, color: toneColor[whole.status.tone] }}>
+                  <div className="stat-lg" style={{ color: toneColor[whole.status.tone] }}>
                     {whole.gap > 0 ? '+' : ''}{whole.gap.toFixed(0)}
                   </div>
                 </div>

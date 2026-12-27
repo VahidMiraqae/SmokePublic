@@ -184,7 +184,7 @@ public partial class SearchWindow : Window
     {
         // The same profile as the top bar, so one Smoke browser session covers both.
         string userDataFolder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "WebView2");
+            Smoke.Data.DataFolders.Local, "Smoke", "WebView2");
         CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
         await WebView.EnsureCoreWebView2Async(environment);
         CoreWebView2 core = WebView.CoreWebView2;

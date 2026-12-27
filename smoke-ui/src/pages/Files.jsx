@@ -9,6 +9,8 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { filesApi } from '../api.js'
+import { askConfirm } from '../lib/confirm.js'
+import Field from '../components/Field.jsx'
 
 // File plans: a named list of copy and move steps that run one after another. The use it was built for is a big
 // folder going out to an external drive and something else coming in when that is finished, so the run shows where
@@ -99,8 +101,8 @@ export default function Files() {
     toast('Plan saved.', 'success')
   })
 
-  const remove = (target) => {
-    if (!confirm(`Delete "${target.name}"? The files it moves are not touched.`)) return
+  const remove = async (target) => {
+    if (!(await askConfirm(`Delete "${target.name}"? The files it moves are not touched.`, { action: 'Delete' }))) return
     run(async () => {
       await filesApi.remove(target.id)
       if (selected === target.id) setSelected('')
@@ -299,11 +301,10 @@ export default function Files() {
         <div style={{ minWidth: 0 }}>
           {editing ? (
             <>
-              <div className="field">
-                <label>Plan name</label>
+              <Field label="Plan name">
                 <input className="input" autoFocus value={editing.name} placeholder="Big folder to the drive"
                   onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-              </div>
+              </Field>
               {editing.steps.map(stepRow)}
               <div className="flex gap-8 items-center" style={{ marginTop: 12 }}>
                 <button className="btn btn-secondary btn-sm" onClick={() => setEditing({ ...editing, steps: [...editing.steps, draftStep()] })}>

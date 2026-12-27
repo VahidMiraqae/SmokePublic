@@ -57,7 +57,7 @@ const SHAPES = {
 
 export function PieceIcon({ piece }) {
   return (
-    <svg className={`gm-piece ${colorOf(piece)}`} viewBox="0 0 45 45" aria-hidden="true">
+    <svg className={`gm-piece gm-${colorOf(piece)}`} viewBox="0 0 45 45" aria-hidden="true">
       {SHAPES[piece.toLowerCase()]}
     </svg>
   )

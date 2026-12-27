@@ -1,6 +1,6 @@
-import { useState } from 'react'
 import { cellName, LENGTHS, shipFrom, shipStyle } from './fleet.js'
 import { FleetEditor } from './FleetEditor.jsx'
+import { GameSide } from './GameSide.jsx'
 import { Sea } from './Sea.jsx'
 
 function headline(game) {
@@ -54,9 +54,7 @@ function Afloat({ label, sunk }) {
   )
 }
 
-export function BattleScreen({ game, kind, canRematch, call, onLobby }) {
-  const [confirmResign, setConfirmResign] = useState(false)
-  const over = game.phase === 'over'
+export function BattleScreen({ game, play, controls }) {
   const sunk = game.sunkEnemies.map(shipFrom)
   const sunkCells = new Set(sunk.map((s) => s.cell))
   const lost = new Set(game.sunkMine.map((s) => Math.min(...s)))
@@ -67,16 +65,16 @@ export function BattleScreen({ game, kind, canRematch, call, onLobby }) {
   ].filter((r) => r !== null)
 
   return (
-    <main className="gm-game gm-battle">
+    <div className="gm-game">
       <div className="gm-seas">
         {game.phase === 'placing' ? (
-          <FleetEditor onReady={(fleet) => void call(kind === 'lan' ? 'LanPlaceFleet' : 'BattlePlaceFleet', fleet)} />
+          <FleetEditor onReady={(fleet) => play('PlaceFleet', fleet)} />
         ) : (
           <>
             <Sea
               label="Enemy waters"
               shots={game.myShots}
-              onShoot={game.myTurn ? (cell) => void call(kind === 'lan' ? 'LanShoot' : 'BattleShoot', cell) : undefined}
+              onShoot={game.myTurn ? (cell) => play('Shoot', cell) : undefined}
             >
               <Ships ships={sunk} className="gm-sunk" />
               <Ships ships={survivors} className="gm-survivor" />
@@ -89,8 +87,7 @@ export function BattleScreen({ game, kind, canRematch, call, onLobby }) {
         )}
       </div>
 
-      <aside className="gm-side">
-        <h2 role="status" className={`gm-headline${game.connectionLost ? ' gm-warn' : ''}`}>{headline(game)}</h2>
+      <GameSide headline={headline(game)} game={game} controls={controls}>
         {reports.length > 0 && <div className="gm-reports" aria-live="polite">{reports.map((r) => <p key={r}>{r}</p>)}</div>}
         {game.phase !== 'placing' && (
           <>
@@ -98,38 +95,8 @@ export function BattleScreen({ game, kind, canRematch, call, onLobby }) {
             <Afloat label="Your ships" sunk={game.sunkMine} />
           </>
         )}
-        {over && game.verified === true && <p className="gm-hint">Checked: {game.opponent}'s ships were where the answers said.</p>}
-
-        <div className="gm-actions">
-          {!over && !confirmResign && (
-            <button type="button" className="btn btn-secondary" onClick={() => setConfirmResign(true)}>{game.connectionLost ? 'Give up this game' : 'Resign'}</button>
-          )}
-          {!over && confirmResign && (
-            <div className="gm-row">
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  setConfirmResign(false)
-                  void call(kind === 'solo' ? 'BattleResign' : game.connectionLost ? 'LanLeave' : 'LanResign')
-                }}
-              >
-                {game.connectionLost ? 'End without a winner' : 'Resign the game'}
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setConfirmResign(false)}>Keep playing</button>
-            </div>
-          )}
-          {over && kind === 'solo' && (
-            <button type="button" className="btn btn-primary" onClick={() => void call('BattleStart', game.level)}>Play again</button>
-          )}
-          {over && kind === 'lan' && canRematch && (
-            <button type="button" className="btn btn-primary" onClick={() => void call('Challenge', game.opponentId, 'battleship', game.won ? 'black' : 'white')}>
-              Challenge again
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost" onClick={onLobby}>Back to lobby</button>
-        </div>
-      </aside>
-    </main>
+        {controls.over && game.verified === true && <p className="gm-hint">Checked: {game.opponent}'s ships were where the answers said.</p>}
+      </GameSide>
+    </div>
   )
 }

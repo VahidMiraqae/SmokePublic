@@ -1,7 +1,6 @@
-/* LAN games. Only what Smoke has no equivalent for: the boards, the pieces, the sea grid,
-   the fleet editor and the lobby rows. Everything is scoped under .gm-page and every class
-   carries the gm- prefix, so nothing here reaches the shell or another feature.
-   Colours come from the theme tokens in index.css; the board and water keep their own
+/* The game sections. Only what Smoke has no equivalent for: the boards, the pieces, the sea grid, the fleet editor and
+   the standings of a race. Everything is scoped under .gm-page and carries the gm- prefix, so nothing here reaches the
+   shell or another feature. Colours come from the theme tokens in index.css; the board and water keep their own
    identity colours, tuned again for the dark theme below. */
 
 .gm-page {
@@ -22,17 +21,12 @@
   --gm-piece-dark: #1a262a;
 }
 
-.gm-page .gm-row { display: flex; gap: 8px; align-items: center; }
+.gm-page .gm-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gm-page .gm-center { justify-content: center; }
 .gm-page .gm-hint { color: var(--text-secondary); font-size: 13px; margin: 8px 0; }
 .gm-page .gm-warn { color: var(--danger); }
 .gm-page .gm-empty { color: var(--text-secondary); }
-.gm-page .gm-loading { padding: 48px 0; text-align: center; color: var(--text-secondary); }
-.gm-page p, .gm-page h2, .gm-page h3, .gm-page ul, .gm-page ol, .gm-page fieldset { margin: 0; padding: 0; }
-
-/* The name field lives in the page header's actions, outside .gm-page. */
-.gm-name { display: flex; align-items: center; gap: 8px; }
-.gm-name label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
-.gm-name input { width: 12rem; height: var(--control-h); }
+.gm-page p, .gm-page h2, .gm-page ul, .gm-page ol, .gm-page dl, .gm-page dd { margin: 0; padding: 0; }
 
 /* --- Notices: the challenge and the errors, with their buttons --- */
 .gm-page .gm-notices { display: grid; gap: 8px; margin-bottom: 16px; }
@@ -52,41 +46,20 @@
 .gm-page .gm-notice p { flex: 1 1 14rem; }
 .gm-page .gm-notice-muted { border-left-color: var(--border-strong); color: var(--text-secondary); }
 
-/* --- Lobby --- */
-.gm-page .gm-lobby { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 20px; }
-.gm-page .gm-panel {
-  display: grid;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.gm-page .gm-title { font-size: 15px; font-weight: 600; }
-.gm-page .gm-subtitle { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
-.gm-page .gm-peers { list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.gm-page .gm-peers li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius); background: var(--bg); }
-.gm-page .gm-peers li > div { flex: 1; min-width: 0; }
-.gm-page .gm-peers strong, .gm-page .gm-peers small { display: block; overflow-wrap: anywhere; }
-.gm-page .gm-peers small { color: var(--text-secondary); font-size: 12px; }
-.gm-page .gm-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
-.gm-page .gm-dot.gm-available { background: var(--gm-good); }
-.gm-page .gm-dot.gm-playing { background: var(--gm-mark); }
-.gm-page .gm-choice { border: 0; min-width: 0; }
-.gm-page .gm-choice legend { padding: 0 0 4px; font-size: 12px; color: var(--text-secondary); }
-.gm-page .gm-choice > div { display: flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; }
-.gm-page .gm-choice label { flex: 1; position: relative; text-align: center; cursor: pointer; }
-.gm-page .gm-choice label + label { border-left: 1px solid var(--border-strong); }
-.gm-page .gm-choice input { position: absolute; opacity: 0; }
-.gm-page .gm-choice span { display: block; padding: 6px 4px; font-size: 13px; }
-.gm-page .gm-choice input:checked + span { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
-.gm-page .gm-choice input:focus-visible + span { box-shadow: inset 0 0 0 2px var(--accent); }
-.gm-page details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-.gm-page details form { margin-top: 10px; }
-.gm-page details form label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.gm-page details .gm-row button { flex: none; }
-.gm-page .gm-actions { display: grid; gap: 8px; justify-items: start; }
-.gm-page .gm-actions .gm-row button { flex: 1; }
+/* --- Before a game: the choices, the players --- */
+.gm-page .gm-lobby { display: grid; gap: 16px; max-width: 640px; margin: 0 auto; }
+.gm-page .gm-setup { max-width: 440px; margin: 0 auto; }
+.gm-page .gm-lobby .card, .gm-page .gm-setup { padding: 20px; gap: 12px; }
+.gm-page .card .card-title { font-size: var(--font-lg); }
+.gm-page .card .field { margin-bottom: 0; }
+.gm-page .card .field .segmented { display: flex; }
+.gm-page .card .field .segmented-item { flex: 1; justify-content: center; }
+.gm-page .card form { display: grid; gap: 10px; justify-items: start; }
+.gm-page .card form .field { width: 100%; }
+.gm-page .card .list-row { background: var(--surface-muted); }
+.gm-page .card .empty-state { padding: 20px 16px; }
+
+.gm-page .gm-actions { display: grid; gap: 8px; }
 .gm-page .gm-offer { padding: 10px; border: 1px solid var(--gm-mark); border-radius: var(--radius); background: var(--accent-soft); }
 .gm-page .gm-offer p + .gm-row { margin-top: 8px; }
 
@@ -112,6 +85,27 @@
 .gm-page .gm-move:hover { background: var(--row-hover); }
 .gm-page .gm-current { background: var(--accent); color: #fff; }
 .gm-page .gm-steps button { flex: 1; font-size: 16px; line-height: 1.2; }
+
+/* --- Minesweeper --- */
+.gm-page .gm-field { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+.gm-page .gm-mines { display: block; border-radius: var(--radius); cursor: pointer; }
+.gm-page .gm-side-narrow { width: 13rem; }
+.gm-page .gm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-variant-numeric: tabular-nums; }
+.gm-page .gm-facts dt { color: var(--text-secondary); }
+.gm-page .gm-facts dd { font-weight: 600; }
+.gm-page .gm-race-clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.gm-page .gm-race-clock strong { font-size: var(--font-xl); }
+.gm-page .gm-standings { list-style: none; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; font-variant-numeric: tabular-nums; }
+.gm-page .gm-standing { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 10px 14px; }
+.gm-page .gm-standing + .gm-standing { border-top: 1px solid var(--border); }
+.gm-page .gm-standing.gm-self { background: var(--accent-soft); }
+.gm-page .gm-standing.gm-out { opacity: 0.6; }
+.gm-page .gm-standing strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-page .gm-standing-foot { grid-column: 2 / -1; display: flex; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: var(--font-xs); }
+.gm-page .gm-place { color: var(--text-secondary); font-weight: 600; }
+.gm-page .gm-progress { grid-column: 2 / -1; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.gm-page .gm-progress > div { height: 100%; background: var(--accent); transition: width 0.4s; }
+.gm-page .gm-progress > .gm-done { background: var(--success); }
 
 /* --- Chess board --- */
 .gm-page .gm-board { position: relative; aspect-ratio: 1; }
@@ -187,7 +181,6 @@
 .gm-page .gm-afloat li { display: flex; gap: 2px; }
 .gm-page .gm-afloat i { width: 0.65rem; height: 0.65rem; border-radius: 2px; background: var(--gm-piece-dark); }
 .gm-page .gm-afloat .gm-gone i { background: var(--gm-hit); opacity: 0.45; }
-.gm-page .gm-battle .gm-actions { margin-top: auto; }
 
 /* --- Connect Four --- */
 .gm-page .gm-four { flex: none; width: min(calc((100vh - 10rem) * 7 / 6), 100%, 30rem); }
@@ -198,8 +191,8 @@
 .gm-page .gm-column:disabled { opacity: 1; cursor: default; }
 .gm-page .gm-column:hover:not(:disabled), .gm-page .gm-column:focus-visible { background: #46707b; }
 .gm-page .gm-hole { position: relative; aspect-ratio: 1; border-radius: 50%; background: var(--bg); }
-.gm-page .gm-hole.gm-red { box-shadow: inset 0 0 0 5px #a02a0e; }
-.gm-page .gm-hole.gm-yellow { box-shadow: inset 0 0 0 5px #cf9f16; }
+.gm-page .gm-hole.gm-red { background: #c93614; box-shadow: inset 0 0 0 5px #a02a0e; }
+.gm-page .gm-hole.gm-yellow { background: #f2c230; box-shadow: inset 0 0 0 5px #cf9f16; }
 .gm-page .gm-column.gm-red:hover:not(:disabled) .gm-next { background: #e6b3a5; }
 .gm-page .gm-column.gm-yellow:hover:not(:disabled) .gm-next { background: #f7e3a6; }
 .gm-page .gm-hole.gm-latest::after, .gm-page .gm-hole.gm-winning::after { content: ''; position: absolute; border-radius: 50%; }
@@ -211,7 +204,6 @@
 }
 
 @media (max-width: 900px) {
-  .gm-page .gm-lobby { grid-template-columns: minmax(0, 1fr); }
   .gm-page .gm-game { flex-direction: column; align-items: center; }
   .gm-page .gm-side { width: 100%; max-width: 34rem; }
   .gm-page .gm-moves { max-height: 12rem; }

@@ -112,7 +112,7 @@ public partial class TopBarWindow : Window
         try
         {
             var dataFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "WebView2");
+                Smoke.Data.DataFolders.Local, "Smoke", "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder);
             await WebView.EnsureCoreWebView2Async(environment);
 
