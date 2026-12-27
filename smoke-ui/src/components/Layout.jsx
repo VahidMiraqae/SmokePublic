@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Sun, Moon, Settings, Star, MoreVertical, EyeOff, Palette, Pin, ExternalLink, Copy, Cog } from 'lucide-react'
 import { homeLink, navGroups, navLinks } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
@@ -7,10 +7,13 @@ import { getTheme, applyTheme } from '../theme.js'
 import { smokeApi, workspacesApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
+import { splitSections } from '../lib/splitSections.js'
 import TopBar from './TopBar.jsx'
 import Dialog from './Dialog.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
+import Loading from './Loading.jsx'
 
 const NAV_HIDDEN_KEY = 'smoke.nav.hidden'
 const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
@@ -23,7 +26,7 @@ const DEFAULT_HIDDEN = navGroups.filter((g) => g.hiddenByDefault).flatMap((g) =>
 // Sections of a hiddenByDefault group start hidden. This runs once: it adds them to the saved hidden list, so an
 // existing user does not see them appear. After that the saved list is the only source.
 function initialHiddenNav() {
-  const saved = kvGet(NAV_HIDDEN_KEY, [])
+  const saved = splitSections(kvGet(NAV_HIDDEN_KEY, []))
   if (kvGet(NAV_DEFAULTS_KEY, false)) return saved
   const next = [...new Set([...saved, ...DEFAULT_HIDDEN])]
   kvSet(NAV_HIDDEN_KEY, next)
@@ -34,7 +37,7 @@ function initialHiddenNav() {
 export default function Layout() {
   const [theme, setTheme] = useState(getTheme)
   const [hiddenNav, setHiddenNav] = useState(initialHiddenNav)
-  const [favorites, setFavorites] = useState(() => kvGet(NAV_FAVORITES_KEY, []))
+  const [favorites, setFavorites] = useState(() => splitSections(kvGet(NAV_FAVORITES_KEY, [])))
   const [colors, setColors] = useState(() => kvGet(NAV_COLORS_KEY, {}))
   const [pinned, setPinned] = useState(() => kvGet(NAV_PINNED_KEY, []))
   // Per-item kebab menu: { key, x, y } for the item being configured.
@@ -44,6 +47,7 @@ export default function Layout() {
   // Group settings dialog state: { groupLabel } when open.
   const [groupSettings, setGroupSettings] = useState(null)
   const { update } = useUpdate()
+  const { pathname } = useLocation()
   const [workspaceName, setWorkspaceName] = useState('')
   const allowed = useLanNav()
   const isVisible = (l) => isShown(l, allowed) && !hiddenNav.includes(sectionKey(l.to))
@@ -142,9 +146,11 @@ export default function Layout() {
       <div className="app-root">
         <div className="app">
           <main className="content embedded">
-            <Suspense fallback={<p className="text-secondary">Loading…</p>}>
-              <Outlet context={outletContext} />
-            </Suspense>
+            <ErrorBoundary resetKey={pathname}>
+              <Suspense fallback={<Loading />}>
+                <Outlet context={outletContext} />
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
@@ -304,9 +310,11 @@ export default function Layout() {
       <main className="content">
         {/* Boundary sits inside the shell so the sidebar survives a page
             chunk loading in. */}
-        <Suspense fallback={<p className="text-secondary">Loading…</p>}>
-          <Outlet context={outletContext} />
-        </Suspense>
+        <ErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<Loading />}>
+            <Outlet context={outletContext} />
+          </Suspense>
+        </ErrorBoundary>
       </main>
       {colorPicker && (
         <Dialog

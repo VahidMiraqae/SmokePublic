@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Play, Pause, RotateCcw, Trash2, Plus, Flag, X } from 'lucide-react'
+import { Play, Pause, RotateCcw, Plus, Flag } from 'lucide-react'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageShell from '../components/PageShell.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import { loadTimers, saveTimers, TIMERS_EVENT } from '../lib/timerWatcher.js'
 
 const LS = (k, d) => kvGet(k, d)
@@ -40,9 +41,6 @@ function hms(ms, cs = false) {
   return cs ? `${s}.${String(Math.floor((ms % 1000) / 10)).padStart(2, '0')}` : s
 }
 
-const big = { fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 14, background: 'var(--surface)' }
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }
 
 function Clocks() {
   const now = new Date(useNow(500))
@@ -55,31 +53,37 @@ function Clocks() {
   useEffect(() => store('smoke.clocks.format', format), [format])
   const f = FORMATS[format].f
   const add = () => { if (pick && !zones.includes(pick)) setZones([...zones, pick]); setPick('') }
-  const Item = ({ title, tz, onRemove }) => (
-    <div style={card}>
+  // The page holds the zone list, so a move takes its card out once the copy has landed.
+  const remove = (z) => setZones(zones.filter((x) => x !== z))
+  const Item = ({ title, tz, menu }) => (
+    <div className="card block">
       <div className="flex gap-6 items-center" style={{ justifyContent: 'space-between' }}>
         <span className="text-secondary">{title}</span>
-        {onRemove && <button className="btn btn-ghost btn-sm btn-icon" title="Remove" onClick={onRemove}><X /></button>}
+        {menu}
       </div>
-      <div style={{ ...big, fontSize: format === 'long' || format === 'date' ? 16 : 28, marginTop: 6 }}>{f(now, tz)}</div>
+      <div className={format === 'long' || format === 'date' ? 'card-title mt-8' : 'stat-lg mt-8'}>{f(now, tz)}</div>
       <div className="text-secondary" style={{ fontSize: 12 }}>{tz === 'UTC' ? 'UTC' : `UTC${offsetOf(now, tz) === 'Z' ? '' : offsetOf(now, tz)}`}</div>
     </div>
   )
   return (
     <>
-      <div className="flex gap-6 items-center" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+      <div className="toolbar">
         <select className="input" style={{ width: 160 }} value={format} onChange={(e) => setFormat(e.target.value)}>
           {Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <input className="input" list="tzs" placeholder="Add region, e.g. Asia/Tehran" style={{ width: 260 }} value={pick}
+        <input className="input" aria-label="Add region" list="tzs" placeholder="Add region, e.g. Europe/London" style={{ width: 260 }} value={pick}
           onChange={(e) => setPick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id="tzs">{all.map((z) => <option key={z} value={z} />)}</datalist>
         <button className="btn btn-primary" onClick={add} disabled={!all.includes(pick)}><Plus /> Add</button>
       </div>
-      <div style={grid}>
+      <div className="card-grid">
         <Item title={`Local (${local})`} tz={local} />
         <Item title="UTC" tz="UTC" />
-        {zones.map((z) => <Item key={z} title={z.replace(/_/g, ' ')} tz={z} onRemove={() => setZones(zones.filter((x) => x !== z))} />)}
+        {zones.map((z) => {
+          const name = z.replace(/_/g, ' ')
+          // A zone is stored as the region itself, so the region is its id.
+          return <Item key={z} title={name} tz={z} menu={<ItemMenu item={{ kind: 'clockZone', id: z, title: name }} deleteLabel="Remove" onDelete={() => remove(z)} />} />
+        })}
       </div>
     </>
   )
@@ -103,28 +107,28 @@ function Timers() {
   const num = { className: 'input', type: 'number', min: 0, style: { width: 64 } }
   return (
     <>
-      <div className="flex gap-6 items-center" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-        <input className="input" placeholder="Name" style={{ width: 180 }} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="toolbar">
+        <input className="input" placeholder="Name" aria-label="Timer name" style={{ width: 180 }} value={name} onChange={(e) => setName(e.target.value)} />
         <input {...num} value={h} onChange={(e) => setH(e.target.value)} /><span>h</span>
         <input {...num} value={m} onChange={(e) => setM(e.target.value)} /><span>m</span>
         <input {...num} value={s} onChange={(e) => setS(e.target.value)} /><span>s</span>
         <button className="btn btn-primary" disabled={total <= 0} onClick={() => create(true)}><Play /> Start</button>
         <button className="btn btn-secondary" disabled={total <= 0} onClick={() => create(false)}>Save</button>
       </div>
-      <div style={grid}>
+      <div className="card-grid">
         {list.map((t) => {
           const running = !!t.endsAt
           const left = running ? t.endsAt - now : t.left
           return (
-            <div key={t.id} style={{ ...card, ...(t.finished ? { borderColor: 'var(--accent)' } : {}) }}>
+            <div key={t.id} className={`card block${t.finished ? ' finished' : ''}`}>
               <div className="text-secondary">{t.name} · {hms(t.total)}</div>
-              <div style={{ ...big, margin: '6px 0 10px' }}>{t.finished ? 'Done' : hms(Math.ceil(left / 1000) * 1000)}</div>
+              <div className="stat-lg clock-value">{t.finished ? 'Done' : hms(Math.ceil(left / 1000) * 1000)}</div>
               <div className="flex gap-6">
                 {running
                   ? <button className="btn btn-secondary btn-sm" onClick={() => update(t.id, (x) => ({ ...x, endsAt: null, left: x.endsAt - Date.now() }))}><Pause /> Pause</button>
                   : <button className="btn btn-primary btn-sm" onClick={() => update(t.id, (x) => ({ ...x, finished: false, left: x.left > 0 ? x.left : x.total, endsAt: Date.now() + (x.left > 0 ? x.left : x.total) }))}><Play /> {t.finished ? 'Restart' : 'Start'}</button>}
                 <button className="btn btn-ghost btn-sm btn-icon" title="Reset" onClick={() => update(t.id, (x) => ({ ...x, endsAt: null, left: x.total, finished: false }))}><RotateCcw /></button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => saveTimers(loadTimers().filter((x) => x.id !== t.id))}><Trash2 /></button>
+                <ItemMenu item={{ kind: 'timer', id: t.id, title: t.name }} onDelete={() => saveTimers(loadTimers().filter((x) => x.id !== t.id))} />
               </div>
             </div>
           )
@@ -146,20 +150,22 @@ function Stopwatches() {
       <div style={{ marginBottom: 12 }}>
         <button className="btn btn-primary" onClick={() => setList([...list, { id: uid(), name: `Stopwatch ${list.length + 1}`, startedAt: null, elapsed: 0, laps: [] }])}><Plus /> Add stopwatch</button>
       </div>
-      <div style={grid}>
+      <div className="card-grid">
         {list.map((x) => {
           const t = el(x)
           return (
-            <div key={x.id} style={card}>
+            <div key={x.id} className="card block">
               <input className="input" value={x.name} onChange={(e) => upd(x.id, (o) => ({ ...o, name: e.target.value }))} style={{ border: 'none', background: 'none', padding: 0, fontWeight: 500 }} />
-              <div style={{ ...big, margin: '6px 0 10px' }}>{hms(t, true)}</div>
+              <div className="stat-lg clock-value">{hms(t, true)}</div>
               <div className="flex gap-6">
                 {x.startedAt
                   ? <button className="btn btn-secondary btn-sm" onClick={() => upd(x.id, (o) => ({ ...o, elapsed: o.elapsed + Date.now() - o.startedAt, startedAt: null }))}><Pause /> Stop</button>
                   : <button className="btn btn-primary btn-sm" onClick={() => upd(x.id, (o) => ({ ...o, startedAt: Date.now() }))}><Play /> Start</button>}
                 <button className="btn btn-secondary btn-sm" disabled={!x.startedAt} onClick={() => upd(x.id, (o) => ({ ...o, laps: [...o.laps, o.elapsed + Date.now() - o.startedAt] }))}><Flag /> Lap</button>
                 <button className="btn btn-ghost btn-sm btn-icon" title="Reset" onClick={() => upd(x.id, (o) => ({ ...o, startedAt: null, elapsed: 0, laps: [] }))}><RotateCcw /></button>
-                {list.length > 1 && <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" onClick={() => setList(list.filter((o) => o.id !== x.id))}><Trash2 /></button>}
+                {/* The page holds the list, so a move takes the card out once the copy has landed; the Add button
+                    is still there when the last one goes. */}
+                <ItemMenu item={{ kind: 'stopwatch', id: x.id, title: x.name }} onDelete={() => setList(list.filter((o) => o.id !== x.id))} />
               </div>
               {x.laps.length > 0 && (
                 <div style={{ marginTop: 10, maxHeight: 160, overflow: 'auto', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>

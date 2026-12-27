@@ -54,7 +54,7 @@ public partial class SearchWindow : Window
         if (!await EnsureWebViewAsync()) return string.Empty;
 
         if (showWindow) Reveal();
-        else SetStatus("جست‌وجو در جریان است…");
+        else SetStatus("Searching…");
         await Dispatcher.InvokeAsync(() => WebView.CoreWebView2!.Navigate(url));
 
         var stop = DateTime.UtcNow + budget;
@@ -76,7 +76,7 @@ public partial class SearchWindow : Window
                 {
                     sawCaptcha = true;
                     Reveal(); // only a person can answer this, so now the window has to be seen
-                    SetStatus("گوگل کپچا نشان داد — همین‌جا حلش کنید؛ جست‌وجو خودش ادامه می‌یابد.");
+                    SetStatus("Google showed a captcha — solve it here; the search continues on its own.");
                 }
                 continue; // the rest of the budget belongs to the person answering
             }
@@ -84,7 +84,7 @@ public partial class SearchWindow : Window
             int found = int.TryParse(parts[2], out int n) ? n : 0;
             if ((parts[0] == "complete" || parts[0] == "interactive") && found > 0)
             {
-                if (showWindow) SetStatus(found + " نتیجه — لینک‌ها را همین‌جا باز کنید.");
+                if (showWindow) SetStatus(found + " results — open the links here.");
                 return await EvaluateSafeAsync(script);
             }
 
@@ -92,7 +92,14 @@ public partial class SearchWindow : Window
             if (DateTime.UtcNow > stop) break;
         }
 
-        if (sawCaptcha) SetStatus("کپچا پاسخ داده نشد؛ جست‌وجو به حالت بدون صفحه می‌رود.");
+        if (sawCaptcha) SetStatus("Captcha not answered; search falls back to headless mode.");
+        else if (!cancellation.IsCancellationRequested)
+        {
+            // Google did not answer: no results, an error page, or a page that never loaded. The window
+            // opens so the person sees what Google actually showed, the same as it does for a captcha.
+            Reveal();
+            SetStatus("Google did not answer; the page is open here; search falls back to headless mode.");
+        }
         return string.Empty;
     }
 
@@ -172,15 +179,9 @@ public partial class SearchWindow : Window
         catch (Exception ex)
         {
             _webFailed = true;
-            try
-            {
-                System.IO.File.AppendAllText(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "error.log"),
-                    $"{DateTime.Now:O}: Search WebView2 init failed: {ex}\n");
-            }
-            catch { /* logging is best effort */ }
+            Smoke.Services.ErrorLog.Write("Search WebView2 init", ex);
             System.Diagnostics.Debug.WriteLine("Search WebView2 init failed: " + ex.GetType().Name + ": " + ex.Message);
-            SetStatus("WebView2 در این سیستم کار نمی‌کند؛ جست‌وجو به حالت بدون صفحه می‌رود.");
+            SetStatus("WebView2 does not work on this system; search falls back to headless mode.");
             return false;
         }
     }
@@ -190,7 +191,7 @@ public partial class SearchWindow : Window
     {
         // The same profile as the top bar, so one Smoke browser session covers both.
         string userDataFolder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smoke", "WebView2");
+            Smoke.Data.DataFolders.Local, "Smoke", "WebView2");
         CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
         await WebView.EnsureCoreWebView2Async(environment);
         CoreWebView2 core = WebView.CoreWebView2;

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Check, SkipForward, Pause, Play, Trash2, Plus, X, ArrowUp, ArrowDown, ChevronLeft,
+  Check, SkipForward, Pause, Play, Plus, X, ArrowUp, ArrowDown, ChevronLeft,
 } from 'lucide-react'
 import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
-import Loading from '../../components/Loading.jsx'
+import PagePending from '../../components/PagePending.jsx'
 import PageShell from '../../components/PageShell.jsx'
+import ItemMenu from '../../components/ItemMenu.jsx'
 import { fmtDate, fmtRange, fmtSince, fmtDateTime } from '../../lib/dateFmt.js'
+import { askConfirm } from '../../lib/confirm.js'
+import Field from '../../components/Field.jsx'
 
 const ACTION_LABEL = { done: 'done', skip: 'skipped', slot: 'done' }
 
@@ -17,7 +20,7 @@ export default function RotationDetail() {
   const [state, setState] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [note, setNote] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+
   const [hist, setHist] = useState({ records: [], total: 0 })
   const toast = useToast()
   const navigate = useNavigate()
@@ -57,8 +60,7 @@ export default function RotationDetail() {
     setHist((h) => ({ records: [...h.records, ...data.history.records], total: data.history.total }))
   }
 
-  if (loadError) return <p className="text-secondary">{loadError}</p>
-  if (!state) return <Loading label="rotation" />
+  if (!state) return <PagePending title="Turns" label="this rotation" error={loadError} onRetry={refresh} />
   if (!rotation)
     return (
       <p className="text-secondary">
@@ -82,7 +84,9 @@ export default function RotationDetail() {
     await run(() => api(id), { onSuccess: (data) => setState(data.state) })
   }
 
-  async function deleteRotation() {
+  // A move to another workspace takes the rotation out once the copy has landed, so it does not ask again.
+  async function deleteRotation(viaMove) {
+    if (!viaMove && !(await askConfirm(`Delete rotation "${rotation.name}"?`, { action: 'Delete rotation' }))) return
     const ok = await run(() => turnsApi.deleteRotation(id), {
       onSuccess: () => navigate('/turns'),
     })
@@ -137,20 +141,8 @@ export default function RotationDetail() {
             >
               {rotation.paused ? <Play /> : <Pause />}
             </button>
-            {confirmDelete ? (
-              <button className="btn btn-danger" onClick={deleteRotation} disabled={busy}>
-                <Trash2 /> Confirm delete
-              </button>
-            ) : (
-              <button
-                className="btn btn-ghost btn-icon"
-                onClick={() => setConfirmDelete(true)}
-                onMouseLeave={() => setConfirmDelete(false)}
-                title="Delete rotation"
-              >
-                <Trash2 />
-              </button>
-            )}
+            <ItemMenu item={{ kind: 'turnRotation', id: rotation.id, title: rotation.name }} canMove={!busy}
+              onDelete={({ viaMove } = {}) => deleteRotation(viaMove)} />
           </>
         }
       >
@@ -335,7 +327,7 @@ function ConfigSection({ rotation, people, onSaved }) {
   }
 
   return (
-    <div className="section">
+    <div className="form-section">
       <h2 className="section-title">
         Settings
         {rotation.hasPending && (
@@ -343,22 +335,19 @@ function ConfigSection({ rotation, people, onSaved }) {
         )}
       </h2>
 
-      <div className="grid-2">
-        <div className="field">
-          <label>Name</label>
+      <div className="form-grid">
+        <Field label="Name">
           <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-        </div>
-        <div className="field">
-          <label>Overdue after (days, 0 = off)</label>
+        </Field>
+        <Field label="Overdue after (days, 0 = off)">
           <input
             type="number"
             min="0"
             value={form.overdueAfterDays}
             onChange={(e) => setForm((f) => ({ ...f, overdueAfterDays: e.target.value }))}
           />
-        </div>
-        <div className="field">
-          <label>{isSchedule ? 'First slot' : 'First turn'}</label>
+        </Field>
+        <Field label={isSchedule ? 'First slot' : 'First turn'}>
           <select
             value={form.firstIndex}
             onChange={(e) => setForm((f) => ({ ...f, firstIndex: Number(e.target.value) }))}
@@ -370,17 +359,16 @@ function ConfigSection({ rotation, people, onSaved }) {
               </option>
             ))}
           </select>
-        </div>
+        </Field>
         {isSchedule && (
-          <div className="field">
-            <label>Slot length (days)</label>
+          <Field label="Slot length (days)">
             <input
               type="number"
               min="1"
               value={form.intervalDays}
               onChange={(e) => setForm((f) => ({ ...f, intervalDays: e.target.value }))}
             />
-          </div>
+          </Field>
         )}
       </div>
 

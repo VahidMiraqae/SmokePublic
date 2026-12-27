@@ -17,6 +17,55 @@ public enum ShareDecision
     Expired,
 }
 
+/// <summary>
+/// What the receiving machine may do with the copy it agreed to. The person who shares picks it, so a note handed
+/// over to be read stays readable there and cannot be changed or deleted, while an editable copy is the receiver's own.
+/// </summary>
+public enum ShareMode
+{
+    /// <summary>The copy can be read on the receiving PC but not changed or deleted there.</summary>
+    ReadOnly,
+    /// <summary>The copy is the receiving PC's own: it can be changed or deleted there.</summary>
+    Editable,
+}
+
+/// <summary>What the owner decided about a change another machine made to a copy it holds.</summary>
+public enum ShareProposalState
+{
+    /// <summary>Waiting for the owner to agree or refuse.</summary>
+    Pending,
+    /// <summary>Agreed: the owner's own copy now holds the change, and every copy it shared was sent it.</summary>
+    Approved,
+    /// <summary>Refused: the copy that proposed it goes back to what it was.</summary>
+    Rejected,
+}
+
+/// <summary>
+/// A change another machine made to a copy of something this machine shared. The copy keeps the change while it
+/// waits, so its user sees it at once; the owner's answer decides whether it stays.
+/// One row exists on each of the two machines: the one that changed it (sent) and the one that owns the item (received).
+/// </summary>
+public sealed class ShareProposal
+{
+    public string Id { get; set; } = string.Empty;
+    public string PeerId { get; set; } = string.Empty;
+    public string PeerName { get; set; } = string.Empty;
+    public string Module { get; set; } = string.Empty;
+    public string ModuleTitle { get; set; } = string.Empty;
+    /// <summary>The item on the machine that changed it.</summary>
+    public string ItemId { get; set; } = string.Empty;
+    /// <summary>The item on the owning machine. Empty on the row of the machine that changed it.</summary>
+    public string SourceItemId { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+    /// <summary>The item as the other machine now has it.</summary>
+    public string Data { get; set; } = string.Empty;
+    public DateTime SentUtc { get; set; } = DateTime.UtcNow;
+    public ShareProposalState State { get; set; } = ShareProposalState.Pending;
+    public string? Error { get; set; }
+    public DateTime? DecidedUtc { get; set; }
+}
+
 /// <summary>State of a share this Smoke sent. Waiting until the other side answers.</summary>
 public enum ShareStatus
 {
@@ -41,6 +90,8 @@ public sealed class OutgoingShare
     public string ItemId { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Detail { get; set; } = string.Empty;
+    /// <summary>What the other machine may do with the copy. Editable is the default, so an older Smoke still reads a row without it.</summary>
+    public ShareMode Mode { get; set; } = ShareMode.Editable;
     public DateTime SentUtc { get; set; } = DateTime.UtcNow;
     public ShareStatus Status { get; set; } = ShareStatus.Waiting;
     public string? Error { get; set; }
@@ -53,6 +104,8 @@ public sealed class OutgoingShare
 /// </summary>
 public sealed class ReceivedShare
 {
+    /// <summary>The id of the offer on the machine that sent it: the offer envelope carries it, so the sender's row and this
+    /// one are found by the same id, and a later message about that offer names it.</summary>
     public string Id { get; set; } = string.Empty;
     public string PeerId { get; set; } = string.Empty;
     public string PeerName { get; set; } = string.Empty;
@@ -64,6 +117,13 @@ public sealed class ReceivedShare
     public string Data { get; set; } = string.Empty;
     public string? FileName { get; set; }
     public long FileSize { get; set; }
+    /// <summary>
+    /// What this machine may do with the copy, as the sender chose. Editable when the sender said nothing. The sender can
+    /// change its mind afterwards, so this is the mode the copy has now, not only the one it arrived with.
+    /// </summary>
+    public ShareMode Mode { get; set; } = ShareMode.Editable;
+    /// <summary>The id of the item on the sending machine. A change made here names it back, so the owner knows which of its own items the change is about.</summary>
+    public string ItemId { get; set; } = string.Empty;
     public DateTime ReceivedUtc { get; set; } = DateTime.UtcNow;
     public ShareDecision Decision { get; set; } = ShareDecision.Pending;
     /// <summary>Label of the row this PC created, so the page can link to it.</summary>
@@ -72,17 +132,23 @@ public sealed class ReceivedShare
     public DateTime? DecidedUtc { get; set; }
 }
 
-/// <summary>What the page shows at one time: the shares sent and the offers received.</summary>
+/// <summary>What the page shows at one time: the shares sent and the offers received, and the changes waiting on each side.</summary>
 public sealed class ShareFeed
 {
     public List<OutgoingShare> Outgoing { get; set; } = new();
     public List<ReceivedShare> Incoming { get; set; } = new();
+    public List<ShareProposal> Proposals { get; set; } = new();
+    public List<ShareProposal> SentProposals { get; set; } = new();
 }
 
 internal sealed class ShareDocument
 {
     public List<OutgoingShare> Outgoing { get; set; } = new();
     public List<ReceivedShare> Incoming { get; set; } = new();
+    /// <summary>Changes other machines made to copies of this machine's items, waiting for an answer here.</summary>
+    public List<ShareProposal> Proposals { get; set; } = new();
+    /// <summary>Changes this machine made to copies of other machines' items, waiting for their owner.</summary>
+    public List<ShareProposal> SentProposals { get; set; } = new();
 }
 
 /// <summary>
@@ -111,7 +177,7 @@ public sealed class ShareItStore
 
     /// <param name="root">Folder holding Pending and Installers. Defaults to %LocalAppData%\Smoke\ShareIt.</param>
     public ShareItStore(string? root = null)
-        : this(Smoke.Data.KvStore.Instance, root ?? Path.Combine(AppDir.Root, "ShareIt"))
+        : this(Smoke.Data.KvStore.Shared, root ?? Path.Combine(AppDir.Root, "ShareIt"))
     {
     }
 
@@ -166,6 +232,8 @@ public sealed class ShareItStore
         {
             Outgoing = Doc().Outgoing.OrderByDescending(s => s.SentUtc).ToList(),
             Incoming = Doc().Incoming.OrderByDescending(s => s.ReceivedUtc).ToList(),
+            Proposals = Doc().Proposals.OrderByDescending(p => p.SentUtc).ToList(),
+            SentProposals = Doc().SentProposals.OrderByDescending(p => p.SentUtc).ToList(),
         };
     }
 
@@ -229,6 +297,54 @@ public sealed class ShareItStore
         {
             var item = Doc().Incoming.FirstOrDefault(s => s.Id == share.Id) ?? throw new InvalidOperationException("Unknown share.");
             Doc().Incoming[Doc().Incoming.IndexOf(item)] = share;
+            Save();
+        }
+    }
+
+    // --- Changes to a shared copy -------------------------------------------------
+
+    /// <summary>The changes other machines proposed, newest first. Pending ones are the ones the page asks about.</summary>
+    public List<ShareProposal> Proposals()
+    {
+        lock (_lock) return Doc().Proposals.OrderByDescending(p => p.SentUtc).ToList();
+    }
+
+    /// <summary>The changes this machine proposed and their owner has not answered yet.</summary>
+    public List<ShareProposal> PendingSentProposals()
+    {
+        lock (_lock) return Doc().SentProposals.Where(p => p.State == ShareProposalState.Pending).ToList();
+    }
+
+    public ShareProposal? FindProposal(string id)
+    {
+        lock (_lock) return Doc().Proposals.FirstOrDefault(p => p.Id == id);
+    }
+
+    public ShareProposal? FindSentProposal(string id)
+    {
+        lock (_lock) return Doc().SentProposals.FirstOrDefault(p => p.Id == id);
+    }
+
+    public ShareProposal AddProposal(ShareProposal proposal, bool sent)
+    {
+        lock (_lock)
+        {
+            var list = sent ? Doc().SentProposals : Doc().Proposals;
+            list.RemoveAll(p => p.Id == proposal.Id);
+            list.Add(proposal);
+            Save();
+            return proposal;
+        }
+    }
+
+    public void UpdateProposal(ShareProposal proposal, bool sent)
+    {
+        lock (_lock)
+        {
+            var list = sent ? Doc().SentProposals : Doc().Proposals;
+            var index = list.FindIndex(p => p.Id == proposal.Id);
+            if (index < 0) throw new InvalidOperationException("Unknown change.");
+            list[index] = proposal;
             Save();
         }
     }
@@ -304,8 +420,12 @@ public sealed class ShareItStore
         var cutoff = DateTime.UtcNow - KeepDecidedFor;
         doc.Outgoing.RemoveAll(s => s.Status != ShareStatus.Waiting && s.SentUtc < cutoff);
         doc.Incoming.RemoveAll(s => s.Decision != ShareDecision.Pending && s.ReceivedUtc < cutoff);
+        doc.Proposals.RemoveAll(p => p.State != ShareProposalState.Pending && p.SentUtc < cutoff);
+        doc.SentProposals.RemoveAll(p => p.State != ShareProposalState.Pending && p.SentUtc < cutoff);
         TrimOldest(doc.Outgoing, s => s.SentUtc);
         TrimOldest(doc.Incoming, s => s.ReceivedUtc);
+        TrimOldest(doc.Proposals, p => p.SentUtc);
+        TrimOldest(doc.SentProposals, p => p.SentUtc);
     }
 
     private static void TrimOldest<T>(List<T> items, Func<T, DateTime> when)

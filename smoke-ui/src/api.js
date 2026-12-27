@@ -38,8 +38,11 @@ export async function request(backend, url, options = {}) {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: res.statusText } }))
-    const error = new Error(err.error?.message || res.statusText)
+    // The contract is { error: { code, message } }; the top bar API, which outside scripts use, sends a plain string.
+    const message = typeof err.error === 'string' ? err.error : err.error?.message
+    const error = new Error(message || res.statusText || `The request failed (status ${res.status}).`)
     error.status = res.status
+    error.code = err.error?.code
     throw error
   }
   if (res.status === 204) return null
@@ -153,6 +156,10 @@ export const workspacesApi = {
   transferItems: (from) => request(backends.smoke, `/api/workspaces/transfer?from=${encodeURIComponent(from)}`),
   transfer: (from, keys, move) =>
     request(backends.smoke, '/api/workspaces/transfer', { method: 'POST', body: JSON.stringify({ from, keys, move }) }),
+  // One item out of the workspace in use into another workspace on this PC. The workspace in use does not change, so
+  // this does not restart Smoke; a move leaves the item in this workspace's trash, like a delete.
+  transferItem: (kind, id, to, move) =>
+    request(backends.smoke, '/api/workspaces/transfer-item', { method: 'POST', body: JSON.stringify({ kind, id, to, move }) }),
 }
 
 // --- Start at sign-in (per-user Run key) ---
@@ -204,6 +211,8 @@ export const dataApi = {
   importBackup: (file) => request(backends.smoke, '/api/backup/import', { method: 'POST', body: JSON.stringify(file) }),
   // The copies Smoke keeps on this PC: when each was taken, how big it is, and what it had to leave out.
   snapshots: () => request(backends.smoke, '/api/backup/snapshots'),
+  // Queues a restore of one copy and restarts Smoke, since a running Smoke holds the data it replaces open.
+  restoreSnapshot: (folder) => request(backends.smoke, '/api/backup/restore', { method: 'POST', body: JSON.stringify({ folder }) }),
 }
 
 export const syncApi = {
@@ -253,7 +262,8 @@ export const shortcutsApi = {
   update: (id, s) =>
     request(backends.smoke, `/api/shortcuts/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
   remove: (id) => request(backends.smoke, `/api/shortcuts/${id}`, { method: 'DELETE' }),
-  run: (id) => request(backends.smoke, `/api/shortcuts/${id}/run`, { method: 'POST' }),
+  // A shortcut that asks a question is run with the typed value; the others send an empty one.
+  run: (id, input) => request(backends.smoke, `/api/shortcuts/${id}/run`, { method: 'POST', body: JSON.stringify({ input: input ?? '' }) }),
   addFolder: (name) => request(backends.smoke, '/api/shortcuts/folders', { method: 'POST', body: JSON.stringify({ name }) }),
   removeFolder: (name) =>
     request(backends.smoke, `/api/shortcuts/folders?name=${encodeURIComponent(name)}`, { method: 'DELETE' }),
@@ -265,6 +275,29 @@ export const envApi = {
   setUser: (name, value) =>
     request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
   removeUser: (name) => request(backends.smoke, `/api/env/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+}
+
+// The system report: hardware, drivers, services and installed software. `report` returns the same markdown the
+// system_info MCP tool gives an AI, so what is copied is what an outside tool would read.
+export const systemApi = {
+  inventory: (refresh = false) => request(backends.smoke, `/api/system${refresh ? '?refresh=true' : ''}`),
+  report: (section) =>
+    request(backends.smoke, `/api/system/report${section ? `?section=${encodeURIComponent(section)}` : ''}`),
+}
+
+// --- File plans: named copy/move steps that run one after another (runs on the Smoke backend) ---
+// One run is active at a time, so `run` answers whether one is going and where it has got to; the page reads it
+// while it is open rather than opening a stream, the way the Transfers page reads BITS jobs.
+export const filesApi = {
+  list: () => request(backends.smoke, '/api/files'),
+  save: (plan) => request(backends.smoke, '/api/files', { method: 'POST', body: JSON.stringify(plan) }),
+  update: (id, plan) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(plan) }),
+  remove: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  start: (id) => request(backends.smoke, `/api/files/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+  run: () => request(backends.smoke, '/api/files/run'),
+  pause: () => request(backends.smoke, '/api/files/run/pause', { method: 'POST' }),
+  resume: () => request(backends.smoke, '/api/files/run/resume', { method: 'POST' }),
+  cancel: () => request(backends.smoke, '/api/files/run/cancel', { method: 'POST' }),
 }
 
 // --- Disk: sizes, the folders that grow, and emptying the safe ones (runs on the Smoke backend) ---
@@ -409,12 +442,19 @@ export const shareApi = {
 export const shareItApi = {
   state: () => request(backends.smoke, '/api/shareit/state'),
   items: (moduleId) => request(backends.smoke, `/api/shareit/items?module=${encodeURIComponent(moduleId)}`),
-  send: (peerId, moduleId, itemId) =>
-    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId }) }),
+  // mode is 'readonly' or 'editable': what the other machine may do with the copy.
+  send: (peerId, moduleId, itemId, mode) =>
+    request(backends.smoke, '/api/shareit/send', { method: 'POST', body: JSON.stringify({ peerId, moduleId, itemId, mode }) }),
   accept: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
+  // mode is 'readonly' or 'editable': what the other machine may do with the copy, changed after the share was sent.
+  setMode: (id, mode) =>
+    request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/mode`, { method: 'POST', body: JSON.stringify({ mode }) }),
   decline: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
   install: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/install`, { method: 'POST' }),
   forget: (id) => request(backends.smoke, `/api/shareit/${encodeURIComponent(id)}/forget`, { method: 'POST' }),
+  // approve is true when the owner agrees the change; false sends this machine's copy back instead.
+  decide: (id, approve) =>
+    request(backends.smoke, `/api/shareit/proposals/${encodeURIComponent(id)}/decide`, { method: 'POST', body: JSON.stringify({ approve }) }),
 }
 
 // Uploads use XHR: FormData must not carry a JSON content type, and it reports progress.
@@ -583,6 +623,11 @@ export const gitApi = {
 
 export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
+}
+
+// SSE endpoint for live handover output.
+export function handoverStreamPath() {
+  return `${backends.smoke.base}/api/handover/stream`
 }
 
 // Convenience: probe both backends.

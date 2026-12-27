@@ -5,21 +5,29 @@ namespace Smoke.Data;
 /// <summary>Safe file handling for the JSON stores.</summary>
 internal static class JsonFile
 {
-    /// <summary>Writes to a temp file and moves it into place, so a failed write leaves the previous file intact.</summary>
-    public static void WriteAtomic(string path, string json)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, path, overwrite: true);
-    }
+    /// <summary>
+    /// Writes to a temp file and moves it into place, so a failed write leaves the previous file intact. The bytes are
+    /// sent to the disk before the move: the move only changes the directory entry, so without that flush a power cut
+    /// can leave the new entry pointing at a file with nothing - or half - behind it, and a store that reads an
+    /// unparsable file as absent then shows the data as gone rather than reporting a write that failed. With the flush
+    /// the file on disk is either the old one or the new one in full. (The directory entry itself cannot be flushed
+    /// from here, so after a cut in that moment an update can be lost - the old contents or nothing, never half.)
+    /// These are small documents saved on a real change, so paying one disk flush per save is the cheap side of it.
+    /// </summary>
+    public static void WriteAtomic(string path, string json) => WriteFlushed(path, System.Text.Encoding.UTF8.GetBytes(json));
 
     /// <summary>Byte overload of <see cref="WriteAtomic(string, string)"/>, for files that keep a BOM or other raw bytes.</summary>
-    public static void WriteAtomic(string path, byte[] bytes)
+    public static void WriteAtomic(string path, byte[] bytes) => WriteFlushed(path, bytes);
+
+    private static void WriteFlushed(string path, byte[] bytes)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
+        using (var file = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            file.Write(bytes);
+            file.Flush(flushToDisk: true); // the point of the temp file: its contents are on the disk before the move
+        }
         File.Move(tmp, path, overwrite: true);
     }
 

@@ -92,7 +92,8 @@ public class SyncController : ControllerBase
             connected = !string.IsNullOrEmpty(config.Owner),
             login = config.Owner,
             repo = DataWorkspaces.SyncRepo,
-            config.Sections,
+            // What is ticked, not what was chosen: before the user picks, everything worth syncing is on.
+            sections = DataSync.EffectiveSections(config),
             config.LastSync,
             conflicts = _sync.Conflicts,
             lastError = _sync.LastError,

@@ -5,7 +5,9 @@ import { navLinks } from '../sections.js'
 import { jiraApi, notesApi, shortcutsApi } from '../api.js'
 import { loadTodos } from '../lib/todoWatcher.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
+import { useToast } from './Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useShortcutRun } from '../lib/runShortcut.js'
 import Loading from './Loading.jsx'
 
 // Ctrl+K: jump to a section, run a shortcut, or open a note/todo.
@@ -16,7 +18,9 @@ export default function CommandPalette() {
   const [sel, setSel] = useState(0)
   const [data, setData] = useState({ shortcuts: [], notes: [], todos: [], jira: null })
   const [loading, setLoading] = useState(false)
-  const { busy, run } = useAsyncAction()
+  const toast = useToast()
+  const { busy, run } = useAsyncAction(toast)
+  const runShortcut = useShortcutRun()
   const nav = useNavigate()
   const input = useRef(null)
 
@@ -49,7 +53,7 @@ export default function CommandPalette() {
       { key: 'jgo', label: 'Jira: go to Jira', hint: 'Jira', run: () => nav('/jira') },
       { key: 'jrefresh', label: 'Jira: refresh', hint: 'Jira', run: () => run(() => jiraApi.refresh().then(changed)) },
       ...(data.jira.savedQueries ?? []).map((sq) => ({ key: `jq${sq.name}`, label: `Jira: run query ${sq.name}`, hint: 'Jira', text: sq.jql,
-        run: () => { nav('/jira'); run(() => jiraApi.setJql(sq.jql, sq.name).then(changed), { onError: (e) => alert(e.message) }) } })),
+        run: () => { nav('/jira'); run(() => jiraApi.setJql(sq.jql, sq.name).then(changed)) } })),
       ...[...(data.jira.tasks ?? []), ...(data.jira.detachedRunning ?? [])].map((t) => ({ key: `jt${t.id}`,
         label: `Jira: ${t.isTimerRunning ? 'stop' : 'start'} timer ${t.key}`, hint: 'Jira', text: t.summary,
         run: () => run(() => jiraApi.toggleTimer(t.id).then(changed)) })),
@@ -57,7 +61,7 @@ export default function CommandPalette() {
     const all = [
       ...jira,
       ...navLinks.filter((l) => isShown(l, allowed)).map((l) => ({ key: `n${l.to}`, label: l.label, hint: 'Go to', run: () => nav(l.to) })),
-      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => run(() => shortcutsApi.run(s.id)) })),
+      ...data.shortcuts.map((s) => ({ key: `s${s.id}`, label: s.name, hint: 'Shortcut', run: () => run(() => runShortcut(s)) })),
       ...data.notes.map((n) => ({ key: `o${n.id}`, label: n.title || (n.body || '').slice(0, 60) || 'Untitled note', hint: 'Note', text: `${n.title} ${n.body}`, run: () => nav('/notes') })),
       ...data.todos.map((t) => ({ key: `t${t.id}`, label: t.text, hint: 'Todo', run: () => nav('/todos') })),
     ]
@@ -73,7 +77,7 @@ export default function CommandPalette() {
       <div className="dialog" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
         <div className="flex gap-6 items-center" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
           <Search size={16} />
-          <input ref={input} className="input" style={{ flex: 1, border: 'none' }} placeholder="Type to search…" value={q}
+          <input ref={input} className="input" style={{ flex: 1, border: 'none', boxShadow: 'none' }} placeholder="Type to search…" value={q}
             onChange={(e) => { setQ(e.target.value); setSel(0) }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)) }

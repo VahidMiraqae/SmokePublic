@@ -245,6 +245,36 @@ public class SnapshotTests : IDisposable
         Assert.Equal(1, Snapshot.Copies(_backups).Count);
     }
 
+    /// <summary>An attempt that produced nothing leaves no folder, so without a record of its own the Backup page keeps
+    /// saying "no copy has been made yet" - or showing an old copy - while the schedule fails every half hour.</summary>
+    [Fact]
+    public void An_attempt_that_produced_no_copy_says_so_where_the_copies_are()
+    {
+        File.WriteAllText(Path.Combine(_data, "smoke.a.json"), "1");
+        Directory.CreateDirectory(Path.Combine(_backups, Snapshot.Stamp() + ".partial")); // what a killed run leaves
+
+        Assert.Null(Snapshot.LastFailure(_backups));
+
+        Snapshot.WriteFailure(_backups, "the copy did not finish", new IOException("the disk said no"));
+
+        var failure = Snapshot.LastFailure(_backups)!.Value;
+        Assert.Equal("the copy did not finish", failure.GetProperty("reason").GetString());
+        Assert.Contains("IOException", failure.GetProperty("error").GetString());
+        Assert.True(failure.GetProperty("failedAtUtc").TryGetDateTime(out var failedAt));
+        Assert.True((DateTime.UtcNow - failedAt).TotalMinutes < 1);
+
+        // The half folder is cleared with the record, and the failure is not mistaken for a completed run.
+        Assert.Empty(Directory.GetDirectories(_backups, "*.partial"));
+        Assert.Null(Snapshot.LastRunUtc(_backups));
+
+        // A copy that does finish forgets the failure, so the page stops saying it.
+        var taken = Snapshot.Take(_backups, new[] { ("data", _data) }, keep: 3);
+        Snapshot.WriteMarker(_backups, taken.Folder, 0, 0);
+        Snapshot.ClearFailure(_backups);
+        Assert.Null(Snapshot.LastFailure(_backups));
+        Assert.Equal(1, Snapshot.Copies(_backups).Count);
+    }
+
     [Fact]
     public void A_copy_reports_what_the_run_recorded_about_it()
     {

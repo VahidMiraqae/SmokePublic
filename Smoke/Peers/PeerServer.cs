@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -21,16 +22,19 @@ public sealed class PeerServer : IAsyncDisposable
 
     private readonly PeerIdentity _identity;
     private readonly Dictionary<string, IPeerFeature> _features;
+    private readonly PeerRegistry? _registry;
     private readonly int _port;
     private readonly string _bind;
     private WebApplication? _app;
 
     /// <param name="features">Features that receive envelopes, matched by their prefix.</param>
     /// <param name="bind">Address to listen on. The default is every interface, which is what peers need.</param>
-    public PeerServer(PeerIdentity identity, IEnumerable<IPeerFeature> features, int port = Port, string bind = "0.0.0.0")
+    /// <param name="registry">Where a sender is put on the peer list, so a feature can answer a peer it has not heard from.</param>
+    public PeerServer(PeerIdentity identity, IEnumerable<IPeerFeature> features, int port = Port, string bind = "0.0.0.0", PeerRegistry? registry = null)
     {
         _identity = identity;
         _features = features.ToDictionary(f => f.Prefix, StringComparer.OrdinalIgnoreCase);
+        _registry = registry;
         _port = port;
         _bind = bind;
     }
@@ -107,6 +111,29 @@ public sealed class PeerServer : IAsyncDisposable
         if (envelope.From == _identity.Id)
             return Error(400, "ERR_PEER_SELF", "This peer does not accept its own messages.");
 
+        // A peer that talks to us is on the list, whether or not discovery heard it. On a LAN that blocks the
+        // broadcast, the far side has no entry from UDP, so without this a feature could not answer a challenge
+        // or sync - it only knows the peers discovery found. The entry is kept for <see cref="PeerRegistry.Timeout"/>.
+        // Seen replaces the whole entry, so this never rewrites a peer discovery already found somewhere else: it
+        // writes when the id is not on the list yet, and afterwards only while the peer is still on the list at this
+        // same address, which is what keeps a peer discovery cannot hear from alive. The id and name are taken the
+        // way PeerDiscovery takes them - bounded, and with the name cleaned - so no host that can reach this port can
+        // rewrite the name or address of a peer on the list. Only IPv4 is written, because PeerClient builds
+        // "http://{address}:{port}" with no brackets and an IPv6 host would be an unusable URL for every feature.
+        // An IPv4 connection on a dual-stack socket arrives IPv4-mapped, and that form is not a usable URL host either.
+        if (_registry is not null && context.Connection.RemoteIpAddress is { } remote
+            && IsBounded(envelope.From, MaxIdLength) && IsBounded(envelope.FromName, PeerIdentity.MaxNameLength))
+        {
+            var from = remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote;
+            if (from.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var address = from.ToString();
+                var known = _registry.Find(envelope.From);
+                if (known is null || (known.Address == address && known.Port == _port))
+                    _registry.Seen(envelope.From, PeerIdentity.CleanName(envelope.FromName), address, _port);
+            }
+        }
+
         var dot = envelope.Kind.IndexOf('.');
         if (!_features.TryGetValue(envelope.Kind[..dot], out var feature))
             return Error(404, "ERR_PEER_KIND", "This peer does not handle that kind of message.");
@@ -120,6 +147,13 @@ public sealed class PeerServer : IAsyncDisposable
             return Error(400, "ERR_PEER_REJECTED", ex.Message);
         }
         return Results.Ok(new { received = true });
+    }
+
+    /// <summary>A field within the bounds PeerDiscovery puts on an announce: present, and not longer than the field allows.</summary>
+    private static bool IsBounded(string? value, int max)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is { Length: > 0 } && trimmed.Length <= max;
     }
 
     private static bool IsWellFormed(PeerEnvelope e)

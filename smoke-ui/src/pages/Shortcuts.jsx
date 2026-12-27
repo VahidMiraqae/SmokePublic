@@ -1,49 +1,22 @@
 import { useEffect, useState } from 'react'
-import { FileText, FolderOpen, FolderPlus, Globe, MoreVertical, Plus, Search, SquareTerminal } from 'lucide-react'
+import { FolderPlus, Plus, Rocket } from 'lucide-react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useShortcutRun } from '../lib/runShortcut.js'
 import PageShell from '../components/PageShell.jsx'
-import ResizablePage from '../components/ResizablePage.jsx'
-import { getTopbarAlign, getTopbarIds, setTopbarAlign, toggleTopbarId, onTopbarChanged } from '../lib/topbar.js'
+import { getDockDisplay, getDockIds, getTopbarAlign, getTopbarIds, onTopbarChanged, setDockDisplay, setTopbarAlign, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
-import Loading from '../components/Loading.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import Field from '../components/Field.jsx'
+import PagePending from '../components/PagePending.jsx'
+import SearchField from '../components/SearchField.jsx'
+import { clickable } from '../lib/clickable.js'
+import ShortcutIcon from '../components/ShortcutIcon.jsx'
+import { askConfirm } from '../lib/confirm.js'
 
-const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '' }
-
-// Icon by what the shortcut opens: a link, a program, a file or a folder.
-const KIND_ICONS = { web: Globe, command: SquareTerminal, file: FileText, folder: FolderOpen }
-
-function kindOf(s) {
-  if (s.kind === 'command') return 'command'
-  if (/^https?:\/\//i.test(s.target)) return 'web'
-  return /\.[^\\/]+$/.test(s.target) ? 'file' : 'folder'
-}
-
-function ShortcutIcon({ s }) {
-  const [failed, setFailed] = useState(false)
-  const kind = kindOf(s)
-  if (kind === 'web' && !failed) {
-    try {
-      const src = `${new URL(s.target).origin}/favicon.ico`
-      return <img src={src} alt="" onError={() => setFailed(true)} />
-    } catch {
-      // Not a parsable URL: fall back to the generic link icon.
-    }
-  }
-  const Icon = KIND_ICONS[kind === 'web' ? 'web' : kind]
-  return <Icon size={16} style={{ flex: '0 0 auto' }} />
-}
-
-// Menu under a kebab button. A transparent backdrop closes it on any click outside.
-function Dropdown({ onClose, children }) {
-  return (
-    <>
-      <div className="menu-backdrop" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
-      <div className="menu shortcut-menu">{children}</div>
-    </>
-  )
-}
+const empty = { name: '', kind: 'open', target: '', args: '', color: '', folder: '', prompt: '' }
 
 export default function Shortcuts() {
   const [items, setItems] = useState(null)
@@ -53,22 +26,30 @@ export default function Shortcuts() {
   const [open, setOpen] = useState(false)
   const [folderOpen, setFolderOpen] = useState(false)
   const [folderName, setFolderName] = useState('')
-  const [menu, setMenu] = useState(null) // "s:<id>" for a shortcut's menu, "f:<name>" for a folder's
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
+  const [dockPinned, setDockPinned] = useState(getDockIds)
+  const [dockDisplay, setDockDisplayState] = useState(getDockDisplay)
   const [align, setAlign] = useState(getTopbarAlign)
-  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setAlign(getTopbarAlign()) }), [])
+  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); setDockDisplayState(getDockDisplay()); setAlign(getTopbarAlign()) }), [])
   const toast = useToast()
+  const [error, setError] = useState('')
   const { busy, run } = useAsyncAction(toast)
+  const runShortcut = useShortcutRun()
 
   useEffect(() => {
-    shortcutsApi.list().then(applyList).catch((e) => toast(e.message, 'error'))
-  }, [toast])
+    reload()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every change answers with the full list and folder names, so both are refreshed together.
   function applyList(r) {
     setItems(r.shortcuts)
     setFolders(r.folders)
+  }
+
+  // Reads the list again: a move takes an item out of this workspace.
+  function reload() {
+    shortcutsApi.list().then((r) => { applyList(r); setError('') }).catch((e) => setError(e.message))
   }
 
   const text = (key) => ({ value: form[key], onChange: (e) => setForm((f) => ({ ...f, [key]: e.target.value })) })
@@ -83,11 +64,11 @@ export default function Shortcuts() {
   const edit = (s) => {
     setOpen(true)
     setEditingId(s.id)
-    setForm({ name: s.name, kind: s.kind, target: s.target, args: s.args, color: s.color || '', folder: s.folder || '' })
+    setForm({ name: s.name, kind: s.kind, target: s.target, args: s.args, color: s.color || '', folder: s.folder || '', prompt: s.prompt || '' })
   }
 
-  const remove = (s) => {
-    if (!confirm(`Move shortcut "${s.name}" to the trash?`)) return
+  const remove = async (s) => {
+    if (!(await askConfirm(`Move shortcut "${s.name}" to the trash?`, { action: 'Move to trash' }))) return
     run(() => shortcutsApi.remove(s.id), { onSuccess: applyList })
   }
 
@@ -95,9 +76,8 @@ export default function Shortcuts() {
     onSuccess: (r) => { applyList(r); setFolderOpen(false); setFolderName('') },
   })
 
-  const removeFolder = (name) => {
-    setMenu(null)
-    if (!confirm(`Delete folder "${name}"? Its shortcuts stay and move out of it.`)) return
+  const removeFolder = async (name) => {
+    if (!(await askConfirm(`Delete folder "${name}"? Its shortcuts stay and move out of it.`, { action: 'Delete folder' }))) return
     run(() => shortcutsApi.removeFolder(name), { onSuccess: applyList })
   }
 
@@ -106,7 +86,7 @@ export default function Shortcuts() {
     ? items.filter((s) => `${s.name} ${s.target} ${s.args || ''}`.toLowerCase().includes(q))
     : items
 
-  if (items === null) return <Loading label="shortcuts" />
+  if (items === null) return <PagePending title="Shortcuts" label="shortcuts" error={error} onRetry={reload} />
 
   // Shortcuts outside any folder come first, then folders in name order. Empty folders show only when not searching.
   const byFolder = new Map([['', { name: '', items: [] }]])
@@ -121,8 +101,8 @@ export default function Shortcuts() {
     .sort((a, b) => (b.name === '') - (a.name === '') || a.name.localeCompare(b.name))
 
   return (
-    <ResizablePage storageKey="pages.width.shortcuts" defaultWidth={720}>
       <PageShell
+        width={{ storageKey: 'pages.width.shortcuts', defaultWidth: 860 }}
         title="Shortcuts"
         subtitle="One-click launchers for folders, files, links and programs."
         actions={
@@ -133,11 +113,7 @@ export default function Shortcuts() {
         }
       >
 
-      <div className="flex gap-6 items-center" style={{ marginBottom: 12 }}>
-        <Search size={16} />
-        <input className="input" placeholder="Search shortcuts" value={query} style={{ flex: 1 }}
-          onChange={(e) => setQuery(e.target.value)} />
-      </div>
+      <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search shortcuts" /></div>
 
       <div className="shortcut-settings">
         <label htmlFor="topbar-align">Pinned shortcuts</label>
@@ -146,7 +122,17 @@ export default function Shortcuts() {
           <option value="center">Center</option>
           <option value="right">Right</option>
         </select>
-        <span className="text-secondary">of the dock</span>
+        <span className="text-secondary">of the top bar</span>
+      </div>
+
+      <div className="shortcut-settings">
+        <label htmlFor="dock-display">Dock shows</label>
+        <select id="dock-display" className="input" value={dockDisplay} onChange={(e) => setDockDisplay(e.target.value)}>
+          <option value="icon">Icons only</option>
+          <option value="both">Icons and names</option>
+          <option value="name">Names only</option>
+        </select>
+        <span className="text-secondary">for the shortcuts pinned to the dock</span>
       </div>
 
       <div className="shortcut-groups">
@@ -155,17 +141,9 @@ export default function Shortcuts() {
             {g.name && (
               <div className="shortcut-card-head">
                 <div className="shortcut-card-title">{g.name}</div>
-                <span className="shortcut-chip-actions">
-                  <button className={`btn btn-ghost btn-sm btn-icon shortcut-folder-kebab${menu === `f:${g.name}` ? ' open' : ''}`}
-                    title="Folder options" onClick={() => setMenu(menu === `f:${g.name}` ? null : `f:${g.name}`)}>
-                    <MoreVertical />
-                  </button>
-                  {menu === `f:${g.name}` && (
-                    <Dropdown onClose={() => setMenu(null)}>
-                      <button className="menu-item danger" onClick={() => removeFolder(g.name)}>Delete folder</button>
-                    </Dropdown>
-                  )}
-                </span>
+                <ItemMenu item={{ kind: 'folder', id: g.name, title: g.name }}
+                  className="shortcut-chip-actions" kebabClassName="shortcut-folder-kebab"
+                  deleteLabel="Delete folder" onChanged={reload} onDelete={() => removeFolder(g.name)} />
               </div>
             )}
             <div className="shortcut-chips">
@@ -174,33 +152,36 @@ export default function Shortcuts() {
                   key={s.id}
                   className="shortcut-chip"
                   title={s.kind === 'command' ? `${s.target} ${s.args || ''}` : s.target}
-                  onClick={() => run(() => shortcutsApi.run(s.id))}
+                  {...clickable(() => runShortcut(s))}
                 >
                   {s.color && <span className="shortcut-chip-dot" style={{ background: s.color }} />}
                   <ShortcutIcon s={s} />
                   <span className="shortcut-chip-name">{s.name}</span>
-                  <span className="shortcut-chip-actions" onClick={(e) => e.stopPropagation()}>
-                    <button className={`btn btn-ghost btn-sm btn-icon shortcut-chip-kebab${menu === `s:${s.id}` ? ' open' : ''}`}
-                      title="More" onClick={() => setMenu(menu === `s:${s.id}` ? null : `s:${s.id}`)}>
-                      <MoreVertical />
-                    </button>
-                    {menu === `s:${s.id}` && (
-                      <Dropdown onClose={() => setMenu(null)}>
-                        <button className="menu-item" onClick={() => { setMenu(null); toggleTopbarId(s.id) }}>
-                          {pinned.includes(s.id) ? 'Remove from dock' : 'Show in dock'}
-                        </button>
-                        <button className="menu-item" onClick={() => { setMenu(null); edit(s) }}>Edit</button>
-                        <button className="menu-item danger" onClick={() => { setMenu(null); remove(s) }}>Delete</button>
-                      </Dropdown>
-                    )}
-                  </span>
+                  {s.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  {s.sharedFrom && <span className="shared-tag" title={`This came from ${s.sharedFrom}`}>from {s.sharedFrom}</span>}
+                  <ItemMenu
+                    item={{ kind: 'shortcut', id: s.id, title: s.name }}
+                    className="shortcut-chip-actions" kebabClassName="shortcut-chip-kebab"
+                    extra={[
+                      // This pins to the strip of chips under the window title, not to the dock.
+                      { label: pinned.includes(s.id) ? 'Remove from top bar' : 'Show in top bar', onClick: () => toggleTopbarId(s.id) },
+                      // The dock is the window that stays on top of everything else.
+                      { label: dockPinned.includes(s.id) ? 'Remove from dock' : 'Show in dock', onClick: () => toggleDockId(s.id) },
+                      // A shortcut another machine shared read-only cannot be changed or deleted here.
+                      !s.readOnly && { label: 'Edit', onClick: () => edit(s) },
+                    ]}
+                    onChanged={reload}
+                    onDelete={s.readOnly ? undefined : () => remove(s)}
+                  />
                 </div>
               ))}
             </div>
           </section>
         ))}
         {shown.length === 0 && (
-          <p className="text-secondary">{q ? 'No matching shortcuts.' : 'No shortcuts yet. Use “Add shortcut”.'}</p>
+          q
+            ? <EmptyState title="No matching shortcuts" />
+            : <EmptyState icon={Rocket} title="No shortcuts yet">Add a folder, a file, a link or a program, and start it from here, the top bar or Ctrl+K.</EmptyState>
         )}
       </div>
 
@@ -215,10 +196,7 @@ export default function Shortcuts() {
             </>
           }
         >
-          <div className="field">
-            <label>Name</label>
-            <input className="input" autoFocus value={folderName} onChange={(e) => setFolderName(e.target.value)} />
-          </div>
+          <Field label="Name"><input autoFocus value={folderName} onChange={(e) => setFolderName(e.target.value)} /></Field>
         </Dialog>
       )}
 
@@ -226,6 +204,7 @@ export default function Shortcuts() {
         <Dialog
           title={editingId ? 'Edit shortcut' : 'New shortcut'}
           onClose={closeDialog}
+          guard
           footer={
             <>
               <button className="btn btn-secondary" onClick={closeDialog}>Cancel</button>
@@ -235,10 +214,7 @@ export default function Shortcuts() {
             </>
           }
         >
-          <div className="field">
-            <label>Name</label>
-            <input className="input" autoFocus {...text('name')} />
-          </div>
+          <Field label="Name"><input autoFocus {...text('name')} /></Field>
           <div className="field">
             <label>Folder</label>
             <input className="input" list="shortcut-folders" placeholder="Optional" {...text('folder')} />
@@ -246,17 +222,16 @@ export default function Shortcuts() {
               {folders.map((f) => <option key={f} value={f} />)}
             </datalist>
           </div>
-          <div className="field">
-            <label>Type</label>
+          <Field label="Type">
             <select className="input" {...text('kind')}>
               <option value="open">Open folder, file or link</option>
               <option value="command">Run program</option>
+              <option value="powershell">Run PowerShell command</option>
             </select>
-          </div>
-          <div className="field">
-            <label>{form.kind === 'command' ? 'Program' : 'Path or link'}</label>
+          </Field>
+          <Field label={form.kind === 'command' ? 'Program' : form.kind === 'powershell' ? 'PowerShell command' : 'Path or link'}>
             <input className="input" spellCheck={false} {...text('target')} />
-          </div>
+          </Field>
           <div className="field">
             <label>Color</label>
             <div className="flex gap-6 items-center">
@@ -265,14 +240,15 @@ export default function Shortcuts() {
             </div>
           </div>
           {form.kind === 'command' && (
-            <div className="field">
-              <label>Arguments</label>
-              <input className="input" spellCheck={false} {...text('args')} />
-            </div>
+            <Field label="Arguments"><input className="input" spellCheck={false} {...text('args')} /></Field>
+          )}
+          {(form.kind === 'command' || form.kind === 'powershell') && (
+            <Field label="Ask for a value before running" hint={<>Smoke asks this question when the shortcut is clicked, and puts what you type where {'{input}'} sits.</>}>
+              <input className="input" placeholder={'Optional. Put {input} where the value goes'} {...text('prompt')} />
+            </Field>
           )}
         </Dialog>
       )}
       </PageShell>
-    </ResizablePage>
   )
 }

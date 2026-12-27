@@ -1,12 +1,18 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Search, Download, Upload } from 'lucide-react'
+import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Download, Upload } from 'lucide-react'
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
-import ResizablePage from '../components/ResizablePage.jsx'
 import Dialog from '../components/Dialog.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
+import EmptyState from '../components/EmptyState.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
+import SearchField from '../components/SearchField.jsx'
+import { useResource } from '../lib/useResource.js'
+import { clickable } from '../lib/clickable.js'
+import { askConfirm } from '../lib/confirm.js'
 
 const MAX_DIM = 1280
 
@@ -39,12 +45,22 @@ function mergeNote(list, note) {
   return [...list.filter((x) => x.id !== s.id), s].sort(newestFirst)
 }
 
+// What the item menus call this note: its title, or the start of its text when it has none.
+const noteTitle = (n) => (n.title || '').trim() || (n.body || '').trim().slice(0, 60) || 'Note'
+
 // The editor is a bare writing surface: borderless title and body, images
 // inline, and one toolbar with icon tools and the single primary action.
-function Editor({ initial, onSave, onDelete, busy }) {
+// A note another machine shared read-only opens the same way, with nothing to change.
+// `changed` is a ref the dialog reads before it closes, so a note that was written but not saved is not lost to Esc.
+function Editor({ initial, onSave, onDelete, busy, changed }) {
   const [n, setN] = useState(initial)
+  useEffect(() => {
+    changed.current = n !== initial
+    return () => { changed.current = false }
+  }, [n, initial, changed])
   const fileRef = useRef(null)
   const toast = useToast()
+  const readOnly = !!initial.readOnly
 
   async function addFiles(files) {
     try {
@@ -58,50 +74,60 @@ function Editor({ initial, onSave, onDelete, busy }) {
   return (
     <div className="note-editor"
       onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f) } }}>
-      <input className="note-title-input" placeholder="Title" aria-label="Title" value={n.title} autoFocus
+      <input className="note-title-input" placeholder="Title" aria-label="Title" value={n.title} readOnly={readOnly} autoFocus
         onChange={(e) => setN({ ...n, title: e.target.value })} />
       <textarea className="note-body-input" placeholder="Write, or paste an image" aria-label="Note text" value={n.body}
-        onChange={(e) => setN({ ...n, body: e.target.value })} />
+        readOnly={readOnly} onChange={(e) => setN({ ...n, body: e.target.value })} />
       {n.images.length > 0 && (
         <div className="note-images">
           {n.images.map((src, i) => (
             <div key={i} className="note-image-tile">
               <img src={src} alt="" />
-              <button className="btn btn-secondary btn-sm btn-icon" title="Remove image" aria-label="Remove image"
-                onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
+              {!readOnly && (
+                <button className="btn btn-secondary btn-sm btn-icon" title="Remove image" aria-label="Remove image"
+                  onClick={() => setN({ ...n, images: n.images.filter((_, j) => j !== i) })}><X /></button>
+              )}
             </div>
           ))}
         </div>
       )}
       <div className="note-editor-bar">
-        <input ref={fileRef} type="file" accept="image/*" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-        <button className="btn btn-ghost btn-icon" title="Add image" aria-label="Add image" onClick={() => fileRef.current.click()}><ImageIcon /></button>
-        <button className="btn btn-ghost btn-icon" title={n.pinned ? 'Unpin' : 'Pin'} aria-label={n.pinned ? 'Unpin' : 'Pin'}
-          onClick={() => setN({ ...n, pinned: !n.pinned })}>
-          {n.pinned ? <PinOff /> : <Pin />}
-        </button>
+        {!readOnly && (
+          <input ref={fileRef} type="file" accept="image/*" multiple hidden
+            onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+        )}
+        {!readOnly && (
+          <button className="btn btn-ghost btn-icon" title="Add image" aria-label="Add image" onClick={() => fileRef.current.click()}><ImageIcon /></button>
+        )}
+        {!readOnly && (
+          <button className="btn btn-ghost btn-icon" title={n.pinned ? 'Unpin' : 'Pin'} aria-label={n.pinned ? 'Unpin' : 'Pin'}
+            onClick={() => setN({ ...n, pinned: !n.pinned })}>
+            {n.pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
         <div style={{ flex: 1 }} />
-        {onDelete && (
+        {readOnly && <span className="text-secondary">Shared read-only</span>}
+        {onDelete && !readOnly && (
           <button className="btn btn-ghost btn-icon btn-danger" title="Delete" aria-label="Delete note" onClick={onDelete}><Trash2 /></button>
         )}
-        <button className="btn btn-primary" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
+        {!readOnly && (
+          <button className="btn btn-primary" disabled={busy || empty} onClick={() => onSave(n)}>Save</button>
+        )}
       </div>
     </div>
   )
 }
 
 export default function Notes() {
-  const [notes, setNotes] = useState(null)
+  const { data: notes, setData: setNotes, error, reload } = useResource(() => notesApi.list().then((r) => r.notes))
+  const notesRef = useRef(notes)
+  useEffect(() => { notesRef.current = notes })
+  const changed = useRef(false)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null) // null | 'new' | note id
   const [full, setFull] = useState(null) // the opened note, with images
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
-
-  useEffect(() => {
-    notesApi.list().then((r) => setNotes(r.notes)).catch((e) => toast(e.message, 'error'))
-  }, [toast])
 
   // The list has no images; the editor loads the note in full when it opens.
   useEffect(() => {
@@ -127,12 +153,12 @@ export default function Notes() {
   }, [notes, lowered, deferredQuery])
 
   // Save and delete return only the changed note (or its id); the list is merged, not replaced.
-  const saved = (r) => { setNotes((l) => mergeNote(l, r.note)); setEditing(null) }
+  const saved = (r) => { setNotes(mergeNote(notesRef.current, r.note)); setEditing(null) }
   const save = (id, n) => run(() => (id ? notesApi.update(id, n) : notesApi.add(n)), { onSuccess: saved })
-  const remove = (id) => {
-    if (!confirm('Move this note to the trash?')) return
+  const remove = async (id) => {
+    if (!(await askConfirm('Move this note to the trash?', { action: 'Move to trash' }))) return
     run(() => notesApi.remove(id), {
-      onSuccess: (r) => { setNotes((l) => l.filter((x) => x.id !== r.id)); setEditing(null) },
+      onSuccess: (r) => { setNotes(notesRef.current.filter((x) => x.id !== r.id)); setEditing(null) },
     })
   }
 
@@ -180,14 +206,14 @@ export default function Notes() {
       }
       toast(`Imported ${added.length} note${added.length === 1 ? '' : 's'}`, 'success')
       return added
-    }, { onSuccess: (added) => setNotes((l) => added.reduce(mergeNote, l)) })
+    }, { onSuccess: (added) => setNotes(added.reduce(mergeNote, notesRef.current)) })
   }
 
-  if (!notes) return <Loading />
+  if (!notes) return <PagePending title="Notes" label="notes" error={error} onRetry={reload} />
+  const add = <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
 
   return (
-    <ResizablePage storageKey="pages.width.notes" defaultWidth={800}>
-      <PageShell title="Notes"
+      <PageShell title="Notes" width={{ storageKey: 'pages.width.notes', defaultWidth: 860 }}
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
@@ -195,42 +221,39 @@ export default function Notes() {
             onClick={() => importRef.current.click()}><Upload /></button>
           <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={busy || !notes.length}
             onClick={exportNotes}><Download /></button>
-          <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
+          {notes.length > 0 && add}
         </>}>
-      {busy && <Loading label="notes" />}
-      <div className="note-search">
-        <Search size={16} />
-        <input className="input" placeholder="Search" aria-label="Search notes" value={query}
-          onChange={(e) => setQuery(e.target.value)} />
-      </div>
+      {notes.length > 0 && <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search notes" /></div>}
       {editing && (
-        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : 'Edit note'} onClose={() => setEditing(null)}>
+        <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : (full?.readOnly ? 'Note (read-only)' : 'Edit note')} guard={() => changed.current} onClose={() => setEditing(null)}>
           {editing === 'new' || full?.id === editing
-            ? <Editor initial={editing === 'new' ? blank : full} busy={busy}
+            ? <Editor initial={editing === 'new' ? blank : full} busy={busy} changed={changed}
               onSave={(n) => save(editing === 'new' ? null : editing, n)}
-              onDelete={editing === 'new' ? undefined : () => remove(editing)} />
+              onDelete={editing === 'new' || full?.readOnly ? undefined : () => remove(editing)} />
             : <Loading />}
         </Dialog>
       )}
       {shown.length === 0
         ? (
-          <div className="note-empty">
-            <StickyNote aria-hidden="true" />
-            <div>{query ? 'No matching notes' : 'No notes yet'}</div>
-          </div>
+          query
+            ? <EmptyState title="No matching notes" />
+            : <EmptyState icon={StickyNote} title="No notes yet" action={add}>Write something down, or paste an image into a new note.</EmptyState>
         )
         : (
           <div className="note-grid">
             {shown.map((n) => (
-              <div key={n.id} className="note-card" role="button" tabIndex={0}
-                onClick={() => setEditing(n.id)}
-                onKeyDown={(e) => { if (e.key === 'Enter') setEditing(n.id) }}>
-                {(n.pinned || n.title) && (
-                  <div className="note-card-head">
-                    {n.pinned && <Pin aria-label="Pinned" />}
-                    {n.title && <span className="note-card-title">{n.title}</span>}
-                  </div>
-                )}
+              <div key={n.id} className="note-card" {...clickable(() => setEditing(n.id))}>
+                <div className="note-card-head">
+                  {n.pinned && <Pin aria-label="Pinned" />}
+                  {n.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}
+                  {n.sharedFrom && <span className="shared-tag" title={`This came from ${n.sharedFrom}`}>from {n.sharedFrom}</span>}
+                  {n.title && <span className="note-card-title">{n.title}</span>}
+                  <span style={{ flex: 1 }} />
+                  <ItemMenu item={{ kind: 'note', id: n.id, title: noteTitle(n) }}
+                    onChanged={reload}
+                    // A note another machine shared read-only cannot be deleted here either.
+                    onDelete={n.readOnly ? undefined : () => remove(n.id)} />
+                </div>
                 {n.imageCount > 0 && <img className="note-card-cover" src={notesApi.imageUrl(n.id, 0)} alt="" loading="lazy" />}
                 {n.imageCount > 1 && <div className="note-card-count">+{n.imageCount - 1} more</div>}
                 {n.body && <div className="note-card-body">{n.body}</div>}
@@ -239,6 +262,5 @@ export default function Notes() {
           </div>
         )}
       </PageShell>
-    </ResizablePage>
   )
 }

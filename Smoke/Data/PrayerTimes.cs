@@ -1,7 +1,7 @@
 namespace Smoke.Data;
 
 /// <summary>
-/// Shia prayer and sun times, as published by the Tehran University Geophysics Institute.
+/// Prayer and sun times.
 /// Port of smoke-ui/src/lib/prayerTimes.js; the two must give the same times.
 /// </summary>
 public static class PrayerTimes
@@ -9,15 +9,15 @@ public static class PrayerTimes
     /// <summary>Day order with the display names. Keys match the web app's DAY list.</summary>
     public static readonly (string Key, string Name)[] Day =
     {
-        ("imsak", "امساک"),
-        ("fajr", "اذان صبح"),
-        ("sunrise", "طلوع"),
-        ("dhuhr", "اذان ظهر"),
-        ("asr", "اذان عصر"),
-        ("sunset", "غروب"),
-        ("maghrib", "اذان مغرب"),
-        ("isha", "اذان عشا"),
-        ("midnight", "نیمه شب"),
+        ("imsak", "Imsak"),
+        ("fajr", "Fajr"),
+        ("sunrise", "Sunrise"),
+        ("dhuhr", "Dhuhr"),
+        ("asr", "Asr"),
+        ("sunset", "Sunset"),
+        ("maghrib", "Maghrib"),
+        ("isha", "Isha"),
+        ("midnight", "Midnight"),
     };
 
     private const double Rad = Math.PI / 180;

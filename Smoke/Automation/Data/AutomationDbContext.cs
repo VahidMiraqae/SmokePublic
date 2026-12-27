@@ -103,12 +103,101 @@ public class AutomationDbContext : DbContext
         });
     }
 
+    /// <summary>
+    /// Brings an existing database to the shape this build expects, and records which shape that was.
+    /// <see cref="Database.EnsureCreated"/> only does anything when the file does not exist yet, so a database written
+    /// by an older version of the automation service is what reaches here: it may miss columns, or whole tables.
+    /// </summary>
     public void EnsureSchemaCompatibility()
     {
         var connection = Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
             connection.Open();
 
+        if (ReadSchemaVersion(connection) >= SchemaVersion)
+            return; // already the shape this build writes; the snapshot copies carry this number with the file
+
+        try
+        {
+            // One transaction, so a database is either at the new shape with its version stamped or exactly where it
+            // was. PRAGMA user_version is a normal write and rolls back with the rest.
+            using var transaction = Database.BeginTransaction();
+            CreateMissingObjects("TABLE");   // whole tables this database never had, before any column probe
+            UpgradeColumns();                // columns it lacks, and the values that fill them
+            CreateMissingObjects("INDEX");   // after the columns: the chained index names two of them
+            StampSchemaVersion(connection);
+            transaction.Commit();
+        }
+        catch (Exception ex)
+        {
+            // A database that cannot be brought up to shape must not take the application down with it: the pages that
+            // read it report their own error, and the version stays at what it was, so the next start tries again.
+            Smoke.Services.ErrorLog.WriteOnce("AutomationSchema", ex);
+        }
+    }
+
+    /// <summary>The shape this build writes. A database below it goes through <see cref="CreateMissingObjects"/> and
+    /// <see cref="UpgradeColumns"/> once. A new table is covered by the model script; a new column on a table that
+    /// already exists needs this raised and a step in <see cref="UpgradeColumns"/> that adds it - the test that every
+    /// model column exists after an upgrade over an old database fails until that step is there.</summary>
+    public const int SchemaVersion = 1;
+
+    private int ReadSchemaVersion(System.Data.Common.DbConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        var value = command.ExecuteScalar();
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
+    private void StampSchemaVersion(System.Data.Common.DbConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA user_version = {SchemaVersion};";
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>The tables, or the indexes, that the model declares and this database does not have. The statements come
+    /// from the model's own create script, one at a time and re-read as "if not exists", so the model stays the only
+    /// place the shape is written down and whatever the database already has is left alone.</summary>
+    private void CreateMissingObjects(string kind)
+    {
+        foreach (var statement in ModelStatements(kind))
+            Database.ExecuteSqlRaw(statement);
+    }
+
+    private IEnumerable<string> ModelStatements(string kind)
+    {
+        var script = Database.GenerateCreateScript();
+        foreach (var raw in script.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            // CREATE TABLE / CREATE [UNIQUE] INDEX, filtered by kind; anything else in the script (a pragma, a
+            // insert) is the create path's business, not the upgrade's.
+            var isTable = raw.StartsWith("CREATE TABLE ", StringComparison.OrdinalIgnoreCase);
+            var isIndex = raw.StartsWith("CREATE INDEX ", StringComparison.OrdinalIgnoreCase)
+                          || raw.StartsWith("CREATE UNIQUE INDEX ", StringComparison.OrdinalIgnoreCase);
+            if (kind == "TABLE" ? !isTable : !isIndex)
+                continue;
+
+            if (raw.Contains("IF NOT EXISTS", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return raw;
+                continue;
+            }
+
+            // Insert the clause after the object keyword, wherever that keyword ends.
+            var keyword = isTable ? "CREATE TABLE "
+                : raw.StartsWith("CREATE UNIQUE INDEX ", StringComparison.OrdinalIgnoreCase)
+                    ? "CREATE UNIQUE INDEX " : "CREATE INDEX ";
+            yield return raw.Insert(keyword.Length, "IF NOT EXISTS ");
+        }
+    }
+
+    /// <summary>The columns this build reads that a database written by an older automation service does not have,
+    /// and the values that go in them the first time they appear.</summary>
+    private void UpgradeColumns()
+    {
+        var connection = Database.GetDbConnection();
         var columnNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using (var command = connection.CreateCommand())
         {
@@ -162,9 +251,6 @@ public class AutomationDbContext : DbContext
             }
             SaveChanges();
         }
-
-        Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_Trigger_ChainedJobId_ChainedResult\" ON \"Trigger\" (\"ChainedJobId\", \"ChainedResult\");");
-        Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_TaskLog_SessionId\" ON \"TaskLog\" (\"SessionId\");");
     }
 
     /// <summary>SET clause that copies the newest session's StartTime and Result onto a Job row.</summary>

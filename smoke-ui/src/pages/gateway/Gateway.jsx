@@ -223,7 +223,7 @@ function Settings({ settings, signIn, busy, setBusy, error, onServer, onError, o
             <div className="hint">
               One command that prints one JSON with everything the page shows. The gateway port is bound to the
               server's own localhost, so this is the only way to read it from a PC. The command reads metrics,
-              logs and sockets; it sends no request to the model.
+              logs, sockets and the GPU status; it sends no request to the model.
             </div>
           </div>
         </div>

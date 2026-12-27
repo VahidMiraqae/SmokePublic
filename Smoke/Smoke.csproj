@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
-    <Version>1.7.2</Version>
+    <Version>1.9.0</Version>
   </PropertyGroup>
 
   <!--
@@ -45,10 +45,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
     <!-- The AI gateway page reads its server over SSH, the same way the terminal does. -->
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Svm.Common\Svm.Common.csproj" />
   </ItemGroup>
 
   <!-- Smoke.Tests covers the storage helpers that are internal to this assembly (JsonFile, the store primitives). -->

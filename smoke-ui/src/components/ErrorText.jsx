@@ -1,10 +1,11 @@
 // Shared inline error text. Renders nothing when `message` is falsy.
-// `prefix` is prepended verbatim when provided.
-export default function ErrorText({ message, prefix, className = '' }) {
+// `prefix` is prepended verbatim when provided; `onRetry` adds a button that loads again.
+export default function ErrorText({ message, prefix, className = '', onRetry }) {
   if (!message) return null
   return (
-    <p className={`text-error${className ? ` ${className}` : ''}`}>
+    <div className={`text-error${className ? ` ${className}` : ''}`} role="alert">
       {prefix}{message}
-    </p>
+      {onRetry && <button className="btn btn-secondary btn-sm error-retry" onClick={onRetry}>Try again</button>}
+    </div>
   )
 }

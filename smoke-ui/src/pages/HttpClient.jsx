@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Send, Save, Trash2, Plus, X } from 'lucide-react'
+import { Send, Save, Plus, X } from 'lucide-react'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import PageShell from '../components/PageShell.jsx'
 import { httpApi } from '../api.js'
 import { parseCurl } from '../lib/curl.js'
 import { useToast } from '../components/Toast.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const LS = (k, d) => kvGet(k, d)
@@ -61,7 +62,8 @@ export default function HttpClient() {
                 onClick={() => { setReq(s); setRes(null) }}>
                 <b style={{ fontSize: 10, marginRight: 6 }}>{s.method}</b>{s.name}
               </button>
-              <button className="btn btn-ghost btn-sm btn-icon" title="Delete" onClick={() => setSaved(saved.filter((x) => x.id !== s.id))}><Trash2 /></button>
+              <ItemMenu item={{ kind: 'httpRequest', id: s.id, title: s.name }}
+                onDelete={() => setSaved(saved.filter((x) => x.id !== s.id))} />
             </div>
           ))}
           {saved.length === 0 && <p className="text-secondary" style={{ fontSize: 12 }}>None yet.</p>}
@@ -88,7 +90,7 @@ export default function HttpClient() {
             <div key={i} className="flex gap-6" style={{ marginBottom: 4 }}>
               <input className="input" style={{ width: 200 }} placeholder="Name" value={h.k} onChange={(e) => setHeader(i, { k: e.target.value })} />
               <input className="input" style={{ flex: 1 }} placeholder="Value" value={h.v} onChange={(e) => setHeader(i, { v: e.target.value })} />
-              <button className="btn btn-ghost btn-sm btn-icon" onClick={() => set({ headers: req.headers.length > 1 ? req.headers.filter((_, j) => j !== i) : [{ k: '', v: '' }] })}><X /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Remove header" onClick={() => set({ headers: req.headers.length > 1 ? req.headers.filter((_, j) => j !== i) : [{ k: '', v: '' }] })}><X /></button>
             </div>
           ))}
           <button className="btn btn-ghost btn-sm" onClick={() => set({ headers: [...req.headers, { k: '', v: '' }] })}><Plus /> Header</button>

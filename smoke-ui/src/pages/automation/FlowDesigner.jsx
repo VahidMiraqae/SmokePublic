@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Copy, GitBranch, Play, Plus, Save, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, GitBranch, Play, Plus, Trash2 } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
-import Loading from '../../components/Loading.jsx'
-import ErrorText from '../../components/ErrorText.jsx'
+import PagePending from '../../components/PagePending.jsx'
 import ResizablePage from '../../components/ResizablePage.jsx'
 import PageShell from '../../components/PageShell.jsx'
 import { useAsyncEffect } from '../../lib/useAsyncEffect.js'
@@ -24,6 +23,8 @@ import {
   toJobPayload,
   validateFlow,
 } from '../../lib/flow.js'
+import { askConfirm } from '../../lib/confirm.js'
+import Field from '../../components/Field.jsx'
 
 const BLANK = { name: '', description: '', enabled: true }
 
@@ -73,6 +74,7 @@ export default function FlowDesigner() {
   const [workflowId, setWorkflowId] = useState(id || null)
   const [loaded, setLoaded] = useState(isNew)
   const [loadError, setLoadError] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState(() => new Set())
   const [dirty, setDirty] = useState(false)
   const [runResult, setRunResult] = useState(null)
@@ -92,12 +94,12 @@ export default function FlowDesigner() {
       setSteps(stepsFromJob(job))
       setPrevJob(job)
       setWorkflowId(job?.id ?? id)
+      setLoadError(null)
+      setLoaded(true)
     } catch (err) {
       if (isLive()) setLoadError(err)
-    } finally {
-      if (isLive()) setLoaded(true)
     }
-  }, [id, isNew])
+  }, [id, isNew, attempt])
 
   const flow = useMemo(() => buildFlow(steps), [steps])
   const errors = useMemo(() => validateFlow({ name: meta.name, steps }), [meta.name, steps])
@@ -228,12 +230,11 @@ export default function FlowDesigner() {
   }
 
   async function close() {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return
+    if (dirty && !(await askConfirm('Discard unsaved changes?', { action: 'Discard' }))) return
     navigate('/automation?tab=workflows')
   }
 
-  if (!loaded) return <Loading label="workflow" />
-  if (loadError) return <ErrorText message={loadError?.message} prefix="Could not load the workflow: " />
+  if (!loaded) return <PagePending title="Edit workflow" label="this workflow" error={loadError?.message} onRetry={() => { setLoadError(null); setAttempt((n) => n + 1) }} />
 
   return (
     <ResizablePage storageKey="pages.width.flowDesigner" defaultWidth={760}>
@@ -242,45 +243,31 @@ export default function FlowDesigner() {
         subtitle="Steps run in order. A step that runs with the one above it is a parallel branch."
         actions={
           <>
-            <button type="button" className="btn btn-secondary btn-icon" onClick={close} title="Close">
-              <X />
-            </button>
-            <button type="button" className="btn btn-secondary btn-icon" onClick={() => save()} disabled={saving} title="Save">
-              <Save />
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-icon"
-              onClick={start}
-              disabled={saving || running}
-              title={running ? 'Starting...' : 'Save and start'}
-            >
-              <Play />
+            <button type="button" className="btn btn-secondary" onClick={close}>Close</button>
+            <button type="button" className="btn btn-secondary" onClick={() => save()} disabled={saving}>Save</button>
+            <button type="button" className="btn btn-primary" onClick={start} disabled={saving || running}>
+              <Play /> {running ? 'Starting…' : 'Save and start'}
             </button>
           </>
         }
       >
-        <div className="section">
+        <div className="form-section">
           <div className="section-title">General</div>
           <div className="form-grid">
-            <div className="field">
-              <label htmlFor="wf-name">Name</label>
+            <Field label="Name">
               <input
-                id="wf-name"
                 value={meta.name}
                 onChange={(e) => setMetaField('name', e.target.value)}
                 placeholder="Nightly release flow"
               />
-            </div>
-            <div className="field">
-              <label htmlFor="wf-description">Description</label>
+            </Field>
+            <Field label="Description">
               <input
-                id="wf-description"
                 value={meta.description}
                 onChange={(e) => setMetaField('description', e.target.value)}
                 placeholder="What this flow does"
               />
-            </div>
+            </Field>
           </div>
           <div className="form-checks">
             <label title="Only decides whether the schedule and manual triggers fire it. The Play button runs the workflow whether it is enabled or not.">
@@ -292,7 +279,7 @@ export default function FlowDesigner() {
               Enabled
             </label>
             {/* Manual runs ignore Enabled, so say so here rather than blocking the Play button. */}
-            <span className="hint-text">Enabled gates the triggers; Play always runs it</span>
+            <span className="hint">Enabled gates the triggers; Play always runs it</span>
             <span className="text-secondary">
               {flowLabel(flow)}
               {dirty ? ' · unsaved changes' : ''}
@@ -308,7 +295,7 @@ export default function FlowDesigner() {
           )}
         </div>
 
-        <div className="section">
+        <div className="form-section">
           <div className="section-title">
             <span>Steps</span>
             <div className="flex gap-6">
@@ -405,79 +392,67 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
       {open && (
         <div className="flow-step-body">
           <div className="form-grid">
-            <div className="field">
-              <label>Name</label>
+            <Field label="Name">
               <input value={step.name} onChange={(e) => onField('name', e.target.value)} placeholder={item.label} />
-            </div>
-            <div className="field">
-              <label>Type</label>
+            </Field>
+            <Field label="Type">
               <select value={step.type} onChange={(e) => onField('type', e.target.value)}>
                 <option value={TASK_TYPES.RUN_COMMAND}>Run Command</option>
                 <option value={TASK_TYPES.POWERSHELL_SCRIPT}>Run PowerShell Script</option>
               </select>
-            </div>
+            </Field>
           </div>
           {isScript ? (
             <>
               <div className="form-grid">
-                <div className="field">
-                  <label>Script source</label>
+                <Field label="Script source">
                   <select value={step.scriptType} onChange={(e) => onField('scriptType', e.target.value)}>
                     <option value={SCRIPT_TYPES.INLINE}>Inline</option>
                     <option value={SCRIPT_TYPES.FILE}>File</option>
                   </select>
-                </div>
+                </Field>
                 {step.scriptType === SCRIPT_TYPES.FILE && (
-                  <div className="field">
-                    <label>Script file</label>
+                  <Field label="Script file">
                     <input
                       value={step.scriptFilePath}
                       onChange={(e) => onField('scriptFilePath', e.target.value)}
                       placeholder="C:\scripts\build.ps1"
                     />
-                  </div>
+                  </Field>
                 )}
               </div>
               {step.scriptType !== SCRIPT_TYPES.FILE && (
-                <div className="field">
-                  <label>Script</label>
+                <Field label="Script">
                   <textarea
                     rows={6}
                     value={step.script}
                     onChange={(e) => onField('script', e.target.value)}
                     placeholder={'$text = "hello"'}
                   />
-                </div>
+                </Field>
               )}
             </>
           ) : (
-            <div className="field">
-              <label>Command</label>
+            <Field label="Command" hint="Runs as a command line: cmd /c <command>.">
               <textarea
                 rows={2}
                 value={step.command}
                 onChange={(e) => onField('command', e.target.value)}
                 placeholder="dotnet build"
               />
-              <div className="hint">Runs as a command line: cmd /c &lt;command&gt;.</div>
-            </div>
+            </Field>
           )}
           <div className="form-grid">
-            <div className="field">
-              <label>Arguments</label>
+            <Field label="Arguments" hint="Only appended to PowerShell scripts.">
               <input value={step.arguments} onChange={(e) => onField('arguments', e.target.value)} placeholder="--configuration Release" />
-              <div className="hint">Only appended to PowerShell scripts.</div>
-            </div>
-            <div className="field">
-              <label>Working directory</label>
+            </Field>
+            <Field label="Working directory">
               <input value={step.workingDirectory} onChange={(e) => onField('workingDirectory', e.target.value)} placeholder="C:\app" />
-            </div>
-            <div className="field">
-              <label>Success exit codes</label>
+            </Field>
+            <Field label="Success exit codes">
               <input value={step.successExitCodes} onChange={(e) => onField('successExitCodes', e.target.value)} placeholder="0" />
-            </div>
-            <div className="field">
-              <label>Timeout (seconds)</label>
+            </Field>
+            <Field label="Timeout (seconds)" hint="Clearing the field keeps the default 300; only 0 means no timeout.">
               <input
                 type="number"
                 min="0"
@@ -485,10 +460,8 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
                 onChange={(e) => onField('timeoutSeconds', e.target.value)}
                 placeholder="300"
               />
-              <div className="hint">Clearing the field keeps the default 300; only 0 means no timeout.</div>
-            </div>
-            <div className="field">
-              <label>Retries</label>
+            </Field>
+            <Field label="Retries" hint="Extra tries after a failure.">
               <input
                 type="number"
                 min="0"
@@ -497,10 +470,8 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
                 onChange={(e) => onField('retries', e.target.value)}
                 placeholder="0"
               />
-              <div className="hint">Extra tries after a failure.</div>
-            </div>
-            <div className="field">
-              <label>Retry delay (seconds)</label>
+            </Field>
+            <Field label="Retry delay (seconds)">
               <input
                 type="number"
                 min="0"
@@ -508,12 +479,10 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
                 onChange={(e) => onField('retryDelay', e.target.value)}
                 placeholder="0"
               />
-            </div>
-            <div className="field">
-              <label>Output names</label>
+            </Field>
+            <Field label="Output names" hint="Read by later steps, as JSON.">
               <input value={step.outputNames} onChange={(e) => onField('outputNames', e.target.value)} placeholder="version, buildLog" />
-              <div className="hint">Read by later steps, as JSON.</div>
-            </div>
+            </Field>
           </div>
           <div className="form-checks">
             <label>

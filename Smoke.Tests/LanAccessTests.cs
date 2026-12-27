@@ -34,6 +34,15 @@ public sealed class LanAccessTests
     }
 
     [Fact]
+    public void Running_a_shortcut_stays_behind_the_token_even_when_the_section_is_shared()
+    {
+        // The value comes from the caller, so a LAN visitor may read the list but not launch from it.
+        Assert.True(LanAccess.IsAllowed("/api/shortcuts", ["shortcuts"]));
+        Assert.False(LanAccess.IsAllowed("/api/shortcuts/abc/run", ["shortcuts"]));
+        Assert.False(LanAccess.IsAllowed("/api/shortcuts/abc/run", LanAccess.Sections));
+    }
+
+    [Fact]
     public void Unmapped_api_paths_are_denied_even_when_everything_is_allowed()
     {
         var all = LanAccess.Sections;

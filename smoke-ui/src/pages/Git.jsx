@@ -10,9 +10,13 @@ import { useToast } from '../components/Toast.jsx'
 import Dialog from '../components/Dialog.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
 import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
 import PageShell from '../components/PageShell.jsx'
+import { usePrompt } from '../components/PromptDialog.jsx'
+import { askConfirm } from '../lib/confirm.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { useAsyncEffect } from '../lib/useAsyncEffect.js'
+import Field from '../components/Field.jsx'
 
 // The diff view pulls in the large diff library, so it loads only when a diff tab opens.
 const FileDiffView = lazy(() => import('./Diff.jsx').then((m) => ({ default: m.FileDiff })))
@@ -33,6 +37,7 @@ export default function Git() {
   const [activeRepo, setActiveRepo] = useState(null)
   const [activeId, setActiveId] = useState(readActiveRepoId)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [dialog, setDialog] = useState(null)
@@ -100,12 +105,12 @@ export default function Git() {
   const refresh = useCallback(async () => {
     try {
       applyTabs(await gitApi.getState())
+      setLoadError('')
     } catch (e) {
-      toast(e.message, 'error')
-      setState({ repos: [] })
-      setLoading(false)
+      // Not an empty list: that would look as if every repository was gone.
+      setLoadError(e.message)
     }
-  }, [applyTabs, toast])
+  }, [applyTabs])
 
   useEffect(() => { refresh() }, [refresh])
 
@@ -204,8 +209,7 @@ export default function Git() {
     }
   }
 
-  if (loading) return <Loading label="Git" />
-  if (!state) return <Loading label="Git" />
+  if (!state || (loading && !loadError)) return <PagePending title="Git" label="your repositories" error={loadError} onRetry={refresh} />
 
   return (
     <PageShell
@@ -810,7 +814,7 @@ function ChangesPanel({ tab, setTab, branchName, workingFiles, commitFiles, comm
   )
 }
 
-// Mirrors GitChangeType (Svm.Common). Accepts the name ("Modified"), the
+// Mirrors GitChangeType (Smoke.Common). Accepts the name ("Modified"), the
 // staged variant ("ModifiedStaged") and the numeric enum value, so the popup
 // can never disagree with the server-computed badge text.
 const STATUS_LETTERS = {
@@ -1115,6 +1119,7 @@ function remoteSuffix(repo, remote) {
 function RemotesDialog({ repo, run, onClose }) {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
+  const ask = usePrompt()
   const act = (fn) => { onClose(); run(fn) }
   return (
     <Dialog title="Remotes" onClose={onClose}
@@ -1129,13 +1134,18 @@ function RemotesDialog({ repo, run, onClose }) {
           <label>{r.name}</label>
           <span className="mono">{r.url}</span>
           <button className="btn btn-ghost btn-sm"
-                  onClick={() => { const n = window.prompt(`Rename '${r.name}' to:`, r.name); if (n && n !== r.name) act(() => gitApi.renameRemote(repo.id, r.name, n.trim())) }}>Rename</button>
+                  onClick={async () => {
+                    const n = (await ask('Name', `Rename remote '${r.name}'`, { action: 'Rename', initial: r.name }))?.trim()
+                    if (n && n !== r.name) act(() => gitApi.renameRemote(repo.id, r.name, n))
+                  }}>Rename</button>
           <button className="btn btn-ghost btn-sm"
                   onClick={() => confirmThen(`Remove remote '${r.name}'?`, 'Remove Remote', () => act(() => gitApi.removeRemote(repo.id, r.name)))}>Remove</button>
         </div>
       ))}
-      <div className="field"><label>New remote name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
-      <div className="field"><label>URL</label><input className="input" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
+      <Field label="New remote name">
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="URL"><input className="input" value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
     </Dialog>
   )
 }
@@ -1201,7 +1211,9 @@ function WorktreesDialog({ repo, run, onClose }) {
         </div>
       ))}
       <div className="field"><label>New worktree folder</label><DirectoryPicker value={path} onChange={setPath} /></div>
-      <div className="field"><label>Branch to check out</label><input className="input" value={branch} onChange={(e) => setBranch(e.target.value)} /></div>
+      <Field label="Branch to check out">
+        <input className="input" value={branch} onChange={(e) => setBranch(e.target.value)} />
+      </Field>
     </Dialog>
   )
 }
@@ -1433,24 +1445,21 @@ function AddRepoDialog({ onCancel, onAdd, onInit, onClone }) {
               <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
               <button className="btn btn-primary" disabled={!canSubmit} onClick={submit}>{isClone ? 'Clone' : mode === 'init' ? 'Initialize' : 'Add'}</button>
             </>}>
-      <div className="field">
-        <label>Source</label>
+      <Field label="Source">
         <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
           <option value="open">Existing repository</option>
           <option value="clone">Clone from URL</option>
           <option value="init">New repository (git init)</option>
         </select>
-      </div>
+      </Field>
       {isClone && (
         <>
-          <div className="field">
-            <label>Repository URL</label>
+          <Field label="Repository URL">
             <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Folder name</label>
+          </Field>
+          <Field label="Folder name">
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
+          </Field>
         </>
       )}
       <div className="field">
@@ -1469,10 +1478,9 @@ function NewBranchDialog({ repo, run, startPoint, onClose }) {
               <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
               <button className="btn btn-primary" disabled={!name.trim()} onClick={() => { onClose(); run(() => gitApi.createBranch(repo.id, name.trim(), startPoint || null)) }}>Create</button>
             </>}>
-      <div className="field">
-        <label>Branch name {startPoint ? `(from '${startPoint}')` : '(from current HEAD)'}</label>
+      <Field label={<>Branch name {startPoint ? `(from '${startPoint}')` : '(from current HEAD)'}</>}>
         <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1485,11 +1493,10 @@ function PromptDialog({ title, label, initial = '', allowEmpty = false, onSubmit
               <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
               <button className="btn btn-primary" disabled={!allowEmpty && !value.trim()} onClick={() => onSubmit(value.trim())}>OK</button>
             </>}>
-      <div className="field">
-        <label>{label}</label>
+      <Field label={label}>
         <input value={value} onChange={(e) => setValue(e.target.value)} autoFocus
                onKeyDown={(e) => { if (e.key === 'Enter') onSubmit(value.trim()) }} />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1561,10 +1568,7 @@ function CommitDialog({ repo, branch, run, onClose }) {
               <button className="btn btn-primary" disabled={!message.trim() || selected.size === 0}
                       onClick={() => { onClose(); run(() => gitApi.commit(repo.id, message.trim(), amend, [...selected])) }}>Commit</button>
             </>}>
-      <div className="field">
-        <label>Message</label>
-        <textarea value={message} onChange={(e) => setMessage(e.target.value)} autoFocus />
-      </div>
+      <Field label="Message"><textarea value={message} onChange={(e) => setMessage(e.target.value)} autoFocus /></Field>
       <label className="flex gap-8 items-center mb-16">
         <input type="checkbox" checked={amend} onChange={(e) => onAmendChange(e.target.checked)} /> Amend last commit
       </label>
@@ -1591,14 +1595,10 @@ function CreateTagDialog({ repo, commit, run, onClose }) {
               <button className="btn btn-primary" disabled={!name.trim()}
                       onClick={() => { onClose(); run(() => gitApi.createTag(repo.id, name.trim(), message, commit.id)) }}>Create</button>
             </>}>
-      <div className="field">
-        <label>Tag name</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </div>
-      <div className="field">
-        <label>Message (optional, blank for a lightweight tag)</label>
+      <Field label="Tag name"><input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+      <Field label="Message (optional, blank for a lightweight tag)">
         <input value={message} onChange={(e) => setMessage(e.target.value)} />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1633,10 +1633,9 @@ function CreateMergeRequestDialog({ repo, branch, run, onClose }) {
               <button className="btn btn-primary" disabled={!target.trim()}
                       onClick={() => { onClose(); run(() => gitApi.createMergeRequest(repo.id, branch.name, target.trim())) }}>Create</button>
             </>}>
-      <div className="field">
-        <label>Target branch</label>
+      <Field label="Target branch">
         <input value={target} onChange={(e) => setTarget(e.target.value)} autoFocus />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1667,10 +1666,9 @@ function SquashMergeDialog({ repo, branch, run, onClose }) {
                       onClick={() => { onClose(); run(() => gitApi.squashMerge(repo.id, branch.name, message.trim(), false, [])) }}>Squash merge</button>
             </>}>
       <p className="text-secondary">Stages the combined changes as a single commit, without bringing over the branch's individual history.</p>
-      <div className="field">
-        <label>Commit message</label>
+      <Field label="Commit message">
         <textarea value={message} onChange={(e) => setMessage(e.target.value)} autoFocus />
-      </div>
+      </Field>
     </Dialog>
   )
 }
@@ -1739,9 +1737,9 @@ function copyText(text) {
   navigator.clipboard?.writeText(text).catch(() => {})
 }
 
-function confirmThen(message, title, action) {
-  // Native confirm matches the desktop app's Yes/No MessageBox semantics.
-  if (window.confirm(message)) action()
+// `label` names the button: the operation itself, such as "Hard Reset".
+function confirmThen(message, label, action) {
+  askConfirm(message, { action: label }).then((yes) => { if (yes) action() })
 }
 
 async function cleanFlow(repo, run, setDialog, onClose) {

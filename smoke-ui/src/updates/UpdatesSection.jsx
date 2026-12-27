@@ -6,6 +6,8 @@ export default function UpdatesSection() {
   const { update, setUpdate } = useUpdate()
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [installingUpdate, setInstallingUpdate] = useState(false)
+  // Set while the restarted app is being waited for, and cleared when that wait gives up.
+  const [restarting, setRestarting] = useState(false)
   const [updateNote, setUpdateNote] = useState('')
   const [notesOpen, setNotesOpen] = useState(false)
   const [notes, setNotes] = useState(null) // null until they have been read once
@@ -46,8 +48,9 @@ export default function UpdatesSection() {
     setUpdateNote('')
     try {
       const r = await requestInstall()
+      setRestarting(true)
       setUpdateNote(`Smoke ${r.version} is installed and Smoke is restarting. This page reloads on its own when it is back.`)
-      watchForRestart(r.version)
+      watchForRestart(r.version, (message) => { setRestarting(false); setUpdateNote(message) })
     } catch (e) {
       setUpdateNote(e.message)
       setInstallingUpdate(false)
@@ -65,9 +68,13 @@ export default function UpdatesSection() {
             : update ? `Smoke ${update.current} is up to date.` : 'Checking for updates…'}
         </span>
         {update?.available ? (
-          <button className="btn btn-primary btn-sm" onClick={installUpdate} disabled={installingUpdate}>
-            {installingUpdate ? 'Restarting…' : `Update to ${update.latest}`}
-          </button>
+          <>
+            <button className="btn btn-primary btn-sm" onClick={installUpdate} disabled={installingUpdate || restarting}>
+              {installingUpdate ? 'Installing…' : restarting ? 'Restarting…' : `Update to ${update.latest}`}
+            </button>
+            {/* The wait ends in a reload; if it does not, the user still needs a way out. */}
+            {restarting && <button className="btn btn-secondary btn-sm" onClick={() => location.reload()}>Reload now</button>}
+          </>
         ) : (
           <button className="btn btn-secondary btn-sm" onClick={checkForUpdate} disabled={checkingUpdate}>
             {checkingUpdate ? 'Checking…' : 'Check for updates'}

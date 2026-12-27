@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Trash2, Check, SkipForward, ArrowUp, ArrowDown, Pause } from 'lucide-react'
+import { Plus, X, Check, SkipForward, ArrowUp, ArrowDown, Pause } from 'lucide-react'
 import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import Loading from '../../components/Loading.jsx'
 import PageShell from '../../components/PageShell.jsx'
 import ListRow from '../../components/ListRow.jsx'
+import ItemMenu from '../../components/ItemMenu.jsx'
 import { fmtDate, fmtRange, fmtSince, todayInputValue } from '../../lib/dateFmt.js'
+import Field from '../../components/Field.jsx'
 
 // ---------------------------------------------------------------------------
 // New-rotation inline panel. Not a modal: it slides into the top of the list.
@@ -71,18 +73,17 @@ function NewRotationPanel({ people, onCancel, onCreated }) {
   }
 
   return (
-    <div className="section new-rotation">
+    <div className="form-section new-rotation">
       <h2 className="section-title">New rotation</h2>
 
-      <div className="field">
-        <label>Name</label>
+      <Field label="Name">
         <input
           value={form.name}
           onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
           placeholder="e.g. Dishes"
           autoFocus
         />
-      </div>
+      </Field>
 
       <div className="field">
         <label>Mode</label>
@@ -149,9 +150,8 @@ function NewRotationPanel({ people, onCancel, onCreated }) {
         )}
       </div>
 
-      <div className="grid-2">
-        <div className="field">
-          <label>{form.mode === 'queue' ? 'First turn' : 'First slot'}</label>
+      <div className="form-grid">
+        <Field label={form.mode === 'queue' ? 'First turn' : 'First slot'}>
           <select
             value={firstIndex}
             onChange={(e) => setForm((f) => ({ ...f, firstIndex: Number(e.target.value) }))}
@@ -163,22 +163,20 @@ function NewRotationPanel({ people, onCancel, onCreated }) {
               </option>
             ))}
           </select>
-        </div>
+        </Field>
         {form.mode === 'schedule' && (
           <>
-            <div className="field">
-              <label>Start date</label>
+            <Field label="Start date">
               <input type="date" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
-            </div>
-            <div className="field">
-              <label>Slot length (days)</label>
+            </Field>
+            <Field label="Slot length (days)">
               <input
                 type="number"
                 min="1"
                 value={form.intervalDays}
                 onChange={(e) => setForm((f) => ({ ...f, intervalDays: e.target.value }))}
               />
-            </div>
+            </Field>
           </>
         )}
       </div>
@@ -269,6 +267,8 @@ export default function Turns() {
     if (ok) toast(`Added ${name}.`)
   }
 
+  // A move to another workspace takes the person out through the same call once the copy has landed. One used in a
+  // rotation cannot be taken out at all: the backend refuses it, and says which rotations hold it.
   async function deletePerson(p) {
     await run(() => turnsApi.deletePerson(p.id), {
       onSuccess: (data) => setState(data.state),
@@ -376,16 +376,7 @@ export default function Turns() {
                   <span className="text-secondary hint-text">used in {p.usedIn.join(', ')}</span>
                 )
               }
-              actions={
-                <button
-                  className="btn btn-ghost btn-icon btn-sm"
-                  disabled={p.usedIn.length > 0 || busy}
-                  title={p.usedIn.length > 0 ? `Used in: ${p.usedIn.join(', ')}` : 'Delete person'}
-                  onClick={() => deletePerson(p)}
-                >
-                  <Trash2 />
-                </button>
-              }
+              actions={<ItemMenu item={{ kind: 'turnPerson', id: p.id, title: p.name }} canMove={p.usedIn.length === 0} onDelete={() => deletePerson(p)} />}
             />
           ))}
         </div>

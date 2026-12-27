@@ -37,6 +37,14 @@ public class SmokeTokenAuthMiddleware
         }
 
         // LAN visitors need no token. The section allowlist decides what they can reach, and they can only read.
+        // The games hub is not in the allowlist and stays for the browser on this computer: it is reachable with a
+        // GET (SignalR negotiates on one), so it is refused here rather than left to the allowlist below.
+        if (path.Equals("/hub", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/hub/", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = 403;
+            return;
+        }
+
         if (context.Request.Method is not ("GET" or "HEAD"))
         {
             context.Response.StatusCode = 403;

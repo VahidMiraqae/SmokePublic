@@ -3,6 +3,8 @@ import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast.jsx'
+import { PromptProvider } from './components/PromptDialog.jsx'
+import ConfirmDialog from './components/ConfirmDialog.jsx'
 import Layout from './components/Layout.jsx'
 import TopBarStrip from './components/TopBarStrip.jsx'
 import { initStore } from './lib/serverStore.js'
@@ -30,7 +32,8 @@ const JsonViewer = lazy(() => import('./pages/JsonViewer.jsx'))
 const MarkdownPreview = lazy(() => import('./pages/MarkdownPreview.jsx'))
 const Shortcuts = lazy(() => import('./pages/Shortcuts.jsx'))
 const Clocks = lazy(() => import('./pages/Clocks.jsx'))
-const Game = lazy(() => import('./pages/Game.jsx'))
+const Minesweeper = lazy(() => import('./pages/games/Minesweeper.jsx'))
+const GamePage = lazy(() => import('./pages/games/GamePage.jsx'))
 const Prayer = lazy(() => import('./pages/Prayer.jsx'))
 const Todos = lazy(() => import('./pages/Todos.jsx'))
 const HttpClient = lazy(() => import('./pages/HttpClient.jsx'))
@@ -49,6 +52,8 @@ const Messaging = lazy(() => import('./pages/Messaging.jsx'))
 const Turns = lazy(() => import('./pages/turns/Turns.jsx'))
 const RotationDetail = lazy(() => import('./pages/turns/RotationDetail.jsx'))
 const Environment = lazy(() => import('./pages/Environment.jsx'))
+const SystemInfo = lazy(() => import('./pages/SystemInfo.jsx'))
+const Files = lazy(() => import('./pages/Files.jsx'))
 const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Disk = lazy(() => import('./pages/Disk.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
@@ -80,6 +85,7 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
   <React.StrictMode>
     <BrowserRouter>
       <ToastProvider>
+        <PromptProvider>
         <Routes>
           {/* The diff viewer opens in its own window/tab, so it renders outside the
               shell -- full width, no sidebar. */}
@@ -112,8 +118,15 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
 
             {/* Turns section */}
             <Route path="clocks" element={<Clocks />} />
-            <Route path="game" element={<Game />} />
             <Route path="prayer" element={<Prayer />} />
+
+            {/* Games. /games is the old address of the page that held all three. */}
+            <Route path="game" element={<Minesweeper />} />
+            <Route path="chess" element={<GamePage kind="chess" />} />
+            <Route path="battleship" element={<GamePage kind="battleship" />} />
+            <Route path="connectfour" element={<GamePage kind="connectfour" />} />
+            <Route path="games" element={<Navigate to="/chess" replace />} />
+
             <Route path="todos" element={<Todos />} />
             <Route path="http" element={<HttpClient />} />
             <Route path="timetracker" element={<TimeTracker />} />
@@ -138,6 +151,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="smtp" element={<Smtp />} />
             {extraRoutes}
 
+            <Route path="system" element={<SystemInfo />} />
+            <Route path="files" element={<Files />} />
             <Route path="env" element={<Environment />} />
             <Route path="ports" element={<Ports />} />
             <Route path="disk" element={<Disk />} />
@@ -149,6 +164,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        <ConfirmDialog />
+        </PromptProvider>
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,

@@ -22,10 +22,11 @@ public static class KvStore
     private static readonly Smoke.Storage.IKvStore Store = Smoke.Storage.KvStores.Open(AppDir.Root);
 
     /// <summary>
-    /// The store behind the facade, for a component that is handed one rather than reaching for the process-wide
-    /// instance: it can then be given the store of another workspace, or one of its own in a test.
+    /// The store behind this facade, for the few documents that keep their own shape in memory (the top bar's place on
+    /// the screen, the JSON page's opened files and pins) and so take a store rather than going through these static
+    /// methods. A test hands such a store a temporary one instead.
     /// </summary>
-    internal static Smoke.Storage.IKvStore Instance => Store;
+    internal static Smoke.Storage.IKvStore Shared => Store;
 
     public static Dictionary<string, JsonElement> All() => Store.All();
 

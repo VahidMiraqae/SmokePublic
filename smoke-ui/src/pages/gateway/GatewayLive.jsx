@@ -53,6 +53,18 @@ export default function GatewayLive({ view, error, settings }) {
         )}
       </section>
 
+      {(view?.gpus ?? []).length > 0 && (
+        <section className="section">
+          <h2 className="section-title">
+            GPUs on the server
+            <span className="gw-sub">{view.gpus.length} of them · what the driver reports</span>
+          </h2>
+          <div className="gw-cards">
+            {view.gpus.map((g, i) => <GpuCard key={g.index ?? i} gpu={g} />)}
+          </div>
+        </section>
+      )}
+
       <section className="section">
         <h2 className="section-title">
           Engine slots
@@ -205,6 +217,43 @@ function Bar({ label, pct, text, tone = '' }) {
       <div className="gw-sub">{label}: <span className={tone}>{text}</span></div>
       <div className="gw-bar"><i style={{ width: `${w}%` }} /></div>
     </div>
+  )
+}
+
+// One GPU as the driver reports it: utilization and VRAM as bars, temperature and power as text.
+// A value the card does not report is left out instead of guessed, and a nearly full VRAM or a
+// hot card is coloured, nothing else is.
+function GpuCard({ gpu }) {
+  const gib = (mib) => (mib / 1024).toFixed(1)
+  const hasVram = gpu.memUsedMiB != null && gpu.memTotalMiB > 0
+  const vramPct = hasVram ? Math.min(100, (gpu.memUsedMiB / gpu.memTotalMiB) * 100) : 0
+  const vramTone = vramPct > 90 ? 'gw-warn' : ''
+  const title = gpu.index != null ? `GPU ${gpu.index} · ${gpu.name}` : gpu.name
+
+  return (
+    <article className="gw-card">
+      <header className="gw-card-head">
+        <span className="gw-card-title">{title}</span>
+        {gpu.utilPct != null && <span className="gw-badge gw-pct">{Math.round(gpu.utilPct)}%</span>}
+      </header>
+      <div className="gw-sub" style={{ marginTop: 6 }}>utilization</div>
+      <div className="gw-bar"><i style={{ width: `${gpu.utilPct ?? 0}%` }} /></div>
+      {hasVram ? (
+        <>
+          <div className="gw-sub">vram <span className={vramTone}>{gib(gpu.memUsedMiB)} / {gib(gpu.memTotalMiB)} GiB</span></div>
+          <div className="gw-bar gw-kv"><i style={{ width: `${vramPct}%` }} /></div>
+        </>
+      ) : (
+        <div className="gw-sub">vram not reported</div>
+      )}
+      {(gpu.tempC != null || gpu.powerW != null) && (
+        <div className="gw-sub" style={{ marginTop: 4 }}>
+          {gpu.tempC != null && <span className={gpu.tempC >= 85 ? 'gw-warn' : ''}>{Math.round(gpu.tempC)} °C</span>}
+          {gpu.tempC != null && gpu.powerW != null && ' · '}
+          {gpu.powerW != null && <span>{Math.round(gpu.powerW)} W</span>}
+        </div>
+      )}
+    </article>
   )
 }
 

@@ -1,12 +1,17 @@
+using System.IO;
 using System.Text.Json;
 using Smoke.Data;
 using Smoke.Notes;
 using Smoke.Shortcuts;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Smoke.Web.Controllers;
 
 public sealed record VaultRequest(string? Name, string? Username, string? Url, string? Notes, string? Secret);
+
+/// <summary>One of this workspace's copies, named by the folder the snapshots list returned.</summary>
+public sealed record RestoreRequest(string? Folder);
 
 public sealed class BackupFile
 {
@@ -29,8 +34,19 @@ public class DataController : ControllerBase
         _shortcuts = shortcuts;
     }
 
+    /// <summary>
+    /// Every stored value except the notes and shortcuts documents and the keys behind them. Those four have their own
+    /// pages and their own endpoints (<c>/api/notes</c>, <c>/api/shortcuts</c>), which read them through the store
+    /// objects that keep them in memory, so sending them here as well would only make every page load carry the notes
+    /// twice - images included.
+    /// </summary>
     [HttpGet("/api/data")]
-    public IActionResult GetAll() => Ok(KvStore.All());
+    public IActionResult GetAll()
+    {
+        var all = KvStore.All();
+        foreach (var key in all.Keys.Where(Smoke.Storage.RootDocuments.Owned).ToList()) all.Remove(key);
+        return Ok(all);
+    }
 
     [HttpGet("/api/data/{key}")]
     public IActionResult GetOne(string key)
@@ -61,10 +77,14 @@ public class DataController : ControllerBase
     }
 
     // --- backup ---
+    // The notes and shortcuts are exported as their own lists, which is where their deletions and folder names live too,
+    // so the stored keys holding the same documents are left out of the plain data map rather than written twice.
     [HttpGet("/api/backup/export")]
     public IActionResult Export()
     {
-        var file = new BackupFile { Data = KvStore.All(), Notes = _notes.GetAll().ToList(), Shortcuts = _shortcuts.GetAll().ToList() };
+        var data = KvStore.All();
+        foreach (var key in data.Keys.Where(Smoke.Storage.RootDocuments.Owned).ToList()) data.Remove(key);
+        var file = new BackupFile { Data = data, Notes = _notes.GetAll().ToList(), Shortcuts = _shortcuts.GetAll().ToList() };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(file, new JsonSerializerOptions { WriteIndented = true });
         return File(bytes, "application/json", $"smoke-backup-{DateTime.Now:yyyyMMdd-HHmm}.json");
     }
@@ -72,9 +92,23 @@ public class DataController : ControllerBase
     [HttpPost("/api/backup/import")]
     public IActionResult Import([FromBody] BackupFile file)
     {
-        foreach (var (k, v) in file.Data) KvStore.Put(k, v);
+        // The notes and shortcuts keys are not written from the data map: the two store objects below read what is in
+        // the workspace, and their first save would write that old copy back over the keys, quietly losing the
+        // deletions the backup carried.
+        var written = 0;
+        foreach (var (k, v) in file.Data.Where(pair => !Smoke.Storage.RootDocuments.Owned(pair.Key)))
+        {
+            KvStore.Put(k, v);
+            written++;
+        }
         var haveNotes = _notes.GetAll().Select(n => n.Id).ToHashSet();
-        foreach (var n in file.Notes) _notes.Upsert(haveNotes.Contains(n.Id) ? n.Id : null, n);
+        // A note another machine shared read-only cannot be written here, and one bad row must not stop the rest.
+        var skippedNotes = 0;
+        foreach (var n in file.Notes)
+        {
+            try { _notes.Upsert(haveNotes.Contains(n.Id) ? n.Id : null, n); }
+            catch { skippedNotes++; }
+        }
         var haveShortcuts = _shortcuts.GetAll().Select(s => s.Id).ToHashSet();
         var skipped = 0;
         foreach (var s in file.Shortcuts)
@@ -85,12 +119,12 @@ public class DataController : ControllerBase
             }
             catch { skipped++; }
         }
-        return Ok(new { ok = true, keys = file.Data.Count, notes = file.Notes.Count, shortcuts = file.Shortcuts.Count - skipped });
+        return Ok(new { ok = true, keys = written, notes = file.Notes.Count - skippedNotes, shortcuts = file.Shortcuts.Count - skipped });
     }
 
     /// <summary>
-    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, and every copy still on
-    /// disk. Restore is by hand - copy the folder back over the workspace - so this only has to say what exists.
+    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, every copy still on
+    /// disk, and the reason of the newest attempt that did not finish.
     /// </summary>
     [HttpGet("/api/backup/snapshots")]
     public IActionResult Snapshots()
@@ -100,6 +134,7 @@ public class DataController : ControllerBase
         {
             folder,
             last = Smoke.Storage.Snapshot.LastRun(folder),
+            failure = Smoke.Storage.Snapshot.LastFailure(folder),
             copies = Smoke.Storage.Snapshot.Copies(folder)
                 .Select(c => new
                 {
@@ -111,6 +146,46 @@ public class DataController : ControllerBase
                     unreadableDatabases = c.UnreadableDatabases,
                 }),
         });
+    }
+
+    /// <summary>
+    /// The background failures Smoke recorded for this workspace, newest first. They used to be a file nobody read.
+    /// Local only: the entries quote paths and stack traces of this PC.
+    /// </summary>
+    [HttpGet("/api/backup/errors")]
+    public IActionResult Errors(int take = 100)
+    {
+        if (!LanAccess.IsLoopback(HttpContext.Connection.RemoteIpAddress))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = new { message = "The error log is only read on this PC." } });
+        return Ok(new { entries = Smoke.Services.ErrorLog.Read(Math.Clamp(take, 1, 500)) });
+    }
+
+    /// <summary>
+    /// Arms a restore of one copy for the next start, then restarts Smoke: the copy replaces the databases the running
+    /// app holds open, so it can only happen before they are opened. The folder is checked against the copies of the
+    /// workspace in use, so no other path can be asked for.
+    /// </summary>
+    [HttpPost("/api/backup/restore")]
+    public IActionResult Restore([FromBody] RestoreRequest r)
+    {
+        // The backup section can be shared on the LAN, but a restore throws away the data of the PC it runs on, so it
+        // is the one endpoint of that section this machine can start for itself only.
+        if (!LanAccess.IsLoopback(HttpContext.Connection.RemoteIpAddress))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { error = new { message = "A restore can only be started from this PC." } });
+
+        try
+        {
+            Smoke.Storage.PendingRestore.Arm(DataWorkspaces.ActiveId, r.Folder ?? string.Empty);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException
+            or IOException or UnauthorizedAccessException)
+        {
+            return BadRequest(new { error = new { message = ex.Message } });
+        }
+
+        App.RestartSmoke();
+        return Ok(new { restarting = true });
     }
 
     // --- notification history ---

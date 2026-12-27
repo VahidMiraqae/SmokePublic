@@ -1,4 +1,5 @@
 using Smoke.Notes;
+using Smoke.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Smoke.Web.Controllers;
@@ -7,8 +8,13 @@ namespace Smoke.Web.Controllers;
 public class NotesController : ControllerBase
 {
     private readonly NotesStore _store;
+    private readonly Smoke.Peers.ShareItFeature _shareit;
 
-    public NotesController(NotesStore store) => _store = store;
+    public NotesController(NotesStore store, Smoke.Peers.ShareItFeature shareit)
+    {
+        _store = store;
+        _shareit = shareit;
+    }
 
     /// <summary>The list without image payloads: each note carries its image count, and images are fetched per note.</summary>
     [HttpGet("/api/notes")]
@@ -44,18 +50,38 @@ public class NotesController : ControllerBase
     }
 
     [HttpPut("/api/notes/{id}")]
-    public IActionResult Update(string id, [FromBody] Note input)
+    public async Task<IActionResult> Update(string id, [FromBody] Note input)
     {
-        var note = _store.Upsert(id, input);
-        if (note == null) return NotFoundNote();
-        return Ok(new { note });
+        try
+        {
+            var note = _store.Upsert(id, input);
+            if (note == null) return NotFoundNote();
+            await ProposeIfSharedAsync(note);
+            return Ok(new { note });
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { error = new { message = ex.Message } }); }
+    }
+
+    /// <summary>
+    /// A note that came from another machine carries its change back for that machine's owner to confirm. Best effort:
+    /// when the owner is not online the note keeps the change and the ShareIt page shows the change as not sent.
+    /// </summary>
+    private async Task ProposeIfSharedAsync(Note note)
+    {
+        if (note.SharedFromId.Length == 0) return;
+        try { await _shareit.ProposeEditAsync(note.SharedFromId, "notes", note.Id); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ErrorLog.Write("ShareIt change", ex); }
     }
 
     [HttpDelete("/api/notes/{id}")]
     public IActionResult Remove(string id)
     {
-        if (!_store.Delete(id)) return NotFoundNote();
-        return Ok(new { id });
+        try
+        {
+            if (!_store.Delete(id)) return NotFoundNote();
+            return Ok(new { id });
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { error = new { message = ex.Message } }); }
     }
 
     private IActionResult NotFoundNote() =>
@@ -65,6 +91,7 @@ public class NotesController : ControllerBase
     {
         n.Id, n.Title, n.Body, n.Pinned, n.UpdatedUtc,
         imageCount = n.Images.Count,
+        readOnly = n.ReadOnly,
     };
 
     private static bool TryDecodeDataUrl(string dataUrl, out string mime, out byte[] bytes)

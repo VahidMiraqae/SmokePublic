@@ -10,6 +10,7 @@ import StatusDot from '../../components/StatusDot.jsx'
 import ActionButtons from '../../components/ActionButtons.jsx'
 import { fmtDateTime } from '../../lib/dateFmt.js'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
+import { askConfirm } from '../../lib/confirm.js'
 
 function resultLabel(status) {
   if (status === 'Success') return 'Succeeded'
@@ -38,7 +39,7 @@ export default function Jobs() {
   }
 
   async function handleDelete(id, name) {
-    if (!confirm(`Delete job "${name}"?`)) return
+    if (!(await askConfirm(`Delete job "${name}"?`, { action: 'Delete job' }))) return
     await run(() => managerApi.deleteJob(id), {
       onSuccess: () => { toast('Job deleted'); loadJobs() },
     })
@@ -78,7 +79,7 @@ export default function Jobs() {
   }
 
   if (loading) return <Loading label="jobs" />
-  if (error) return <ErrorText message={error} prefix="Failed to load: " />
+  if (error) return <ErrorText message={error} prefix="Failed to load: " onRetry={loadJobs} />
 
   return (
     <div>
