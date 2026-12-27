@@ -93,6 +93,13 @@ public partial class SearchWindow : Window
         }
 
         if (sawCaptcha) SetStatus("Captcha not answered; search falls back to headless mode.");
+        else if (!cancellation.IsCancellationRequested)
+        {
+            // Google did not answer: no results, an error page, or a page that never loaded. The window
+            // opens so the person sees what Google actually showed, the same as it does for a captcha.
+            Reveal();
+            SetStatus("Google did not answer; the page is open here; search falls back to headless mode.");
+        }
         return string.Empty;
     }
 
