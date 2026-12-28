@@ -46,7 +46,6 @@ const baseGroups = [
       { to: '/tools', label: 'Tools', icon: Wrench },
       { to: '/files', label: 'File plans', icon: FolderInput },
       { to: '/downloads', label: 'Downloads', icon: Download },
-
       { to: '/cards', label: 'Bank cards', icon: CreditCard },
       { to: '/vault', label: 'Vault', icon: KeyRound },
     ],

@@ -1,20 +1,26 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle,
-  LogOut, Clock, CheckCircle2, ExternalLink, Columns3, Palette, Link2, MoreVertical,
-  Pin, PinOff, History, ArrowUp, ArrowDown, Search, Copy, GitBranch,
+  RefreshCw, Play, Square, Save, BookmarkPlus, Trash2, HelpCircle, Clock, CheckCircle2, ExternalLink, Columns3, Link2,
+  MoreVertical, Pin, PinOff, ArrowUp, ArrowDown, Copy, GitBranch,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
-import Dialog from '../components/Dialog.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
+import MenuPopup from '../components/MenuPopup.jsx'
 import PagePending from '../components/PagePending.jsx'
 import PageShell from '../components/PageShell.jsx'
+import SearchField from '../components/SearchField.jsx'
 import { formatDuration, formatAgo } from '../lib/duration.js'
 import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import { useAsyncEffect } from '../lib/useAsyncEffect.js'
 import Field from '../components/Field.jsx'
+import { askConfirm } from '../lib/confirm.js'
+import { jiraBranchName } from '../lib/jiraBranch.js'
+import JqlInput from './jira/JqlInput.jsx'
+import {
+  ColorsDialog, ColumnsDialog, CorrectTimeDialog, LogTimeDialog, PastDaysDialog, QueryHelpDialog, SaveQueryDialog,
+} from './jira/dialogs.jsx'
 
 const DEFAULT_JQL = 'Assignee = currentUser() AND status not in (Done, Closed, Cancelled)'
 
@@ -62,9 +68,9 @@ export default function Jira() {
   const refreshingRef = useRef(false)
   const [logTimeTask, setLogTimeTask] = useState(null)
   const [correctTimeTask, setCorrectTimeTask] = useState(null)
-  // The open kebab menu: which task, and the viewport coordinates to render at.
-  // Rendered in a portal so the scrolling, overflow-hidden table cannot clip it.
+  // The open row menu: which task, and where it opens.
   const [menu, setMenu] = useState(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
   const toast = useToast()
   const pollRef = useRef(null)
 
@@ -182,14 +188,6 @@ export default function Jira() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Esc closes the row menu (dialogs close themselves).
-  useEffect(() => {
-    if (!menu) return
-    const onKey = (e) => { if (e.key === 'Escape') setMenu(null) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [menu])
-
   // onError, when given, receives the message so it can also stay on screen (rejected JQL).
   async function run(fn, successMessage, onError) {
     if (busy) return
@@ -235,7 +233,7 @@ export default function Jira() {
   }
 
   async function deleteQuery() {
-    if (!selectedQuery) return
+    if (!selectedQuery || !await askConfirm(`Delete the saved query '${selectedQuery}'?`, { action: 'Delete' })) return
     await run(() => jiraApi.deleteQuery(selectedQuery))
     setSelectedQuery('')
   }
@@ -307,15 +305,16 @@ export default function Jira() {
     }
   }
 
-  // Anchors the menu under the button, right-aligned. Rendering it in a portal
-  // keeps it out of the table's overflow clip, which was cutting it off.
+  // Under its button, or at the pointer for a right click on the row (a link keeps the menu of the browser).
   function openMenu(e, task) {
-    if (menu?.taskId === task.id) {
-      setMenu(null)
+    if (e.type === 'contextmenu') {
+      if (e.target.closest('a')) return
+      e.preventDefault()
+      setMenu({ task, at: { left: e.clientX, top: e.clientY, above: e.clientY } })
       return
     }
     const r = e.currentTarget.getBoundingClientRect()
-    setMenu({ taskId: task.id, task, top: r.bottom + 4, right: window.innerWidth - r.right })
+    setMenu({ task, at: { right: r.right, top: r.bottom + 4, above: r.top - 4 } })
   }
 
   async function submitCorrectTime(seconds) {
@@ -503,7 +502,7 @@ export default function Jira() {
     return 0
   }
 
-  // Pinned tickets live in the fixed bar at the bottom, not in the grid, so they
+  // Pinned tickets live in the bar under the table, so they
   // stay visible no matter where the table is scrolled. The server sends them
   // separately, so they are shown even when the current JQL no longer returns them.
   const pinnedTickets = (state?.pinnedTasks ?? []).map((t) => {
@@ -513,70 +512,63 @@ export default function Jira() {
     return { ...rest, timedSeconds, timedLabel: formatDuration(timedSeconds) }
   })
 
+  const setAuto = (m) => { setAutoMinutes(m); localStorage.setItem('jira.autoRefreshMinutes', String(m)) }
+  const pick = (fn) => { const task = menu.task; setMenu(null); fn(task) }
+
   return (
-    // When a pinned bar is shown it needs room, or it covers the last rows.
     <PageShell
       title="Jira"
-      subtitle={state.jiraUser ? `Signed in as ${state.jiraUser}` : 'Signed in'}
+      fill
+      status={state.jiraUser && <span title="Signed in">{state.jiraUser}</span>}
       actions={
           <>
-            <span className="text-secondary" title="Total time tracked today across all tasks">
-              <Clock /> {totals.elapsed}
-            </span>
-            <span className="text-secondary" title="Total logged in Jira today, summed across the tasks currently shown">
-              <CheckCircle2 /> {totals.logged}
-            </span>
-            <button className="btn btn-secondary btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy} title="Refresh"><RefreshCw /></button>
-            <button className="btn btn-ghost btn-icon" onClick={() => setPastOpen(true)} title="Past days: view and correct tracked time"><History /></button>
-            <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.logout())} title="Logout"><LogOut /></button>
+            <span className="jira-total" title="Tracked today, all tasks"><Clock /> {totals.elapsed}</span>
+            <span className="jira-total" title="Logged in Jira today, by the tasks shown"><CheckCircle2 /> {totals.logged}</span>
+            <button className="btn btn-ghost btn-icon" onClick={() => run(() => jiraApi.refresh())} disabled={busy}
+                    title={autoMinutes ? `Refresh (also every ${autoMinutes} min)` : 'Refresh'}><RefreshCw /></button>
+            <button className="btn btn-ghost btn-icon" onClick={() => setColumnsOpen(true)} title="Columns"><Columns3 /></button>
+            <ItemMenu item={{ kind: 'jira', id: 'jira', title: 'Jira' }} kebabClassName="" extra={[
+              { label: 'Past days…', onClick: () => setPastOpen(true) },
+              { label: 'Colours…', onClick: () => setColorsOpen(true) },
+              ...[0, 5, 15].map((m) => ({
+                label: `${m ? `Refresh every ${m} min` : 'No auto-refresh'}${m === autoMinutes ? ' \u2713' : ''}`,
+                onClick: () => setAuto(m),
+              })),
+              { label: 'Sign out', disabled: busy, onClick: () => run(() => jiraApi.logout()) },
+            ]} />
           </>
         }
     >
-    <div className={(pinnedTickets.length > 0 || detached.length > 0) ? 'jira-page-pinned' : undefined}>
-      <div className="section">
-        <div className="flex gap-8 items-center jira-toolbar">
-          <JqlInput value={jql} onChange={setJql} onSubmit={runQuery} />
-          <button className="btn btn-secondary btn-icon" onClick={runQuery} disabled={busy} title="Run query"><RefreshCw /></button>
-          <button className="btn btn-ghost btn-icon" onClick={() => setHelpOpen(true)} title="Query syntax help"><HelpCircle /></button>
-          <button className="btn btn-ghost btn-icon" onClick={() => setSaveQueryOpen(true)} title="Save current query"><BookmarkPlus /></button>
-          <select value={selectedQuery} onChange={(e) => pickQuery(e.target.value)} title="Saved queries" style={{ width: 160 }}>
-            <option value="">Saved queries…</option>
-            {state.savedQueries.map((q) => <option key={q.name} value={q.name}>{q.name}</option>)}
-          </select>
-          <button className="btn btn-ghost btn-icon" onClick={deleteQuery} disabled={!selectedQuery || busy} title="Delete selected saved query"><Trash2 /></button>
-          <select value={autoMinutes} title="Auto-refresh while this page is visible" style={{ width: 130 }}
-                  onChange={(e) => { const m = Number(e.target.value); setAutoMinutes(m); localStorage.setItem('jira.autoRefreshMinutes', String(m)) }}>
-            <option value={0}>Auto-refresh: off</option>
-            <option value={5}>Every 5 min</option>
-            <option value={15}>Every 15 min</option>
-          </select>
-          <button className="btn btn-ghost btn-icon" onClick={() => setColumnsOpen(true)} title="Choose columns"><Columns3 /></button>
-          <button className="btn btn-ghost btn-icon" onClick={() => setColorsOpen(true)} title="Status and priority colours"><Palette /></button>
+    <div className="jira-page">
+      <div className="jira-toolbar">
+        <select value={selectedQuery} onChange={(e) => pickQuery(e.target.value)} title="Saved queries" aria-label="Saved queries">
+          <option value="">Saved queries</option>
+          {state.savedQueries.map((q) => <option key={q.name} value={q.name}>{q.name}</option>)}
+        </select>
+        <JqlInput value={jql} onChange={setJql} onSubmit={runQuery}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={runQuery} disabled={busy} title="Run query (Enter)"><Play /></button>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setSaveQueryOpen(true)} title="Save query"><BookmarkPlus /></button>
+          {selectedQuery && <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={deleteQuery} disabled={busy} title={`Delete '${selectedQuery}'`}><Trash2 /></button>}
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setHelpOpen(true)} title="Query syntax"><HelpCircle /></button>
+        </JqlInput>
+        {/* Esc empties the box, and once more leaves it. */}
+        <div className="jira-filter" title="Press / to filter" onKeyDown={(e) => { if (e.key === 'Escape') e.target.blur() }}>
+          <SearchField inputRef={filterRef} value={filter} onChange={setFilter} label="Filter rows" />
+          {filter && <span className="text-secondary">{rows.length} of {tasks.length}</span>}
         </div>
       </div>
 
       {(jqlError || state.refreshError) && (
-        <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
-          <div className="jira-error" role="alert">
-            {jqlError
-              ? `Jira rejected this query: ${jqlError} The table still shows the results of the last query that worked (${state.jqlSearch}).`
-              : state.refreshErrorKind === 'jql'
-                ? `Jira rejected the current query: ${state.refreshError} Rows below may be out of date.`
-                : `${state.refreshError} Rows below may be out of date.`}
-          </div>
+        <div className="jira-error" role="alert">
+          {jqlError
+            ? `Jira rejected this query: ${jqlError} The table still shows the results of the last query that worked (${state.jqlSearch}).`
+            : state.refreshErrorKind === 'jql'
+              ? `Jira rejected the current query: ${state.refreshError} Rows below may be out of date.`
+              : `${state.refreshError} Rows below may be out of date.`}
         </div>
       )}
 
-      <div className="section" style={{ paddingTop: 0, borderTop: 'none' }}>
-        <div className="flex gap-8 items-center" style={{ marginBottom: 8 }}>
-          <Search size={14} />
-          <input ref={filterRef} value={filter} placeholder="Filter rows (press / to focus, Esc clears)"
-                 style={{ flex: 1 }} autoComplete="off" spellCheck={false}
-                 onChange={(e) => setFilter(e.target.value)}
-                 onKeyDown={(e) => { if (e.key === 'Escape') { if (filter) setFilter(''); else e.currentTarget.blur() } }} />
-          {filter && <span className="text-secondary">{rows.length} of {tasks.length}</span>}
-        </div>
-        {querying && <Loading label="results" className="mt-8" />}
+        {querying && <Loading label="results" />}
         <div className="jira-scroll">
           <DriftContext.Provider value={drift}>
           <table>
@@ -631,7 +623,6 @@ export default function Jira() {
           </table>
           </DriftContext.Provider>
         </div>
-      </div>
 
       {(pinnedTickets.length > 0 || detached.length > 0) && (
         <div className="jira-pinned-running">
@@ -674,22 +665,7 @@ export default function Jira() {
         </div>
       )}
 
-      {helpOpen && (
-        <Dialog title="Query syntax" onClose={() => setHelpOpen(false)}>
-          <pre className="jql-help">{`Fields:  project, assignee, reporter, status, priority, created, updated, summary, text
-
-Operators:  =  !=  >  >=  <  <=  ~ (contains)  in (...)  not in (...)  is / is not
-
-Functions:  currentUser()  now()  startOfDay()  startOfWeek()
-
-Combine with AND / OR / NOT, and sort with ORDER BY <field> ASC|DESC.
-
-Examples:
-  assignee = currentUser() AND status != Done
-  project = ABC AND created >= -7d ORDER BY created DESC
-  text ~ "login bug"`}</pre>
-        </Dialog>
-      )}
+      {helpOpen && <QueryHelpDialog onClose={() => setHelpOpen(false)} />}
 
       {columnsOpen && (
         <ColumnsDialog columns={state.columns.map((c) => ({ ...c, visible: isColumnVisible(c) }))} busy={busy}
@@ -735,36 +711,14 @@ Examples:
         />
       )}
 
-      {menu && createPortal(
-        <>
-          {/* Invisible full-screen catcher closes the menu on any outside click. */}
-          <div className="jira-menu-backdrop" onClick={() => setMenu(null)} />
-          <div className="jira-menu" role="menu"
-               style={{ position: 'fixed', top: menu.top, right: menu.right }}>
-            <button className="jira-menu-item" role="menuitem"
-                    onClick={() => { const task = menu.task; setMenu(null); togglePinned(task) }}>
-              {menu.task.pinned ? <PinOff /> : <Pin />}
-              {menu.task.pinned ? 'Unpin ticket' : 'Pin to bottom'}
-            </button>
-            <button className="jira-menu-item" role="menuitem"
-                    onClick={() => { const task = menu.task; setMenu(null); copyLink(task.issuePageUrl) }}>
-              <Link2 /> Copy link
-            </button>
-            <button className="jira-menu-item" role="menuitem"
-                    onClick={() => { const task = menu.task; setMenu(null); copyLink(task.key, 'Key') }}>
-              <Copy /> Copy key
-            </button>
-            <button className="jira-menu-item" role="menuitem"
-                    onClick={() => { const task = menu.task; setMenu(null); copyLink(branchName(task), 'Branch name') }}>
-              <GitBranch /> Copy branch name
-            </button>
-            <button className="jira-menu-item" role="menuitem"
-                    onClick={() => { const task = menu.task; setMenu(null); setCorrectTimeTask(task) }}>
-              <Clock /> Correct time
-            </button>
-          </div>
-        </>,
-        document.body,
+      {menu && (
+        <MenuPopup at={menu.at} onClose={closeMenu}>
+          <button className="menu-item" role="menuitem" onClick={() => pick(togglePinned)}>{menu.task.pinned ? <PinOff /> : <Pin />} {menu.task.pinned ? 'Unpin' : 'Pin to the bottom'}</button>
+          <button className="menu-item" role="menuitem" onClick={() => pick((t) => copyLink(t.issuePageUrl))}><Link2 /> Copy link</button>
+          <button className="menu-item" role="menuitem" onClick={() => pick((t) => copyLink(t.key, 'Key'))}><Copy /> Copy key</button>
+          <button className="menu-item" role="menuitem" onClick={() => pick((t) => copyLink(jiraBranchName(t), 'Branch name'))}><GitBranch /> Copy branch name</button>
+          <button className="menu-item" role="menuitem" onClick={() => pick(setCorrectTimeTask)}><Clock /> Correct time…</button>
+        </MenuPopup>
       )}
 
       {correctTimeTask && (
@@ -777,244 +731,6 @@ Examples:
       )}
     </div>
     </PageShell>
-  )
-}
-
-// The JQL vocabulary, grouped by what a caret position can expect. It is
-// static and offline: no Jira round-trip per keystroke, same list for everyone.
-// Field names are lowercase because JQL is case-sensitive for them.
-const JQL_FIELDS = [
-  'project', 'assignee', 'reporter', 'creator', 'status', 'priority', 'summary', 'text',
-  'description', 'comment', 'environment', 'labels', 'issuetype', 'resolution',
-  'created', 'updated', 'resolved', 'duedate', 'resolutiondate', 'lastViewed',
-  'component', 'components', 'fixversion', 'fixversions', 'affectedversion', 'versions',
-  'watcher', 'voter', 'votes', 'watches', 'attachments', 'subtasks', 'parent', 'key',
-  'timespent', 'timeestimate', 'timeoriginalestimate', 'remainingEstimate',
-  'originalEstimate', 'worklogauthor', 'worklogdate', 'sprint', 'epic link',
-]
-
-const JQL_OPERATORS = [
-  '=', '!=', '>', '>=', '<', '<=', '~', '!~',
-  'in', 'not in', 'is', 'is not', 'changed',
-  'AND', 'OR', 'NOT', 'ORDER BY', 'ASC', 'DESC',
-]
-
-const JQL_FUNCTIONS = [
-  'currentUser()', 'now()', 'startOfDay()', 'endOfDay()', 'startOfWeek()', 'endOfWeek()',
-  'startOfMonth()', 'endOfMonth()', 'startOfYear()', 'endOfYear()',
-  'openSprints()', 'closedSprints()', 'futureSprints()',
-  'releasedVersions()', 'unreleasedVersions()', 'latestReleasedVersion()',
-  'membersOf()', 'linkedIssues()', 'votedIssues()', 'watchedIssues()',
-  'projectsLeadByUser()', 'issuesWithRemoteLinks()',
-]
-
-const JQL_VALUES = [
-  'Done', 'Closed', 'Cancelled', 'In Progress', 'To Do', 'Open', 'Reopened', 'In Review',
-  'Blocked', 'Resolved',
-  'Highest', 'High', 'Medium', 'Low', 'Lowest', 'Blocker', 'Critical', 'Major', 'Minor',
-  'Trivial', 'Bug', 'Task', 'Story', 'Epic', 'Sub-task', 'Improvement', 'New Feature',
-  'Fixed', "Won't Fix", 'Duplicate', 'Incomplete', 'Cannot Reproduce', 'Unresolved',
-]
-
-// Flat (word, group) list, built once so ranking never re-scans the groups.
-const JQL_VOCAB = [
-  ...JQL_FIELDS.map((w) => ({ w, group: 'field' })),
-  ...JQL_OPERATORS.map((w) => ({ w, group: 'operator' })),
-  ...JQL_FUNCTIONS.map((w) => ({ w, group: 'function' })),
-  ...JQL_VALUES.map((w) => ({ w, group: 'value' })),
-]
-
-const JQL_FIELD_WORDS = new Set(JQL_FIELDS.map((w) => w.toLowerCase()))
-
-// What the next word should be, judged by the last complete token. The groups
-// are offered in this order: after a field comes an operator, after an
-// operator a value or function, after AND/OR/NOT a field again.
-function expectedGroups(text) {
-  const tokens = text.trim().split(/\s+/).filter(Boolean)
-  // A trailing "(" or "," still belongs to the previous token's clause:
-  // "status in (" expects values, "AND (" expects fields.
-  let i = tokens.length - 1
-  while (i >= 0 && /^[(,]+$/.test(tokens[i])) i -= 1
-  const last = i >= 0 ? tokens[i].toLowerCase() : ''
-  if (!last) return ['field', 'operator']
-  if (last === 'and' || last === 'or' || last === 'not') return ['field', 'function']
-  if (last === 'by') return ['field']
-  if (JQL_FIELD_WORDS.has(last)) return ['operator']
-  if (last === 'in' || last === 'is' || last === 'changed' || /[=<>~]$/.test(last)) {
-    return ['value', 'function']
-  }
-  return ['field', 'value', 'operator', 'function']
-}
-
-// Ranked suggestions for the caret: the word being typed is matched by prefix,
-// and from three characters also by substring ("gress" finds "In Progress").
-// Words from an expected group sort ahead of the rest.
-function completeJql(before, prefix) {
-  const lower = prefix.toLowerCase()
-  const expected = new Set(expectedGroups(before.slice(0, before.length - prefix.length)))
-  const scored = []
-  for (const { w, group } of JQL_VOCAB) {
-    const wl = w.toLowerCase()
-    if (!lower) {
-      if (expected.has(group)) scored.push({ w, group, score: 0 })
-      continue
-    }
-    if (wl === lower) continue
-    const starts = wl.startsWith(lower)
-    if (!starts && !(lower.length >= 3 && wl.includes(lower))) continue
-    scored.push({ w, group, score: (expected.has(group) ? 0 : 2) + (starts ? 0 : 1) })
-  }
-  scored.sort((a, b) => a.score - b.score)
-  const seen = new Set()
-  const out = []
-  for (const { w, group } of scored) {
-    if (seen.has(w)) continue
-    seen.add(w)
-    out.push({ word: w, insert: jqlInsert(w, group) })
-    if (out.length >= 10) break
-  }
-  return out
-}
-
-// What actually gets typed for a suggestion. JQL wants quotes around
-// multi-word field names and values but not around multi-word operators such
-// as "not in" or "ORDER BY", so only those stay bare.
-function jqlInsert(word, group) {
-  if (group === 'operator' || !/\s/.test(word)) return word
-  return `"${word}"`
-}
-
-// The part of the query a suggestion would replace: the longest tail of the
-// text before the caret that could still grow into a vocabulary word. Matching
-// the vocabulary instead of splitting on spaces is what lets "In Pro" complete
-// to "In Progress" as one unit, and stopping at the longest such tail keeps
-// the words before it intact. After whitespace or a bracket the caret starts a
-// fresh word, and text that can never match is returned whole, so accepting a
-// suggestion always replaces exactly the word the caret is in.
-function currentPrefix(before) {
-  if (!before || /[\s(,]$/.test(before)) return ''
-  const lower = before.toLowerCase()
-  const boundary = (start) => start === 0 || /[\s(,]/.test(lower[start - 1])
-  let len = 0
-  for (const { w } of JQL_VOCAB) {
-    const wl = w.toLowerCase()
-    for (let n = Math.min(wl.length, lower.length); n > len; n -= 1) {
-      if (!boundary(lower.length - n)) continue
-      if (wl.startsWith(lower.slice(-n))) { len = n; break }
-    }
-  }
-  if (len > 0) return before.slice(before.length - len)
-  return before.match(/[A-Za-z0-9_]+$/)?.[0] ?? ''
-}
-
-// JQL box with inline suggestions. Only the word at the caret is matched, so
-// editing mid-query behaves the same as typing at the end. The list is
-// context-aware: after a field it offers operators, after an operator values
-// and functions, and a blank word at a clause start lists the fields.
-// Up/Down move, Tab always accepts, Enter accepts only while a word is being
-// typed so it can still run the query, Escape dismisses.
-function JqlInput({ value, onChange, onSubmit }) {
-  const inputRef = useRef(null)
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
-  const [caret, setCaret] = useState(0)
-
-  const before = value.slice(0, caret)
-  const prefix = currentPrefix(before)
-
-  const suggestions = useMemo(() => {
-    if (!open) return []
-    return completeJql(before, prefix)
-  }, [open, before, prefix])
-
-  function accept(suggestion) {
-    if (!suggestion) return
-    const start = caret - prefix.length
-    const rest = value.slice(caret)
-    // Follow a finished word with a space so the next list (operators after a
-    // field, say) appears without another keystroke.
-    const tail = rest === '' || !/^[\s),]/.test(rest) ? ' ' : ''
-    const next = value.slice(0, start) + suggestion.insert + tail + rest
-    onChange(next)
-    const pos = start + suggestion.insert.length + tail.length
-    setCaret(pos)
-    setActive(0)
-    // Keep the list open so the follow-up suggestions are one keystroke away.
-    setOpen(tail !== '')
-    // React paints the new value asynchronously; move the caret afterwards.
-    requestAnimationFrame(() => {
-      const el = inputRef.current
-      if (el) { el.focus(); el.setSelectionRange(pos, pos) }
-    })
-  }
-
-  function handleChange(e) {
-    onChange(e.target.value)
-    setCaret(e.target.selectionStart ?? e.target.value.length)
-    setOpen(true)
-    setActive(0)
-  }
-
-  function handleKeyDown(e) {
-    const has = open && suggestions.length > 0
-    if (has && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      e.preventDefault()
-      const step = e.key === 'ArrowDown' ? 1 : -1
-      setActive((i) => (i + step + suggestions.length) % suggestions.length)
-      return
-    }
-    if (has && e.key === 'Tab') {
-      e.preventDefault()
-      accept(suggestions[Math.min(active, suggestions.length - 1)])
-      return
-    }
-    // Enter accepts only while a word is being typed; on an empty word it
-    // means "run the query", which is what the user asked for by pressing it.
-    if (has && e.key === 'Enter' && prefix) {
-      e.preventDefault()
-      accept(suggestions[Math.min(active, suggestions.length - 1)])
-      return
-    }
-    if (e.key === 'Escape') {
-      setOpen(false)
-      return
-    }
-    if (e.key === 'Enter') {
-      setOpen(false)
-      onSubmit()
-    }
-  }
-
-  return (
-    <div className="jql-input">
-      <input
-        ref={inputRef}
-        value={value}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        onClick={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        onBlur={() => setOpen(false)}
-        placeholder="JQL query"
-        autoComplete="off"
-        spellCheck={false}
-      />
-      {open && suggestions.length > 0 && (
-        <ul className="jql-suggest" role="listbox">
-          {suggestions.map((s, i) => (
-            <li
-              key={s.word}
-              role="option"
-              aria-selected={i === active}
-              className={i === active ? 'active' : undefined}
-              onMouseDown={(e) => { e.preventDefault(); accept(s) }}
-            >
-              {s.word}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }
 
@@ -1148,8 +864,8 @@ function LogTimeCell({ t, busy, onLogTime }) {
   if (!row.canLogTime) {
     return (
       <td>
-        <span className="text-secondary" title="No unlogged time on this task today.">
-          Nothing to log
+        <span className="text-secondary" title="Nothing to log: no unlogged time on this task today">
+          {'\u2014'}
         </span>
       </td>
     )
@@ -1181,6 +897,7 @@ const JiraRow = memo(function JiraRow({
         onFocus={(e) => { if (e.target === e.currentTarget) setFocusId(t.id) }}
         onKeyDown={(e) => actions.onRowKey(e, t)}
         className={[t.isTimerRunning ? 'running' : '', t.pinned ? 'pinned' : ''].filter(Boolean).join(' ')}
+        onContextMenu={(e) => actions.openMenu(e, t)}
         onDoubleClick={() => window.open(t.issuePageUrl, '_blank')}>
       {/* Headerless leading cell: start/stop only, so the time
           column beside it stays vertically aligned. */}
@@ -1340,153 +1057,6 @@ function ColorChip({ name, colors }) {
   )
 }
 
-function ColorsDialog({ statusColors, priorityColors, busy, onClose, onChange }) {
-  // A pick is applied optimistically: while one PUT is in flight the shared
-  // busy guard drops further calls, which without this made the swatch snap
-  // back to the old colour and lost the edit.
-  const [draft, setDraft] = useState({})
-
-  const colorOf = (kind, name, colors) => draft[`${kind}:${name}`] ?? colors[name] ?? '#6b7280'
-
-  const pick = (kind, name, color) => {
-    setDraft((prev) => ({ ...prev, [`${kind}:${name}`]: color }))
-    onChange(kind, name, color)
-  }
-
-  // Sorted so the list order does not shuffle when a colour is saved.
-  const statuses = Object.keys(statusColors ?? {}).sort((a, b) => a.localeCompare(b))
-  const priorities = Object.keys(priorityColors ?? {}).sort((a, b) => a.localeCompare(b))
-
-  const section = (title, kind, names, colors) => (
-    <div className="field">
-      <label>{title}</label>
-      {names.length === 0 && <div className="text-secondary">None found for this host.</div>}
-      <div className="jira-color-list">
-        {names.map((name) => (
-          <div key={name} className="jira-color-row">
-            <input
-              type="color"
-              value={colorOf(kind, name, colors)}
-              onChange={(e) => pick(kind, name, e.target.value)}
-            />
-            <span>{name}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-
-  return (
-    <Dialog title="Colours" onClose={onClose}
-            footer={<button className="btn btn-secondary" onClick={onClose}>Close</button>}>
-      <div className="text-secondary" style={{ marginBottom: 12 }}>
-        Click a swatch to repaint a status or priority.
-      </div>
-      {section('Statuses', 'status', statuses, statusColors ?? {})}
-      {section('Priorities', 'priority', priorities, priorityColors ?? {})}
-    </Dialog>
-  )
-}
-
-function SaveQueryDialog({ initialName, onCancel, onSave }) {
-  const [name, setName] = useState(initialName || '')
-  return (
-    <Dialog title="Save query" onClose={onCancel}
-            footer={<>
-              <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-              <button className="btn btn-primary" disabled={!name.trim()} onClick={() => onSave(name.trim())}>Save</button>
-            </>}>
-      <Field label="Name for this query">
-        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </Field>
-    </Dialog>
-  )
-}
-
-// Corrects today's tracked total when the timer was never started. Hours and
-// minutes are separate fields because a duration input is awkward to type into.
-function CorrectTimeDialog({ task, busy, onCancel, onSave }) {
-  const current = Math.max(0, task.timedSeconds ?? 0)
-  const [hours, setHours] = useState(String(Math.floor(current / 3600)))
-  const [minutes, setMinutes] = useState(String(Math.floor((current % 3600) / 60)))
-
-  const h = Number(hours)
-  const m = Number(minutes)
-  // Blank counts as zero so the user can clear a field without it turning into NaN.
-  const valid =
-    Number.isInteger(h) && h >= 0 &&
-    Number.isInteger(m) && m >= 0 && m < 60
-
-  return (
-    <Dialog title="Correct time" onClose={onCancel}
-            footer={<>
-              <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-              <button className="btn btn-primary" disabled={!valid || busy}
-                      onClick={() => onSave(h * 3600 + m * 60)}>
-                Save
-              </button>
-            </>}>
-      <div className="text-secondary" style={{ marginBottom: 12 }}>
-        Set the total tracked today for {task.key}. Currently {formatDuration(current)}.
-      </div>
-      <div className="jira-correct-time">
-        <Field label="Hours">
-          <input type="number" min="0" step="1" value={hours}
-                 onChange={(e) => setHours(e.target.value)} autoFocus />
-        </Field>
-        <Field label="Minutes">
-          <input type="number" min="0" max="59" step="1" value={minutes}
-                 onChange={(e) => setMinutes(e.target.value)} />
-        </Field>
-      </div>
-      {!valid && (
-        <div className="text-secondary">
-          Enter whole hours and 0-59 minutes.
-        </div>
-      )}
-    </Dialog>
-  )
-}
-
-function LogTimeDialog({ task, onCancel, onLog }) {
-  // Whole minutes pending, as the server computes them; the user may log fewer, never more.
-  const maxMinutes = Math.max(1, Math.floor((task.pendingSeconds ?? 0) / 60))
-  // Pre-fill with what was typed last time on this ticket, else the summary.
-  const [description, setDescription] = useState(task.lastDescription || task.summary || '')
-  const [minutes, setMinutes] = useState(maxMinutes)
-  const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= maxMinutes && description.trim()
-  // The server records the real start of the work; without one it assumes the work just ended.
-  const started = task.pendingSinceUtc
-    ? new Date(task.pendingSinceUtc)
-    : new Date(Date.now() - minutes * 60000)
-  return (
-    <Dialog title="Log time" onClose={onCancel}
-            footer={<>
-              <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-              <button className="btn btn-primary" disabled={!valid} onClick={() => onLog(description.trim(), minutes)}>
-                Log {formatDuration(minutes * 60)}
-              </button>
-            </>}>
-      <Field label={<>Description for {task.key}</>}>
-        <input value={description} onChange={(e) => setDescription(e.target.value)} autoFocus />
-      </Field>
-      <Field label={<>Minutes (1 to {maxMinutes})</>}>
-        <input type="number" min={1} max={maxMinutes} value={Number.isNaN(minutes) ? '' : minutes}
-               onChange={(e) => setMinutes(e.target.value === '' ? NaN : parseInt(e.target.value, 10))} />
-      </Field>
-      <div className="hint" data-testid="log-preview">
-        Will log {formatDuration((Number.isNaN(minutes) ? 0 : minutes) * 60)} on {task.key}, started {started.toLocaleString()}, comment: “{description.trim()}”
-      </div>
-    </Dialog>
-  )
-}
-
-// Branch name for a ticket, e.g. ABC-12-fix-login-bug (lowercase slug, at most 50 characters).
-function branchName(t) {
-  const slug = (t.summary ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '')
-  return slug ? `${t.key}-${slug}` : t.key
-}
-
 // Column key to the row field it sorts by. Custom fields sort by their text value.
 const SORT_FIELDS = {
   Timer: 'timedSeconds', LoggedInJira: 'loggedTodayByMeSeconds', LogTime: 'pendingSeconds',
@@ -1510,66 +1080,4 @@ function compareValues(a, b) {
   if (ea || eb) return ea === eb ? 0 : (ea ? -1 : 1)
   if (typeof a === 'number' && typeof b === 'number') return a - b
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
-}
-
-// Columns dialog: search box plus presets. "Show all" leaves custom fields alone because
-// requesting every custom field makes the Jira search slow.
-function ColumnsDialog({ columns, busy, onClose, onToggle, onPreset }) {
-  const [q, setQ] = useState('')
-  const shown = columns.filter((c) => c.header.toLowerCase().includes(q.trim().toLowerCase()))
-  return (
-    <Dialog title="Columns" onClose={onClose}>
-      <div className="flex gap-8 items-center" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search columns" autoFocus style={{ flex: 1 }} />
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('all')}
-                title="Show every built-in column (custom fields stay as they are)">Show all</button>
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('compact')}
-                title="Timer, Log Time, Key, Summary and Status only">Compact</button>
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onPreset('default')}>Reset to defaults</button>
-      </div>
-      <div className="flex" style={{ flexDirection: 'column', gap: 8, maxHeight: '60vh', overflowY: 'auto' }}>
-        {shown.map((c) => (
-          <label key={c.key} className="flex gap-8 items-center">
-            <input type="checkbox" checked={c.visible} disabled={busy}
-                   onChange={(e) => onToggle(c.key, e.target.checked)} />
-            {c.header}{c.custom ? <span className="text-secondary"> (custom field)</span> : null}
-          </label>
-        ))}
-        {shown.length === 0 && <span className="text-secondary">No column matches.</span>}
-      </div>
-    </Dialog>
-  )
-}
-
-// Recent finished days: pick one, edit minutes per ticket (0 removes the entry).
-function PastDaysDialog({ days, busy, onClose, onSave }) {
-  const [date, setDate] = useState(days[0]?.date ?? '')
-  const [edits, setEdits] = useState({})
-  const day = days.find((d) => d.date === date) ?? days[0]
-  return (
-    <Dialog title="Past days" onClose={onClose}>
-      {days.length === 0 ? <span className="text-secondary">No earlier days tracked yet.</span> : (
-        <>
-          <select value={day.date} onChange={(e) => { setDate(e.target.value); setEdits({}) }} style={{ marginBottom: 8 }}>
-            {days.map((d) => <option key={d.date} value={d.date}>{d.date} - {formatDuration(d.totalSeconds)}</option>)}
-          </select>
-          {day.entries.map((e) => {
-            const key = `${day.date}|${e.taskId}`
-            const minutes = edits[key] ?? Math.round(e.seconds / 60)
-            return (
-              <div key={key} className="flex gap-8 items-center" style={{ marginBottom: 6 }}>
-                <span className="jira-key">{e.key}</span>
-                <span className="text-secondary" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.summary}</span>
-                <input type="number" min={0} value={minutes} style={{ width: 80 }}
-                       onChange={(ev) => setEdits({ ...edits, [key]: ev.target.value === '' ? '' : Number(ev.target.value) })} />
-                <span className="text-secondary">min</span>
-                <button className="btn btn-secondary btn-sm" disabled={busy || minutes === '' || minutes < 0}
-                        onClick={() => onSave(day.date, e.taskId, Math.round(minutes * 60))}>Save</button>
-              </div>
-            )
-          })}
-        </>
-      )}
-    </Dialog>
-  )
 }

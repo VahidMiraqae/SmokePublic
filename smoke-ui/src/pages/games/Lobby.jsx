@@ -34,7 +34,7 @@ function FindPlayer({ call }) {
   return (
     <form onSubmit={find}>
       <Field label="Someone missing? Enter the address of their computer"
-        hint="Windows Firewall must allow Smoke on both computers. Some Wi-Fi and guest networks keep computers apart entirely.">
+        note="Windows Firewall must allow Smoke on both computers. Some Wi-Fi and guest networks keep computers apart entirely.">
         <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.168.1.20" maxLength={200} required />
       </Field>
       <button type="submit" className="btn btn-secondary" disabled={adding}>{adding ? 'Looking…' : 'Find player'}</button>

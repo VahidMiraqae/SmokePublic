@@ -43,7 +43,6 @@ const Snippets = lazy(() => import('./pages/Snippets.jsx'))
 const BankCards = lazy(() => import('./pages/BankCards.jsx'))
 const ClipboardPage = lazy(() => import('./pages/Clipboard.jsx'))
 const Downloads = lazy(() => import('./pages/Downloads.jsx'))
-
 const Tools = lazy(() => import('./pages/Tools.jsx'))
 const Vault = lazy(() => import('./pages/Vault.jsx'))
 const GitLab = lazy(() => import('./pages/GitLab.jsx'))
@@ -60,7 +59,6 @@ const Ports = lazy(() => import('./pages/Ports.jsx'))
 const Disk = lazy(() => import('./pages/Disk.jsx'))
 const Trash = lazy(() => import('./pages/Trash.jsx'))
 const Share = lazy(() => import('./pages/Share.jsx'))
-const LanAccess = lazy(() => import('./pages/LanAccess.jsx'))
 const Multitask = lazy(() => import('./pages/Multitask.jsx'))
 const ShareIt = lazy(() => import('./pages/ShareIt.jsx'))
 
@@ -138,7 +136,6 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="clipboard" element={<ClipboardPage />} />
             <Route path="tools" element={<Tools />} />
             <Route path="downloads" element={<Downloads />} />
-
             <Route path="vault" element={<Vault />} />
             <Route path="gitlab" element={<GitLab />} />
             <Route path="notifications" element={<Notifications />} />
@@ -163,7 +160,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="trash" element={<Trash />} />
             <Route path="share" element={<Share />} />
             <Route path="shareit" element={<ShareIt />} />
-            <Route path="lan" element={<LanAccess />} />
+            {/* LAN access is a tab of Settings; this is its address in the menu. */}
+            <Route path="lan" element={<Navigate to="/settings?tab=lan" replace />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

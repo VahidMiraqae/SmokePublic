@@ -124,8 +124,6 @@ export const hosterApi = {
     request(backends.smoke, `/api/hoster/fs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 }
 
-
-
 // --- Turns client (runs on the Smoke backend) ---
 export const turnsApi = {
   getState: () => request(backends.smoke, '/api/turns/state'),
@@ -629,8 +627,6 @@ export const gitApi = {
 export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
 }
-
-
 
 // Convenience: probe both backends.
 export async function probeBackends() {

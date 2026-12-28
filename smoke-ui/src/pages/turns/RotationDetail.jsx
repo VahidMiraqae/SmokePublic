@@ -130,7 +130,7 @@ export default function RotationDetail() {
             {rotation.name}
           </span>
         }
-        subtitle={rotation.mode === 'schedule' ? 'Schedule rotation' : 'Queue rotation'}
+        status={rotation.mode === 'schedule' ? 'Schedule rotation' : 'Queue rotation'}
         actions={
           <>
             <button

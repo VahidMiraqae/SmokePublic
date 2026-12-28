@@ -243,7 +243,8 @@ export default function Messaging() {
     <div className="messaging-page" style={{ position: 'relative', width: `min(${pageWidth}px, 100%)`, maxWidth: '100%' }}>
       <PageShell
         title="Messages"
-        subtitle={state ? `You are "${state.self.name}" on the network` : 'Messages to other Smoke instances on this network'}
+        subtitle="Messages to other Smoke instances on this network."
+        status={state ? `You are "${state.self.name}"` : undefined}
         fill
         actions={
           <button className="btn ghost" onClick={() => { loadState(); loadThreads() }} title="Refresh">
@@ -255,7 +256,7 @@ export default function Messaging() {
       <div
         title="Drag to resize"
         onPointerDown={(e) => { resizeRef.current = { x: e.clientX, w: pageWidth }; e.currentTarget.setPointerCapture(e.pointerId) }}
-        onPointerMove={(e) => { const r = resizeRef.current; if (r) setPageWidth(clampPageWidth(r.w + 2 * (e.clientX - r.x))) }}
+        onPointerMove={(e) => { const r = resizeRef.current; if (r) setPageWidth(clampPageWidth(r.w + e.clientX - r.x)) }}
         onPointerUp={() => { if (!resizeRef.current) return; resizeRef.current = null; localStorage.setItem(PAGE_WIDTH_KEY, String(pageWidth)) }}
         onPointerCancel={() => { resizeRef.current = null }}
         style={{ position: 'absolute', right: -10, top: '50%', transform: 'translateY(-50%)', cursor: 'col-resize', color: 'var(--muted, #888)', touchAction: 'none', display: 'flex', alignItems: 'center', padding: 2 }}

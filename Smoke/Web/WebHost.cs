@@ -151,7 +151,6 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddHostedService<Smoke.Sync.SyncScheduler>();
         builder.Services.AddHostedService<Smoke.Services.WorkspaceSnapshot>();
         builder.Services.AddHostedService<Smoke.Services.AttentionIndicators>();
-
         builder.Services.AddSingleton<Smoke.Downloads.DownloadManager>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Smoke.Downloads.DownloadManager>());
 

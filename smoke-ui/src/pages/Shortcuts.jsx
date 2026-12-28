@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { FolderPlus, Plus, Rocket } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { FolderPlus, Plus, Rocket, Settings2 } from 'lucide-react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { useShortcutRun } from '../lib/runShortcut.js'
 import PageShell from '../components/PageShell.jsx'
-import { getDockDisplay, getDockIds, getTopbarAlign, getTopbarIds, onTopbarChanged, setDockDisplay, setTopbarAlign, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
+import { getDockIds, getTopbarIds, onTopbarChanged, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
 import EmptyState from '../components/EmptyState.jsx'
@@ -29,9 +30,7 @@ export default function Shortcuts() {
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
   const [dockPinned, setDockPinned] = useState(getDockIds)
-  const [dockDisplay, setDockDisplayState] = useState(getDockDisplay)
-  const [align, setAlign] = useState(getTopbarAlign)
-  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); setDockDisplayState(getDockDisplay()); setAlign(getTopbarAlign()) }), [])
+  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); }), [])
   const toast = useToast()
   const [error, setError] = useState('')
   const { busy, run } = useAsyncAction(toast)
@@ -107,6 +106,7 @@ export default function Shortcuts() {
         subtitle="One-click launchers for folders, files, links and programs."
         actions={
           <>
+            <Link to="/settings" className="btn btn-ghost btn-icon" title="How pinned shortcuts look"><Settings2 /></Link>
             <button className="btn btn-secondary" onClick={() => setFolderOpen(true)}><FolderPlus /> New folder</button>
             <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus /> Add shortcut</button>
           </>
@@ -114,26 +114,6 @@ export default function Shortcuts() {
       >
 
       <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search shortcuts" /></div>
-
-      <div className="shortcut-settings">
-        <label htmlFor="topbar-align">Pinned shortcuts</label>
-        <select id="topbar-align" className="input" value={align} onChange={(e) => setTopbarAlign(e.target.value)}>
-          <option value="left">Left</option>
-          <option value="center">Center</option>
-          <option value="right">Right</option>
-        </select>
-        <span className="text-secondary">of the top bar</span>
-      </div>
-
-      <div className="shortcut-settings">
-        <label htmlFor="dock-display">Dock shows</label>
-        <select id="dock-display" className="input" value={dockDisplay} onChange={(e) => setDockDisplay(e.target.value)}>
-          <option value="icon">Icons only</option>
-          <option value="both">Icons and names</option>
-          <option value="name">Names only</option>
-        </select>
-        <span className="text-secondary">for the shortcuts pinned to the dock</span>
-      </div>
 
       <div className="shortcut-groups">
         {groups.map((g) => (

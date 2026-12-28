@@ -149,6 +149,15 @@ body {
 /* The mark is light grey: darken it on the light theme so it stays visible. */
 html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 
+.brand-actions { display: flex; gap: 2px; }
+/* The menu as icons: names are in the tooltips, everything else is one click on "Show names" away. */
+.sidebar.compact { width: 50px; flex-basis: 50px; }
+.sidebar.compact .brand-row { flex-direction: column; padding: 0 0 8px; }
+.sidebar.compact .brand-actions { flex-direction: column; }
+.sidebar.compact .brand-mark { width: 28px; height: 28px; }
+.sidebar.compact :is(.brand-workspace, .nav-label, .nav-group-title-row, .nav-item-kebab) { display: none; }
+.sidebar.compact a { justify-content: center; padding: 6px 0; }
+.sidebar.compact nav { scrollbar-width: none; }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 /* Each nav group is one card, so the sidebar reads as three or four blocks
@@ -198,7 +207,7 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
   align-items: center;
 }
 
-.content { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 40px; width: 100%; }
+.content { flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; padding: 16px 24px; }
 .content.embedded { padding: 12px; }
 
 /* --- Workspace: several pages side by side --- */
@@ -216,17 +225,59 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .page-shell { width: 100%; }
 .page-shell.fill { height: 100%; display: flex; flex-direction: column; }
 .page-shell.fill > .page-shell-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.page-shell-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; margin-bottom: 24px; }
-.page-shell-header h1 { font-size: 20px; font-weight: 600; margin: 0; }
-.page-shell-header .subtitle { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
-.page-shell-title { grid-column: 1; }
-/* The columns are named: without a section switch the actions would slide into its place, in the middle of the page. */
-.page-shell-sections { grid-column: 2; justify-self: center; }
-.page-shell-actions { grid-column: 3; justify-self: end; flex-wrap: wrap; display: flex; gap: 6px; align-items: center; }
-@media (max-width: 760px) {
-  .page-shell-header { grid-template-columns: 1fr; }
-  .page-shell-sections, .page-shell-actions { grid-column: 1; justify-self: start; }
-}
+.page-shell-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: var(--control-h); margin-bottom: 16px; }
+.page-shell-header h1 { font-size: var(--font-xl); font-weight: 600; margin: 0; }
+.page-shell-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.page-shell-status { margin-left: 6px; min-width: 0; color: var(--text-secondary); font-size: var(--font-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-shell-nav { flex: 1 1 0; min-width: 0; }
+.page-shell-actions { margin-left: auto; flex-wrap: wrap; display: flex; gap: 6px; align-items: center; }
+.page-shell-actions > select { width: auto; max-width: 220px; }
+
+/* Words behind an (i) (components/Info.jsx). */
+.info { display: inline-flex; flex: none; padding: 3px; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); opacity: 0.7; cursor: help; }
+.info:hover, .info:focus-visible { opacity: 1; color: var(--accent); }
+.info svg { width: 14px; height: 14px; }
+.info-text { position: fixed; z-index: var(--z-toast); padding: 8px 12px; border-radius: 8px; background: var(--toast-bg); color: var(--toast-text); font-size: var(--font-xs); line-height: 1.5; pointer-events: none; box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); }
+
+/* --- Panels: the topics of a page, side by side as far as the width goes (components/Panel.jsx) --- */
+.panels { columns: 380px 3; column-gap: 16px; }
+.panel { display: flex; flex-direction: column; gap: 10px; break-inside: avoid; margin-bottom: 16px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.panel-head { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.panel-head h2 { margin: 0; font-size: var(--font-md); font-weight: 600; }
+.panel-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.panel-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
+.panel-row-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.panel-row-control { flex: none; display: inline-flex; }
+.panel-row .segmented-item { min-height: 24px; padding: 0 10px; }
+.panel-group { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--font-xs); font-weight: 600; color: var(--text-secondary); }
+.panel-list { display: flex; flex-direction: column; }
+.panel-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; }
+.panel-item + .panel-item { border-top: 1px solid var(--border); }
+.panel-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-item-icons { display: inline-flex; gap: 4px; color: var(--text-secondary); }
+.panel-item-icons svg { width: 15px; height: 15px; }
+.panel-item-icons .off { opacity: 0.2; }
+
+/* Sections turned on and off (components/SectionPicker.jsx). */
+.section-picker { display: flex; flex-direction: column; gap: 10px; }
+.section-picker .nav-group-title { margin: 0 0 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-secondary); font: inherit; font-size: var(--font-sm); cursor: pointer; }
+.chip svg { width: 14px; height: 14px; }
+.chip:hover:not(:disabled) { border-color: var(--control-border-hover); }
+.chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.chip[aria-pressed='true'] svg { color: var(--accent); }
+.chip:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* --- A second section next to the open one (components/BesidePane.jsx) --- */
+.beside-grip { flex: 0 0 5px; cursor: col-resize; touch-action: none; background: var(--border); }
+.beside-grip:hover { background: var(--accent); }
+.beside { flex: 0 0 auto; min-width: 0; display: flex; flex-direction: column; }
+.beside-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.beside-bar select { width: auto; height: 28px; margin-right: auto; font-size: var(--font-sm); }
+.beside iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+/* Two sections need room; on a narrow window the one that is open keeps it all. */
+@media (max-width: 1000px) { .beside, .beside-grip { display: none; } }
 
 /* --- Flat sections (no nested cards) --- */
 .section { border-top: 1px solid var(--border); padding: 20px 0; }
@@ -237,38 +288,20 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 /* --- Icons --- */
 .btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .sidebar a { display: flex; align-items: center; gap: 9px; }
+.sidebar a.menu-item { display: block; padding: 7px 10px; color: var(--text); }
 .sidebar a svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .nav-group-title { margin: 4px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary, #6b7280); }
 .nav-group-title-row { display: flex; align-items: center; justify-content: space-between; margin: 4px 10px 4px; }
 .nav-group-gear { opacity: 0; transition: opacity 0.15s; }
 .nav-group:hover .nav-group-gear { opacity: 1; }
-.settings-links { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
-.settings-links a { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
-.settings-links a:hover { background: var(--row-hover); }
-.settings-links a svg { width: 16px; height: 16px; flex: 0 0 auto; }
-.settings-section { margin-bottom: 24px; display: flex; flex-direction: column; gap: 8px; }
+/* The Updates block of SmokePublic, drawn as a panel. */
+.settings-section { break-inside: avoid; margin-bottom: 16px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
 .settings-section h2 { font-size: 14px; font-weight: 600; margin: 0; }
-.settings-page { display: flex; flex-direction: column; }
 .settings-section svg { width: 14px; height: 14px; flex: 0 0 auto; }
-.section-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.section-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
-.section-card-icon { width: 56px; height: 56px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
-.section-card-icon svg { width: 32px; height: 32px; }
-.section-card-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.section-card-name { font-weight: 500; color: var(--text); text-decoration: none; }
-.section-card-toggles { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); }
-.section-card-toggles label { display: flex; align-items: center; gap: 4px; }
 /* What the top bar and the dock show (Settings). */
-.bar-items { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; align-items: center; gap: 6px 8px; max-width: 420px; font-size: 13px; }
+.bar-items { display: grid; grid-template-columns: minmax(0, 1fr) 56px 56px; align-items: center; gap: 8px; }
 .bar-items > :not(:nth-child(3n + 1)) { justify-self: center; }
-.bar-clock { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
-.bar-clock .input { width: auto; max-width: 220px; }
-/* Icons the user hid from the dock one at a time, listed under the section cards so they can be shown again. */
-.section-hidden-icons { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
-/* Bringing stored items in from another workspace (Settings > Workspaces). */
-.transfer-block { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
-.transfer-items { display: flex; flex-direction: column; gap: 4px; }
-.transfer-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.bar-clock { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .list-row .text-secondary svg { width: 13px; height: 13px; vertical-align: -2px; }
 .icon-muted { color: var(--text-secondary); }
 
@@ -297,6 +330,7 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
   color: var(--text);
   white-space: nowrap;
 }
+a.btn { text-decoration: none; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-primary { background: var(--accent); color: var(--on-solid); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -322,7 +356,9 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .field { margin-bottom: 16px; }
 .field > label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .hint { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
-.field .hint { margin-top: 6px; }
+.field > .hint { margin-top: 6px; }
+.field-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.field-head > label { font-size: 13px; font-weight: 600; }
 :where(input, select, textarea) {
   width: 100%;
   padding: 0 12px;
@@ -735,13 +771,21 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 .folder-icon { flex: 0 0 auto; opacity: 0.7; }
 
 /* --- Jira page --- */
-.jira-toolbar { flex-wrap: wrap; }
-.jira-toolbar input { flex: 1 1 260px; min-width: 200px; }
+.jira-page { display: flex; flex-direction: column; flex: 1 1 auto; gap: 12px; min-height: 0; }
+.jira-page > * { flex: 0 0 auto; }
+.jira-total { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.jira-total svg { width: 15px; height: 15px; }
+.jira-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jira-toolbar > select { flex: 0 1 180px; width: auto; min-width: 120px; }
+.jira-filter { display: flex; flex: 1 1 200px; align-items: center; gap: 8px; max-width: 360px; white-space: nowrap; }
+.jira-filter .search-field { flex: 1 1 auto; min-width: 0; }
 
 /* JQL box sits in a relative wrapper so its suggestion list can anchor under
    the caret's line without moving the toolbar buttons around it. */
-.jql-input { position: relative; flex: 1 1 260px; min-width: 200px; display: flex; }
-.jql-input input { width: 100%; }
+.jql-input { position: relative; flex: 3 1 340px; min-width: 200px; display: flex; }
+.jql-input input { width: 100%; padding-right: 128px; font-family: var(--mono); font-size: 13px; }
+.jql-actions { position: absolute; right: 4px; top: 50%; display: flex; gap: 0; transform: translateY(-50%); }
+.jql-actions .btn { width: 28px; height: 28px; }
 .jql-suggest {
   position: absolute; top: 100%; left: 0; right: 0; z-index: 10;
   margin: 2px 0 0; padding: 4px; list-style: none;
@@ -759,7 +803,9 @@ tbody td:last-child { border-top-right-radius: var(--radius); border-bottom-righ
 /* Auto layout: every column fits its own content. Summary is the only one
    that absorbs the leftover width and ellipsizes. The timing cells get a
    min-width so a ticking clock cannot grow its column. */
-.jira-scroll { overflow-x: auto; }
+.jira-page > .jira-scroll { flex: 1 1 auto; min-height: 160px; overflow: auto; }
+/* The headings stay while the rows scroll under them. */
+.jira-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .jira-scroll table { border-spacing: 0 2px; width: 100%; }
 /* Only Summary may absorb the table's spare width. Under auto layout a
    specified width of 1% collapses a column to its content width, so all
@@ -818,31 +864,11 @@ tbody tr.running,
 .jira-copy-btn:focus-visible,
 .jira-menu-btn:focus-visible { opacity: 1; }
 
-/* Kebab dropdown. It is portalled to <body> and positioned with fixed viewport
-   coordinates so the scrolling, overflow-hidden table cannot clip it. */
-.jira-menu-backdrop { position: fixed; inset: 0; z-index: 20; }
-.jira-menu {
-  z-index: 21; min-width: 160px;
-  display: flex; flex-direction: column; padding: 4px;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-.jira-menu-item {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
-  border: none; border-radius: 6px; background: none; color: var(--text);
-  font: inherit; text-align: left; cursor: pointer; white-space: nowrap;
-}
-.jira-menu-item:hover { background: var(--row-hover); }
-.jira-menu-item svg { width: 14px; height: 14px; }
-
-/* Pinned running timers: fixed to the bottom so a task whose row is filtered
-   out of the table still shows as running and can be stopped. */
+/* Pinned tickets and running timers under the table, so a task whose row is filtered out still shows as running and can
+   be stopped. */
 .jira-pinned-running {
-  position: fixed; left: 200px; right: 0; bottom: 0; z-index: 15;
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 6px 12px; background: var(--bg);
-  border-top: 1px solid var(--border);
-  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12);
+  display: flex; flex-direction: column; gap: 2px; max-height: 30vh; overflow-y: auto;
+  padding: 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
 .jira-pinned-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .jira-pinned-icon { width: 14px; height: 14px; color: var(--success); flex: 0 0 auto; }
@@ -851,9 +877,6 @@ tbody tr.running,
   text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
 }
 .jira-pinned-time { flex: 0 0 auto; }
-
-/* Reserve space at the end of the page so the fixed bar never covers content. */
-.jira-page-pinned { padding-bottom: 48px; }
 
 /* Hours and minutes side by side in the correct-time dialog. */
 .jira-correct-time { display: flex; gap: 12px; }
@@ -871,18 +894,12 @@ tbody tr.running,
    themes without a second dark-mode value. */
 .jira-chip { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid; border-radius: 999px; font-size: 12px; line-height: 1.5; white-space: nowrap; background: color-mix(in srgb, currentColor 12%, transparent); }
 
-/* Cycling headers: clickable, but only a subtle cue so the table stays calm. */
-.jira-th-cycle { cursor: pointer; user-select: none; }
-.jira-th-cycle:hover { color: var(--accent); }
-.jira-th-cycle::after { content: '\21C4'; margin-left: 4px; opacity: 0.35; font-size: 10px; }
-.jira-th-cycle:hover::after { opacity: 0.8; }
-
 .jira-color-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
 .jira-color-row { display: flex; align-items: center; gap: 10px; }
 .jira-color-row input[type='color'] { width: 32px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; cursor: pointer; }
 
 
-/* --- Git page --- */
+/* A row of tabs under a page title. */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
 .tab {
   display: inline-flex; align-items: center; gap: 6px;
@@ -891,51 +908,77 @@ tbody tr.running,
 }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
-.tab-close { display: inline-flex; opacity: 0.6; }
-.tab-close:hover { opacity: 1; }
-.tab-close svg { width: 13px; height: 13px; }
+
+.messaging-page { display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%; }
+
+/* --- Git page --- */
+/* The open repositories, in the title row. */
+.repo-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.repo-tabs > .btn { flex: 0 0 auto; }
+.repo-tab { display: inline-flex; align-items: center; flex: 0 0 auto; border-radius: var(--radius); color: var(--text-secondary); }
+.repo-tab:hover { background: var(--row-hover); color: var(--text); }
+.repo-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.repo-tab > button { border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-md); padding: 6px 2px 6px 12px; cursor: pointer; white-space: nowrap; }
+.repo-tab > .repo-tab-close, .doc-tab > .doc-tab-close { display: inline-flex; padding: 4px; margin-right: 4px; border-radius: 4px; opacity: 0; }
+.repo-tab:hover > .repo-tab-close, .repo-tab.active > .repo-tab-close, .repo-tab-close:focus-visible,
+.doc-tab:hover > .doc-tab-close, .doc-tab.active > .doc-tab-close, .doc-tab-close:focus-visible { opacity: 0.7; }
+.repo-tab > .repo-tab-close:hover, .doc-tab > .doc-tab-close:hover { opacity: 1; background: var(--border); }
+.repo-tab-close svg, .doc-tab-close svg { width: 13px; height: 13px; }
+
+.git-page, .git-repo-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 12px; }
+.git-repo-body > * { flex: 0 0 auto; }
 
 .operation-banner {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
   background: var(--warning-soft); border: 1px solid var(--warning-border); border-radius: var(--radius);
-  padding: 10px 12px; margin-bottom: 16px; color: var(--warning); font-size: 13px;
+  padding: 8px 12px; color: var(--warning); font-size: 13px;
 }
+.git-conflicts { padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius); max-height: 30vh; overflow-y: auto; }
+.git-conflicts h2 { margin: 0 0 4px; font-size: var(--font-sm); font-weight: 600; }
+.git-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+.git-conflict > .mono { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 
-.git-filter { flex: 1; min-width: 0; height: 28px; font-size: 13px; }
-.git-branch-toolbar { flex: 1; min-width: 0; }
-.git-branch-actions { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+/* What is done with the checked out branch. */
+.git-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.git-bar > select { width: auto; max-width: 220px; margin-right: 4px; }
+.git-current { max-width: 340px; margin-right: 4px; font-weight: 600; }
+.git-current > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-bar .count { font-variant-numeric: tabular-nums; color: var(--accent); }
+.git-path { flex: 1 1 120px; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Repo page: address row on top, branch tree | commits two columns below. */
-.git-repo-head { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; padding-bottom: 0px; }
-.git-repo-path { flex: 1; min-width: 280px; display: flex; flex-direction: column; }
-.git-repo-head .field { flex: 1; min-width: 280px; margin: 0; }
-.git-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.messaging-page { display: flex; flex-direction: column; height: calc(100vh - 91px); min-height: 0; max-width: 1100px; width: 100%; margin: 0 auto; }
-.git-page > .tabs { flex: 0 0 auto; }
-.git-repo-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.git-repo-body > * { flex: 0 0 auto; }
-.git-columns { display: grid; align-items: stretch; margin-top: 16px; flex: 1 1 auto; min-height: 0; }
-.git-resizer { align-self: stretch; cursor: col-resize; border-radius: 2px; background: transparent; }
+/* Branches | commits or a diff | changes; how many columns is decided in Git.jsx by the width of the page itself. */
+.git-repo-body > .git-columns { display: grid; flex: 1 1 auto; min-height: 0; }
+.git-repo-body > .git-columns[hidden] { display: none; }
+.git-columns.cols-3 { grid-template: "tree r1 main r2 side" minmax(0, 1fr) / var(--tree-w) 10px minmax(0, 1fr) 10px var(--changes-w); }
+.git-columns.cols-2 { grid-template: "tree r1 main" minmax(0, 1fr) "side r1 main" minmax(0, 1fr) / var(--tree-w) 10px minmax(0, 1fr); row-gap: 10px; }
+.git-columns.cols-1 { grid-template: "side" 440px "main" 60vh "tree" 50vh / minmax(0, 1fr); row-gap: 10px; overflow-y: auto; }
+.git-branches { grid-area: tree; }
+.git-main { grid-area: main; }
+.git-side { grid-area: side; }
+.git-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.git-panel-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border); }
+.git-panel-bar .search-field { flex: 1 1 120px; min-width: 0; }
+.git-panel-bar .search-field > input { height: 28px; font-size: 13px; }
+.git-panel-bar .btn.on { background: var(--accent-soft); color: var(--accent); }
+.git-resizer { cursor: col-resize; border-radius: 2px; }
 .git-resizer:hover { background: var(--accent-soft); }
-.git-columns > .section { border-top: none; padding-top: 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.git-branch-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.git-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
-.git-col-head .text-secondary { font-weight: 400; }
+.git-resizer.at-tree { grid-area: r1; }
+.git-resizer.at-changes { grid-area: r2; }
+.cols-2 > .at-changes, .cols-1 > .git-resizer { display: none; }
+.git-branch-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px; }
 .tree-row.selectable { cursor: pointer; }
 .tree-row.selected { background: var(--accent-soft); }
 .tree-row.selected .tree-label { font-weight: 600; }
-@media (max-width: 900px) {
-  .git-page { height: auto; }
-  .git-columns { grid-template-columns: 1fr !important; flex: none; }
-  .git-columns > .section { overflow: visible; }
-  .git-branch-scroll, .commit-list { overflow-y: visible; }
-  .git-resizer { display: none; }
-}
 
-.pinned-block { margin-bottom: 10px; }
-.pinned-title { font-size: 12px; font-weight: 600; color: #443199; margin-bottom: 4px; }
-[data-theme='dark'] .pinned-title { color: #8b8be0; }
+.doc-tabs { display: flex; flex: 1 1 200px; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.doc-tab { display: inline-flex; flex: 0 0 auto; align-items: center; max-width: 260px; border-radius: 4px; color: var(--text-secondary); font-size: 13px; }
+button.doc-tab, .doc-tab > button { border: 0; background: none; color: inherit; font: inherit; padding: 4px 2px 4px 10px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.doc-tab { display: block; padding-right: 10px; font-size: 13px; }
+.doc-tab:hover { color: var(--text); }
+.doc-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.doc-tab.preview { font-style: italic; }
 
+.pinned-block { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .tree { display: flex; flex-direction: column; gap: 1px; }
 .tree-children { padding-left: 18px; display: flex; flex-direction: column; gap: 1px; }
 .tree-row {
@@ -949,7 +992,9 @@ tbody tr.running,
 .tree-row { flex-shrink: 0; }
 .tree-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-row .row-actions { margin-left: auto; }
+.tree-row .row-actions { margin-left: auto; gap: 2px; }
+.tree-row > .row-actions:not(.always) { display: none; }
+.tree-row:hover > .row-actions, .tree-row:focus-within > .row-actions { display: flex; opacity: 1; visibility: visible; }
 .tree-row .row-actions .btn-sm { height: 22px; padding: 0 6px; }
 .tree-row .row-actions .btn-icon.btn-sm { width: 22px; padding: 0; }
 .tree-row .row-actions .btn-icon.btn-sm svg { width: 13px; height: 13px; }
@@ -957,7 +1002,6 @@ tbody tr.running,
 .tree-row.checkedout { background: var(--accent-soft); }
 .tree-row.checkedout .branch-current-icon { color: var(--accent); }
 .current-badge { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 6px; line-height: 16px; flex: 0 0 auto; }
-.current-branch-name { margin: 0 0 12px; color: var(--accent); font-family: var(--mono); font-size: 13px; }
 
 .changes-badge { color: var(--danger); font-size: 12px; }
 .changes-badge-wrap { display: inline-flex; }
@@ -970,10 +1014,7 @@ tbody tr.running,
 .icon-warn { color: var(--warning); }
 .mono { font-family: var(--mono); }
 
-.commit-search { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.commit-search .input { flex: 1 1 auto; min-width: 0; }
-.commit-search label { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; }
-.commit-list { display: flex; flex-direction: column; gap: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.commit-list { display: flex; flex-direction: column; gap: 0; padding: 4px; container-type: inline-size; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .commit-sentinel { height: 1px; flex: 0 0 auto; }
 .commit-loading { font-size: 12px; padding: 6px 4px; text-align: center; }
 .commit-row { display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 8px 0 12px; border-radius: var(--radius); }
@@ -983,21 +1024,34 @@ tbody tr.running,
 .commit-date { flex: 0 0 auto; font-size: 11px; }
 .commit-row svg.commit-graph { width: auto; height: 24px; color: var(--text-secondary, #888); }
 .commit-row:hover { background: var(--row-hover); }
-.commit-line { display: flex; align-items: center; gap: 8px; font-size: 11px; }
-.commit-line svg { width: 12px; height: 12px; }
 .commit-message { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-row.selected { background: var(--accent-soft); }
+.commit-row { cursor: default; flex: 0 0 auto; }
+.commit-row > .commit-more { width: 22px; height: 22px; opacity: 0; }
+.commit-row:hover > .commit-more, .commit-row.selected > .commit-more, .commit-more:focus-visible { opacity: 1; }
+@container (max-width: 560px) { .commit-author { display: none; } }
+@container (max-width: 420px) { .commit-date { display: none; } }
 
-/* Right column: tab strip (commits + diff tabs), its body, and the Changes panel below. */
-.git-doc-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.git-col-tabs { flex: 1 1 auto; min-width: 0; margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; }
-.git-col-tabs .tab { white-space: nowrap; }
 .git-doc-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .git-file-diff { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .git-file-diff .diff-view-host { padding: 0; }
-.git-changes { flex: 0 0 38%; min-height: 140px; max-height: 50%; display: flex; flex-direction: column; margin-top: 8px; padding-top: 8px; min-height: 0; }
-.git-changes-tabs { margin-bottom: 4px; }
-.git-changes-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+
+/* The changes column: the working tree with the commit form, then the selected commit. */
+.git-changes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.git-changes-part { flex: 0 1 auto; min-height: 90px; display: flex; flex-direction: column; }
+.git-changes-part:first-child { flex: 1 1 60%; }
+.git-changes-part + .git-changes-part { flex: 1 1 40%; border-top: 1px solid var(--border); }
+.git-part-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px 4px 12px; }
+.git-part-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--font-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-part-actions { display: flex; flex: 0 0 auto; gap: 2px; }
+.git-changes .diff-empty { flex: 1 1 auto; }
+.changes-row > input, .git-part-head > input, .git-check > input { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; }
+.changes-row-open { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; height: 100%; cursor: pointer; border-radius: 4px; }
+.git-commit { display: flex; flex: 0 0 auto; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+.git-commit textarea { min-height: 58px; max-height: 30vh; resize: vertical; font-size: 13px; }
+.git-commit-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.git-check { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 13px; }
+.git-changes-list { flex: 1 1 auto; min-height: 0; padding: 0 4px 4px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .changes-row { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 4px; font-size: 13px; cursor: default; user-select: none; }
 .changes-row:hover { background: var(--row-hover); }
 .changes-row-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1018,6 +1072,8 @@ tbody tr.running,
   text-align: left; background: transparent; border: none; font: inherit; font-size: 13px;
   color: var(--text); padding: 7px 10px; border-radius: 4px; cursor: pointer;
 }
+.menu-item:has(> svg) { display: flex; align-items: center; gap: 8px; }
+.menu-item > svg { flex: 0 0 auto; width: 14px; height: 14px; color: var(--text-secondary); }
 .menu-item:hover:not(:disabled) { background: var(--row-hover); }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .menu-item.danger { color: var(--danger); }
@@ -1044,8 +1100,6 @@ tbody tr.running,
 .chip-name { flex: 1 1 auto; }
 .chip-actions { display: inline-flex; gap: 2px; }
 .shortcut-groups { display: flex; flex-direction: column; gap: 12px; }
-.shortcut-settings { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
-.shortcut-settings select { width: auto; }
 .shortcut-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 10px 12px; }
 .shortcut-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .shortcut-card-title { font-weight: 500; font-size: 13px; color: var(--text-secondary); }

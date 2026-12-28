@@ -828,8 +828,7 @@ public class GitManager
 
     public object Commit(string id, string message, bool amend, string[] paths) => Run(id, (s, f) =>
     {
-        if (paths.Length > 0 && !s.Ok(s.Repo.Stage(paths), "Stage", f)) return;
-        s.Ok(s.Repo.Commit(message, paths.Length > 0 ? paths : null, amend), "Commit", f);
+        s.Ok(s.Repo.CommitFiles(message, paths, amend), "Commit", f);
     });
 
     public object Uncommit(string id) => Run(id, (s, f) =>
@@ -1464,6 +1463,8 @@ public class GitManager
                     ["selectedBranch"] = SelectedBranch ?? CheckedOut()?.Name,
                     ["checkedOutBranch"] = CheckedOut()?.Name,
                     ["isDetached"] = IsDetached,
+                    // Its details also when the filter leaves it out of the tree.
+                    ["current"] = CheckedOut() is { } checkedOut ? BranchDto(checkedOut) : null,
                     ["conflictedFiles"] = _conflictedFiles,
                     // During a rebase "ours" is the branch being rebased onto, "theirs" the commit being replayed.
                     ["oursLabel"] = OperationState == GitOperationState.Rebasing ? "Keep base branch" : "Keep current",

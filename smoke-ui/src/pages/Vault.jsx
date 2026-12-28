@@ -76,7 +76,7 @@ export default function Vault() {
           <Field label="Name"><input autoFocus {...f('name')} /></Field>
           <Field label="Username"><input autoComplete="off" {...f('username')} /></Field>
           <Field label="URL"><input {...f('url')} /></Field>
-          <Field label="Secret" hint={editId ? 'Leave empty to keep the current one.' : undefined}><input type="password" autoComplete="new-password" {...f('secret')} /></Field>
+          <Field label="Secret" note={editId ? 'Leave empty to keep the current one.' : undefined}><input type="password" autoComplete="new-password" {...f('secret')} /></Field>
           <Field label="Notes"><textarea rows={3} {...f('notes')} /></Field>
         </Dialog>
       )}
