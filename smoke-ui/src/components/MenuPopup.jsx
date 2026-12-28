@@ -25,7 +25,7 @@ export function useMenu(side = 'right') {
 }
 
 // Drawn on the page itself, so a scrolling list cannot cut it off, and kept inside the window. Clicks in it do not
-// reach the row it was opened from.
+// reach the row it was opened from. The keyboard moves into it with the arrows, and back to the button when it closes.
 export default function MenuPopup({ at, onClose, children }) {
   const box = useRef(null)
   const [pos, setPos] = useState(null)
@@ -40,10 +40,23 @@ export default function MenuPopup({ at, onClose, children }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+  useEffect(() => {
+    const before = document.activeElement
+    if (!box.current.contains(before)) box.current.focus({ preventScroll: true })
+    // What the menu opened may have taken the focus already; then it stays there.
+    return () => { if (!document.activeElement || document.activeElement === document.body) before?.focus?.({ preventScroll: true }) }
+  }, [])
+  const onArrow = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...box.current.querySelectorAll('button:not(:disabled)')]
+    const i = items.indexOf(document.activeElement)
+    items[e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length : i) - 1]?.focus()
+  }
   return createPortal(
     <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <div className="menu-backdrop" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }} />
-      <div ref={box} role="menu" className="menu menu-anchored" style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}>{children}</div>
+      <div ref={box} role="menu" tabIndex={-1} onKeyDown={onArrow} className="menu menu-anchored" style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}>{children}</div>
     </div>,
     document.body,
   )

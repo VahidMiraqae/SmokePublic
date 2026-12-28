@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { Board } from './Board.jsx'
 import { captured } from './chess.js'
 import { GameSide } from './GameSide.jsx'
@@ -84,8 +85,8 @@ export function ChessScreen({ game, network, myName, play, controls }) {
 
       <GameSide
         headline={headline(game)}
-        game={game}
-        controls={{ ...controls, undo: controls.undo && (() => { setViewed(null); controls.undo() }) }}
+        warn={game.connectionLost}
+        controls={{ ...controls, undo: controls.undo && { ...controls.undo, run: () => { setViewed(null); controls.undo.run() } } }}
         extra={network && !game.result && (
           <button type="button" className="btn btn-secondary" disabled={game.drawOfferedByMe || game.drawOfferedToMe} onClick={() => play('OfferDraw')}>
             {game.drawOfferedByMe ? 'Draw offered' : 'Offer draw'}
@@ -114,10 +115,10 @@ export function ChessScreen({ game, network, myName, play, controls }) {
         </ol>
 
         <div className="gm-row gm-steps">
-          <button type="button" className="btn btn-ghost" aria-label="First position" disabled={ply === 0} onClick={() => show(0)}>«</button>
-          <button type="button" className="btn btn-ghost" aria-label="Previous move" disabled={ply === 0} onClick={() => show(ply - 1)}>‹</button>
-          <button type="button" className="btn btn-ghost" aria-label="Next move" disabled={live} onClick={() => show(ply + 1)}>›</button>
-          <button type="button" className="btn btn-ghost" aria-label="Current position" disabled={live} onClick={() => show(latest)}>»</button>
+          <button type="button" className="btn btn-ghost btn-sm" title="First position" aria-label="First position" disabled={ply === 0} onClick={() => show(0)}><ChevronsLeft /></button>
+          <button type="button" className="btn btn-ghost btn-sm" title="Previous move" aria-label="Previous move" disabled={ply === 0} onClick={() => show(ply - 1)}><ChevronLeft /></button>
+          <button type="button" className="btn btn-ghost btn-sm" title="Next move" aria-label="Next move" disabled={live} onClick={() => show(ply + 1)}><ChevronRight /></button>
+          <button type="button" className="btn btn-ghost btn-sm" title="Current position" aria-label="Current position" disabled={live} onClick={() => show(latest)}><ChevronsRight /></button>
         </div>
         {!live && <p className="gm-hint">You are looking back. Go to the current position to play.</p>}
       </GameSide>

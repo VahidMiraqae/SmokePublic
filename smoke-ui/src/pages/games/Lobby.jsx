@@ -1,30 +1,49 @@
 import { useState } from 'react'
+import { Search } from 'lucide-react'
 import EmptyState from '../../components/EmptyState.jsx'
+import ErrorText from '../../components/ErrorText.jsx'
 import Field from '../../components/Field.jsx'
+import Panel, { PanelRow } from '../../components/Panel.jsx'
 import Segmented from '../../components/Segmented.jsx'
 import { firstOptions } from './games.js'
 import { PlayerRow } from './PlayerRow.jsx'
 
+// What every game shows before a network game: the players nearby and yourself. A game puts its own list (games, races)
+// in front of them.
+
 const STATUS = { available: 'Ready to play', playing: 'In a game', away: 'Not on a game page' }
 
-// The name other Smoke players see, which is also the peer-chat name. Saved on blur or Enter.
-function NameField({ name, onSave }) {
-  const [draft, setDraft] = useState(null)
-  const save = () => {
-    if (draft?.trim() && draft.trim() !== name) onSave(draft.trim())
-    setDraft(null)
-  }
+// The players on the network. `choice` is what a challenge needs to know, `detail` may say something else about a player
+// than their status, and `action` draws the button of a player.
+export function Players({ state, choice, detail, action }) {
   return (
-    <Field label="Your name" hint="What other Smoke players see, here and in Messages.">
-      <input value={draft ?? name} maxLength={24} autoComplete="off" onChange={(e) => setDraft(e.target.value)}
-        onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
-    </Field>
+    <Panel title={<>Players{state.peers.length > 0 && <span className="panel-count">{state.peers.length}</span>}</>} info="Anyone on this network who runs Smoke.">
+      <ErrorText message={state.discoveryError} />
+      {choice && <PanelRow label={choice.label}><Segmented label={choice.label} options={choice.options} value={choice.value} onChange={choice.onChange} /></PanelRow>}
+      {state.peers.length === 0
+        ? <EmptyState title="Looking for players…" />
+        : (
+          <div className="panel-list">
+            {state.peers.map((peer) => (
+              <PlayerRow key={peer.id} online={peer.status === 'available'} name={peer.name} title={peer.address} detail={detail?.(peer) ?? STATUS[peer.status] ?? peer.status}>
+                {action(peer)}
+              </PlayerRow>
+            ))}
+          </div>
+        )}
+    </Panel>
   )
 }
 
-function FindPlayer({ call }) {
+// Your name, and a way to reach somebody the search does not find.
+export function You({ state, call }) {
+  const [draft, setDraft] = useState(null)
   const [address, setAddress] = useState('')
   const [adding, setAdding] = useState(false)
+  const save = () => {
+    if (draft?.trim() && draft.trim() !== state.name) void call('Rename', draft.trim())
+    setDraft(null)
+  }
   const find = async (e) => {
     e.preventDefault()
     setAdding(true)
@@ -32,76 +51,51 @@ function FindPlayer({ call }) {
     setAdding(false)
   }
   return (
-    <form onSubmit={find}>
-      <Field label="Someone missing? Enter the address of their computer"
-        note="Windows Firewall must allow Smoke on both computers. Some Wi-Fi and guest networks keep computers apart entirely.">
-        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.168.1.20" maxLength={200} required />
+    <Panel title="You">
+      <Field label="Your name" hint="What other Smoke players see, here and in Messages.">
+        <input value={draft ?? state.name} maxLength={24} autoComplete="off" onChange={(e) => setDraft(e.target.value)}
+          onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
       </Field>
-      <button type="submit" className="btn btn-secondary" disabled={adding}>{adding ? 'Looking…' : 'Find player'}</button>
-    </form>
+      <form className="gm-find" onSubmit={find}>
+        <Field label="Someone missing?" hint="Enter the address of their computer. Windows Firewall must allow Smoke on both computers, and some Wi-Fi and guest networks keep computers apart entirely.">
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.168.1.20" maxLength={200} required />
+        </Field>
+        <button type="submit" className="btn btn-secondary" disabled={adding}><Search /> {adding ? 'Looking…' : 'Find'}</button>
+      </form>
+    </Panel>
   )
 }
 
-// The players on the network and the games with them that are not finished. Only games of this section are listed.
+// The games with other players that are not finished, the players, and yourself. Only games of this section are listed.
 export function Lobby({ state, call, game, onOpen }) {
   const [first, setFirst] = useState('random')
   const games = state.lanGames.filter((g) => g.game === game.key)
-
-  const status = (g) => {
-    if (g.finished) return 'Finished'
-    return `${g.myTurn ? 'Your move' : 'Their move'}${g.online ? '' : ' · offline, game is saved'}`
-  }
+  const status = (g) => (g.finished ? 'Finished' : `${g.myTurn ? 'Your move' : 'Their move'}${g.online ? '' : ' · offline, the game is saved'}`)
 
   return (
-    <div className="gm-lobby">
+    <div className="board">
       {games.length > 0 && (
-        <section className="card">
-          <h2 className="card-title">Your games</h2>
-          <div className="list">
+        <Panel title={<>Your games<span className="panel-count">{games.length}</span></>}>
+          <div className="panel-list">
             {games.map((g) => (
               <PlayerRow key={g.id} online={g.online} name={g.opponent} detail={status(g)}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void call('LanOpen', g.id).then((ok) => ok && onOpen())}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void call('LanOpen', g.id).then((ok) => ok && onOpen())}>
                   {g.finished ? 'See result' : 'Continue'}
                 </button>
               </PlayerRow>
             ))}
           </div>
-        </section>
+        </Panel>
       )}
-
-      <section className="card">
-        <h2 className="card-title">Players on your network</h2>
-        {state.discoveryError && <p className="gm-warn">{state.discoveryError}</p>}
-        {game.first && (
-          <Field label={`${game.first.label} in a challenge`}>
-            <Segmented label={`${game.first.label} in a challenge`} options={firstOptions(game)} value={first} onChange={setFirst} />
-          </Field>
-        )}
-        {state.peers.length === 0 ? (
-          <EmptyState title="Looking for players…">Anyone on this network who runs Smoke appears here.</EmptyState>
-        ) : (
-          <div className="list">
-            {state.peers.map((peer) => (
-              <PlayerRow key={peer.id} online={peer.status === 'available'} name={peer.name} detail={`${STATUS[peer.status] ?? peer.status} · ${peer.address}`}>
-                {state.outgoing?.peerId === peer.id ? (
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void call('CancelChallenge')}>Withdraw challenge</button>
-                ) : (
-                  <button type="button" className="btn btn-primary btn-sm"
-                    disabled={peer.status !== 'available' || state.outgoing !== null || state.busy}
-                    onClick={() => void call('Challenge', peer.id, game.key, first)}>
-                    Challenge
-                  </button>
-                )}
-              </PlayerRow>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="card">
-        <NameField name={state.name} onSave={(name) => void call('Rename', name)} />
-        <FindPlayer call={call} />
-      </section>
+      <Players state={state}
+        choice={game.first && { label: game.first.label, options: firstOptions(game), value: first, onChange: setFirst }}
+        action={(peer) => (state.outgoing?.peerId === peer.id
+          ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => void call('CancelChallenge')}>Withdraw</button>
+          : (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={peer.status !== 'available' || state.outgoing !== null || state.busy}
+              onClick={() => void call('Challenge', peer.id, game.key, first)}>Challenge</button>
+          ))} />
+      <You state={state} call={call} />
     </div>
   )
 }

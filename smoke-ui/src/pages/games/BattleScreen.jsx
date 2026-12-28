@@ -1,4 +1,5 @@
-import { cellName, LENGTHS, shipFrom, shipStyle } from './fleet.js'
+import { useState } from 'react'
+import { cellName, LENGTHS, randomFleet, shipFrom, shipStyle } from './fleet.js'
 import { FleetEditor } from './FleetEditor.jsx'
 import { GameSide } from './GameSide.jsx'
 import { Sea } from './Sea.jsx'
@@ -55,6 +56,8 @@ function Afloat({ label, sunk }) {
 }
 
 export function BattleScreen({ game, play, controls }) {
+  const [fleet, setFleet] = useState(randomFleet) // the ships being placed, before the game starts
+  const placing = game.phase === 'placing'
   const sunk = game.sunkEnemies.map(shipFrom)
   const sunkCells = new Set(sunk.map((s) => s.cell))
   const lost = new Set(game.sunkMine.map((s) => Math.min(...s)))
@@ -66,9 +69,9 @@ export function BattleScreen({ game, play, controls }) {
 
   return (
     <div className="gm-game">
-      <div className="gm-seas">
-        {game.phase === 'placing' ? (
-          <FleetEditor onReady={(fleet) => play('PlaceFleet', fleet)} />
+      <div className={`gm-seas${placing ? ' gm-placing' : ''}`}>
+        {placing ? (
+          <FleetEditor fleet={fleet} onChange={setFleet} />
         ) : (
           <>
             <Sea
@@ -87,9 +90,16 @@ export function BattleScreen({ game, play, controls }) {
         )}
       </div>
 
-      <GameSide headline={headline(game)} game={game} controls={controls}>
+      <GameSide headline={headline(game)} warn={game.connectionLost} controls={controls}
+        extra={placing && (
+          <>
+            <button type="button" className="btn btn-primary" onClick={() => play('PlaceFleet', fleet)}>Ready</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setFleet(randomFleet())}>Shuffle</button>
+          </>
+        )}>
+        {placing && <p className="gm-hint">Drag a ship to move it, click it to turn it. Your opponent can't see this.</p>}
         {reports.length > 0 && <div className="gm-reports" aria-live="polite">{reports.map((r) => <p key={r}>{r}</p>)}</div>}
-        {game.phase !== 'placing' && (
+        {!placing && (
           <>
             <Afloat label="Enemy ships" sunk={game.sunkEnemies} />
             <Afloat label="Your ships" sunk={game.sunkMine} />

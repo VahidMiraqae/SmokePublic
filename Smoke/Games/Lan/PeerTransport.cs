@@ -83,7 +83,8 @@ public sealed class SmokePeerClient : IPeerClient
     public Task<string?> SendReplyAsync(PeerInfo to, string requestId, HttpStatusCode status, object? body = null) =>
         PeerClient.SendAsync(to, new PeerEnvelope(Guid.NewGuid().ToString("N"), GamesKind.Reply, _identity.Id, _identity.Name, DateTime.UtcNow,
             JsonSerializer.SerializeToElement(
-                new GamesReply(requestId, (int)status, body is null ? default : JsonSerializer.SerializeToElement(body, PeerProtocol.JsonOptions)),
+                // An answer with nothing to say carries a null: a default JsonElement cannot be written at all.
+                new GamesReply(requestId, (int)status, JsonSerializer.SerializeToElement(body, PeerProtocol.JsonOptions)),
                 PeerProtocol.JsonOptions)));
 
     private async Task<PeerResponse<T>> SendAsync<T>(Uri peer, string kind, object message, bool readsBody = true, bool expectsAnswer = true)

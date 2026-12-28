@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { useCopy } from '../lib/useCopy.js'
 import { fmtUtc } from '../lib/dateFmt.js'
+import { clickable } from '../lib/clickable.js'
 import { askConfirm } from '../lib/confirm.js'
 
 export default function Clipboard() {
@@ -52,26 +53,28 @@ export default function Clipboard() {
 
   return (
     <PageShell title="Clipboard" subtitle="The last 200 texts you copied, encrypted on this PC. Unpinned entries go after 24 hours; passwords from the Vault or a password manager are never kept."
+      status={state.paused && <span className="text-warning">Paused</span>}
+      nav={<SearchField value={q} onChange={setQ} label="Search clipboard history" />}
       actions={<>
-        <button className="btn btn-secondary" onClick={() => act(() => clipboardApi.pause(!state.paused))} disabled={busy}>
-          {state.paused ? <><Play /> Resume capture</> : <><Pause /> Pause capture</>}
+        <button className="btn btn-secondary" title={state.paused ? 'Keep what you copy again' : 'Stop keeping what you copy'} onClick={() => act(() => clipboardApi.pause(!state.paused))} disabled={busy}>
+          {state.paused ? <><Play /> Resume</> : <><Pause /> Pause</>}
         </button>
-        <button className="btn btn-secondary" onClick={clearUnpinned} disabled={busy || !state.items.some((c) => !c.pinned)}>Clear unpinned</button>
+        <button className="btn btn-ghost" onClick={clearUnpinned} disabled={busy || !state.items.some((c) => !c.pinned)}><Trash2 /> Clear unpinned</button>
       </>}>
       <ErrorText message={error} prefix="Not up to date: " />
-      <div className="toolbar"><SearchField value={q} onChange={setQ} label="Search clipboard history" /></div>
-      <div className="list">
+      <div className="tiles">
         {shown.map((c) => (
-          <div key={c.id} className="list-row">
-            <div className="flex-1">
+          // Selecting a part of the text with the mouse is not a click on the row.
+          <div key={c.id} className="list-row clickable" title="Copy" {...clickable(() => { if (!String(window.getSelection())) copy(c.text) })}>
+            <div className="clip-body">
               <div className="clip-text mono">{c.text}</div>
               <div className="list-sub">{fmtUtc(c.timeUtc)}</div>
             </div>
-            <div className="row-actions always">
-              <button className="btn btn-ghost btn-sm btn-icon" title="Copy" aria-label="Copy" onClick={() => copy(c.text)}><Copy /></button>
+            <Copy className="row-hint" aria-hidden="true" />
+            <div className="row-actions always" onClick={(e) => e.stopPropagation()}>
               <button className="btn btn-ghost btn-sm btn-icon" title={c.pinned ? 'Unpin' : 'Pin'} aria-label={c.pinned ? 'Unpin' : 'Pin'} aria-pressed={c.pinned}
                 onClick={() => act(() => clipboardApi.pin(c.id))} disabled={busy}>{c.pinned ? <PinOff /> : <Pin />}</button>
-              <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Delete" aria-label="Delete" onClick={() => remove(c)} disabled={busy}><Trash2 /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Delete" aria-label="Delete" onClick={() => remove(c)} disabled={busy}><Trash2 /></button>
             </div>
           </div>
         ))}

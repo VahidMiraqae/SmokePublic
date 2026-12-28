@@ -1,0 +1,3 @@
+# The Smoke commit the shared files here were last ported from. Written by Smoke's tools/export-public.ps1.
+# Commit it together with the port and do not edit it: the way back recognises the port by it.
+08f3c6dbf39201f139d9514167cd9dfe4502a081

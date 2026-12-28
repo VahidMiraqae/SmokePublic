@@ -22,7 +22,7 @@ namespace Smoke.Web;
 /// Embedded ASP.NET Core host that runs inside the Smoke process.
 /// Serves the Smoke API and the React SPA from wwwroot.
 /// </summary>
-public sealed class WebHost : IAsyncDisposable
+public sealed partial class WebHost : IAsyncDisposable
 {
     public const int Port = 5253;
     public const string BaseUrl = "http://127.0.0.1:5253";
@@ -36,6 +36,12 @@ public sealed class WebHost : IAsyncDisposable
     /// development (together with SMOKE_DATA_ROOT) without announcing it to the network.
     /// </param>
     public WebHost(bool localOnly = false) => _localOnly = localOnly;
+
+    // Smoke-only services plug in here (WebHost.SmokeOnly.cs). SmokePublic has no implementation, so the calls are
+    // removed there and this file is the same in both.
+    static partial void AddSmokeOnlyServices(IServiceCollection services);
+    static partial void WarmSmokeOnlyServices(IServiceProvider services);
+    static partial void StopSmokeOnlyServices(IServiceProvider services);
 
     public async Task StartAsync()
     {
@@ -153,6 +159,7 @@ public sealed class WebHost : IAsyncDisposable
         builder.Services.AddHostedService<Smoke.Services.AttentionIndicators>();
         builder.Services.AddSingleton<Smoke.Downloads.DownloadManager>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Smoke.Downloads.DownloadManager>());
+        AddSmokeOnlyServices(builder.Services);
 
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ToastController).Assembly)
@@ -238,6 +245,7 @@ public sealed class WebHost : IAsyncDisposable
         {
             try { _ = _app.Services.GetRequiredService<GitManager>(); }
             catch { }
+            WarmSmokeOnlyServices(_app.Services);
         });
     }
 
@@ -245,6 +253,7 @@ public sealed class WebHost : IAsyncDisposable
     public void StopHostedApps()
     {
         _app?.Services.GetService<HosterManager>()?.StopAllHosts();
+        if (_app is not null) StopSmokeOnlyServices(_app.Services);
         // A file run stopped here keeps what it has already copied. DisposeAsync below gives it a bounded window to
         // notice the cancel and take its .part file away; a hard kill leaves that one file beside the target, and the
         // next run of the step writes over it.

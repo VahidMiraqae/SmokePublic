@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, CornerLeftUp, FileJson, Folder, FolderOpen, MoreVertical, Pin, PinOff,
-  ArrowUpDown, ArrowLeftRight, X,
+  ArrowLeft, ArrowRight, ArrowUp, Braces, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FolderOpen, Pencil,
+  Pin, PinOff, SlidersHorizontal,
 } from 'lucide-react'
 import { jsonApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
+import { useCopy } from '../lib/useCopy.js'
 import PageShell from '../components/PageShell.jsx'
 import Loading from '../components/Loading.jsx'
 import PagePending from '../components/PagePending.jsx'
 import Dialog from '../components/Dialog.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import ErrorText from '../components/ErrorText.jsx'
+import Field from '../components/Field.jsx'
+import Info from '../components/Info.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
+import MenuPopup, { useMenu } from '../components/MenuPopup.jsx'
+import SearchField from '../components/SearchField.jsx'
+import Segmented from '../components/Segmented.jsx'
+import { usePrompt } from '../components/PromptDialog.jsx'
+import { askConfirm } from '../lib/confirm.js'
+import OpenFileDialog, { FileTabs, folderOf, openedAs } from '../components/OpenFile.jsx'
 
-const fileName = (p) => p.split(/[\\/]/).pop()
 const isContainer = (v) => v !== null && typeof v === 'object'
 const typeOf = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v)
 const keyOf = (path) => JSON.stringify(path)
@@ -94,14 +105,14 @@ function LeafValue({ value, rule, onCommit, onInvalid }) {
 
   if (draft === null) {
     return (
-      <span className="tree-sub muted" style={{ cursor: 'text' }} onClick={() => setDraft(shown)}>
+      <span className="tree-sub muted json-leaf" title="Edit" onClick={() => setDraft(shown)}>
         {typeof value === 'string' ? `"${value}"` : shown}
       </span>
     )
   }
   return (
     <input
-      className="input"
+      className="json-input"
       autoFocus
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
@@ -128,7 +139,7 @@ function useRowProps(ctx, path) {
       ref,
       onClick: () => ctx.select(path),
       onDoubleClick: () => ctx.openValue(path),
-      onContextMenu: (e) => { e.preventDefault(); ctx.select(path); ctx.menu({ x: e.clientX, y: e.clientY, path }) },
+      onContextMenu: (e) => { ctx.select(path); ctx.menu(e) },
     },
   }
 }
@@ -153,7 +164,7 @@ function TreeNode({ node, name, ctx }) {
     return (
       <div>
         <div className={`${cls} folder`} {...row.props} onDoubleClick={() => ctx.openValue(path)}>
-          <span onClick={(e) => { e.stopPropagation(); setOpen(!open) }} style={{ display: 'flex' }}>
+          <span className="json-twist" onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>
             {shownOpen ? <ChevronDown /> : <ChevronRight />}
           </span>
           <span className="tree-label">{name}</span>
@@ -173,74 +184,24 @@ function TreeNode({ node, name, ctx }) {
 
   return (
     <div className={cls} {...row.props}>
-      <span style={{ width: 15, flex: '0 0 15px' }} />
+      <span className="json-indent" />
       <span className="tree-label">{name}</span>
       <LeafValue value={value} onCommit={(t) => ctx.edit(path, t)} onInvalid={ctx.invalid} />
     </div>
   )
 }
 
-const LIST_GRID = { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 64px minmax(0,45%)', gap: 10 }
-
 function ListRow({ row: r, ctx }) {
   const row = useRowProps(ctx, r.path)
   return (
-    <div className={`tree-row selectable${row.selected ? ' selected' : ''}`} style={LIST_GRID} {...row.props}>
+    <div className={`tree-row json-grid selectable${row.selected ? ' selected' : ''}`} {...row.props}>
       <span className="tree-label" title={labelOf(r.path)}>{labelOf(r.path)}</span>
       <span className="tree-sub muted">{typeOf(r.value)}</span>
-      <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <div className="tree-sub">
         {isContainer(r.value) ? (
           <span className="tree-sub muted">{Object.keys(r.value).length} items</span>
         ) : (
           <LeafValue value={r.value} onCommit={(t) => ctx.edit(r.path, t)} onInvalid={ctx.invalid} />
-        )}
-      </div>
-    </div>
-  )
-}
-
-// Inline server-side picker: folders to navigate into and .json files to open.
-function FilePicker({ initialPath, onPick, onClose }) {
-  const [listing, setListing] = useState(null)
-  const [error, setError] = useState(null)
-
-  const load = (path) => {
-    setError(null)
-    jsonApi.browse(path).then(setListing).catch((e) => setError(e.message))
-  }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(initialPath || undefined) }, [])
-
-  return (
-    <div className="mt-8">
-      <div className="flex gap-6 items-center">
-        <button
-          className="btn btn-secondary btn-icon"
-          disabled={!listing?.path}
-          title="Up one level"
-          onClick={() => load(listing.parent || undefined)}
-        >
-          <CornerLeftUp />
-        </button>
-        <input className="input" style={{ flex: 1 }} readOnly value={listing?.path || '(drives)'} />
-        <button className="btn btn-secondary btn-icon" title="Close" onClick={onClose}><X /></button>
-      </div>
-      {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
-      <div className="folder-list">
-        {listing?.directories.map((d) => (
-          <button key={d.fullPath} className="folder-row" onClick={() => load(d.fullPath)}>
-            <span className="folder-icon"><Folder /></span>
-            <span>{d.name}</span>
-          </button>
-        ))}
-        {listing?.files.map((f) => (
-          <button key={f.fullPath} className="folder-row" onClick={() => onPick(f.fullPath)}>
-            <span className="folder-icon"><FileJson /></span>
-            <span>{f.name}</span>
-          </button>
-        ))}
-        {listing && listing.directories.length === 0 && listing.files.length === 0 && (
-          <p className="text-secondary" style={{ padding: 8 }}>No folders or JSON files here.</p>
         )}
       </div>
     </div>
@@ -284,159 +245,160 @@ function collectOwn(node, out = []) {
   return out
 }
 
-function RuleEditor({ rule, onChange }) {
-  const r = rule || { type: 'any', min: '', max: '', list: '' }
-  const set = (patch) => onChange({ ...r, ...patch })
+// How a field of the form is checked before its value is saved.
+function RulesDialog({ pin, title, onSave, onClose }) {
+  const [rule, setRule] = useState(pin.rule || { type: 'any', min: '', max: '', list: '' })
+  const [asText, setAsText] = useState(!!pin.asText)
+  const set = (patch) => setRule((r) => ({ ...r, ...patch }))
   return (
-    <div className="flex gap-6 items-center wrap">
-      <select className="input" value={r.type} onChange={(e) => set({ type: e.target.value })}>
-        {ruleTypes.map((t) => <option key={t} value={t}>{ruleLabels[t]}</option>)}
-      </select>
-      {['whole', 'decimal', 'length'].includes(r.type) && (
+    <Dialog title={title} onClose={onClose} guard
+      footer={
         <>
-          <input className="input" style={{ width: 80 }} placeholder="min" value={r.min} onChange={(e) => set({ min: e.target.value })} />
-          <input className="input" style={{ width: 80 }} placeholder="max" value={r.max} onChange={(e) => set({ max: e.target.value })} />
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={() => onSave({ rule, asText })}>Save</button>
         </>
+      }>
+      <Field label="Allowed">
+        <select value={rule.type} onChange={(e) => set({ type: e.target.value })}>
+          {ruleTypes.map((t) => <option key={t} value={t}>{ruleLabels[t]}</option>)}
+        </select>
+      </Field>
+      {['whole', 'decimal', 'length'].includes(rule.type) && (
+        <div className="form-grid">
+          <Field label="From"><input value={rule.min} onChange={(e) => set({ min: e.target.value })} /></Field>
+          <Field label="To"><input value={rule.max} onChange={(e) => set({ max: e.target.value })} /></Field>
+        </div>
       )}
-      {r.type === 'list' && (
-        <input className="input" placeholder="a, b, c" value={r.list} onChange={(e) => set({ list: e.target.value })} />
-      )}
+      {rule.type === 'list' && <Field label="Values"><input placeholder="a, b, c" value={rule.list} onChange={(e) => set({ list: e.target.value })} /></Field>}
+      <div className="form-checks">
+        <label><input type="checkbox" checked={asText} onChange={(e) => setAsText(e.target.checked)} /> Always text</label>
+        <Info>Saves what you type as text, also when it looks like a number, true, false or null.</Info>
+      </div>
+    </Dialog>
+  )
+}
+
+// One field of the form: its name (the path is the tooltip), its value and a menu.
+function FormField({ pin, value, ctx, onPatch, onRemove }) {
+  const [rules, setRules] = useState(false)
+  const ask = usePrompt()
+  const path = labelOf(pin.path)
+  const name = pin.name || path
+  const rename = async () => {
+    const next = await ask('Name', 'Rename field', { action: 'Rename', initial: pin.name || '' })
+    if (next !== null) onPatch({ name: next.trim() })
+  }
+  return (
+    <div className="line" data-item>
+      <span className="row-text"><div title={path}>{name}</div></span>
+      <span className="json-field"><LeafValue value={value} rule={pin.rule} onCommit={(t) => ctx.edit(pin.path, t, pin.asText)} onInvalid={ctx.invalid} /></span>
+      <ItemMenu item={{ kind: 'jsonField', id: path, title: name }} deleteLabel="Remove from form" onDelete={onRemove}
+        extra={[
+          { label: 'Rename...', onClick: rename },
+          { label: 'Rules...', onClick: () => setRules(true) },
+          { label: 'Show in the file', onClick: () => ctx.select(pin.path, true) },
+          value === null
+            ? { label: 'Set to empty text', onClick: () => ctx.edit(pin.path, '', true) }
+            : { label: 'Set to null', onClick: () => ctx.edit(pin.path, 'null') },
+        ]} />
+      {rules && <RulesDialog pin={pin} title={name} onClose={() => setRules(false)} onSave={(patch) => { setRules(false); onPatch(patch) }} />}
     </div>
   )
 }
 
-// One form field: renamable label, jump-to-tree path, value editor and a kebab menu.
-function FormField({ pin, value, ctx, onPatch, onRemove, compact, busy }) {
-  const [renaming, setRenaming] = useState(false)
-  const [kebab, setKebab] = useState(false)
-  const [name, setName] = useState(pin.name || '')
-  const done = () => { setRenaming(false); onPatch({ name: name.trim() }) }
-  return (
-    <div className="field">
-      <div className="flex gap-6 items-center">
-        {renaming ? (
-          <input className="input" autoFocus value={name} placeholder={labelOf(pin.path)}
-            onChange={(e) => setName(e.target.value)} onBlur={done}
-            onKeyDown={(e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') setRenaming(false) }} />
-        ) : (
-          <label title="Double-click to rename" onDoubleClick={() => { setName(pin.name || ''); setRenaming(true) }}>
-            {pin.name || labelOf(pin.path)}
-          </label>
-        )}
-        {!compact && (
-          <span className="tree-sub muted" style={{ cursor: 'pointer' }} title="Double-click to select in the tree"
-            onDoubleClick={() => ctx.select(pin.path, true)}>
-            {labelOf(pin.path)}
-          </span>
-        )}
-      </div>
-      <div className="flex gap-6 items-center wrap">
-        <LeafValue value={value} rule={pin.rule} onCommit={(t) => ctx.edit(pin.path, t, pin.asText)} onInvalid={ctx.invalid} />
-        <label className="flex gap-6 items-center muted">
-          <input type="checkbox" checked={value === null}
-            onChange={(e) => ctx.edit(pin.path, e.target.checked ? 'null' : '', !e.target.checked)} />
-          null
-        </label>
-        <button className="btn btn-secondary btn-sm btn-icon" title="More options" onClick={() => setKebab((k) => !k)}>
-          <MoreVertical />
-        </button>
-      </div>
-      {kebab && (
-        <div className="flex gap-6 items-center wrap mt-8">
-          <label className="flex gap-6 items-center muted" title="Treat the value as plain text">
-            <input type="checkbox" checked={!!pin.asText} onChange={(e) => onPatch({ asText: e.target.checked })} />
-            Edit as plain text
-          </label>
-          <RuleEditor rule={pin.rule} onChange={(r) => onPatch({ rule: r })} />
-          <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={onRemove} disabled={busy}>Remove</button>
-        </div>
-      )}
-    </div>
-  )
-}
+const VIEWS = [{ value: 'tree', label: 'Tree' }, { value: 'list', label: 'List' }]
+const SHAPES = [{ value: 'all', label: 'All' }, { value: 'leaves', label: 'Values' }, { value: 'containers', label: 'Objects and arrays' }]
 
 export default function JsonViewer() {
   const [links, setLinks] = useState(null)
   const [linksError, setLinksError] = useState('')
   const [active, setActive] = useState(null)
   const [data, setData] = useState(undefined)
-  const [newPath, setNewPath] = useState('')
-  const [browsing, setBrowsing] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [layout, setLayout] = useState('tree')
   const [signal, setSignal] = useState({ n: 0, open: false })
   const [views, setViews] = useState({}) // per-file filter state, kept while switching tabs
-  const [compact, setCompact] = useState(true)
-  const [pins, setPins] = useState([])
-  const [reading, setReading] = useState(false)
+  // Null until they are read, and when they could not be: a change would replace the saved ones.
+  const [pins, setPins] = useState(null)
+  const [pinsError, setPinsError] = useState('')
+  const [readError, setReadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState(null)
   const [scrollTick, setScrollTick] = useState(0)
-  const [menu, setMenu] = useState(null)
+  const rowMenu = useMenu()
+  const filterMenu = useMenu()
   const [valueDialog, setValueDialog] = useState(null) // { path, text }
   const history = useRef([])
   const toast = useToast()
+  const copy = useCopy()
   const { busy, run } = useAsyncAction(toast)
 
   const view = (active && views[active]) || DEFAULT_VIEW
   const setView = (patch) => active && setViews((v) => ({ ...v, [active]: { ...(v[active] || DEFAULT_VIEW), ...patch } }))
 
-  const loadLinks = () => jsonApi.links().then((r) => { setLinks(r.links); setLinksError('') }).catch((e) => setLinksError(e.message))
-  useEffect(() => { loadLinks() }, [])
+  const loadLinks = useCallback(() => jsonApi.links()
+    .then((r) => { setLinks(r.links); setLinksError(''); setActive((a) => a ?? r.links[0] ?? null) })
+    .catch((e) => setLinksError(e.message)), [])
+  useEffect(() => { loadLinks() }, [loadLinks])
 
+  const shownFile = useRef(null)
   useEffect(() => {
+    shownFile.current = active
     setSelected(null)
     history.current = []
-    if (!active) { setData(undefined); setPins([]); setReading(false); return }
+    // Nothing of the file before stays on screen, so an edit cannot land in the wrong one.
+    setData(undefined); setPins(null); setReadError(''); setPinsError('')
+    if (!active) return
     let stale = false
-    setReading(true)
     jsonApi.read(active)
       .then((r) => { if (!stale) setData(JSON.parse(r.content)) })
-      .catch((e) => { if (!stale) { setData(undefined); toast(e.message, 'error') } })
-      .finally(() => { if (!stale) setReading(false) })
+      .catch((e) => { if (!stale) setReadError(e.message) })
     jsonApi.pins(active)
       .then((r) => { if (!stale) setPins(r.pins) })
-      .catch(() => { if (!stale) setPins([]) })
+      .catch((e) => { if (!stale) setPinsError(e.message) })
     return () => { stale = true }
-  }, [active, toast])
-
-  useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
-    window.addEventListener('click', close)
-    return () => window.removeEventListener('click', close)
-  }, [menu])
+  }, [active, attempt])
 
   // Pins and their rules live on the server, next to the file links.
   const savePins = (next) => {
     setPins(next)
     run(() => jsonApi.setPins(active, next))
   }
-  const pinned = (path) => pins.some((p) => keyOf(p.path) === keyOf(path))
-  const togglePin = (path) =>
+  const pinned = (path) => !!pins?.some((p) => keyOf(p.path) === keyOf(path))
+  const togglePin = (path) => pins &&
     savePins(pinned(path)
       ? pins.filter((p) => keyOf(p.path) !== keyOf(path))
       : [...pins, { path, name: '', rule: null, asText: false }])
   const patchPin = (path, patch) =>
     savePins(pins.map((p) => (keyOf(p.path) === keyOf(path) ? { ...p, ...patch } : p)))
 
-  const add = (path = newPath) => run(() => jsonApi.addLink(path), {
-    onSuccess: (r) => {
-      setLinks(r.links)
-      setActive(r.links.find((l) => l.toLowerCase().endsWith(fileName(path).toLowerCase())) ?? null)
-      setNewPath('')
-      setBrowsing(false)
-    },
+  const add = (path) => run(() => jsonApi.addLink(path), {
+    onSuccess: (r) => { setActive(openedAs(links, r.links, path) ?? r.links[0] ?? null); setLinks(r.links); setPicking(false) },
   })
 
   const remove = (path) => run(() => jsonApi.removeLink(path), {
-    onSuccess: (r) => { setLinks(r.links); if (active === path) setActive(null) },
+    onSuccess: (r) => { setLinks(r.links); if (active === path) setActive(r.links[0] ?? null) },
   })
 
-  const onDrop = (e) => {
-    e.preventDefault()
-    const file = [...(e.dataTransfer?.files || [])].find((f) => f.name.toLowerCase().endsWith('.json'))
-    if (!file) return
-    if (file.path) add(file.path)
-    else toast('This window cannot read the dropped file\'s location. Use Browse or paste the path.', 'error')
-  }
+  // A file can be dropped anywhere on the page.
+  const dropped = useRef(null)
+  useEffect(() => {
+    dropped.current = (file) => {
+      if (file.path) add(file.path)
+      else toast('This window cannot read where the dropped file is. Use Open.', 'error')
+    }
+  })
+  useEffect(() => {
+    const onDragOver = (e) => e.preventDefault()
+    const onDrop = (e) => {
+      e.preventDefault()
+      const file = [...(e.dataTransfer?.files || [])].find((f) => f.name.toLowerCase().endsWith('.json'))
+      if (file) dropped.current(file)
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => { window.removeEventListener('dragover', onDragOver); window.removeEventListener('drop', onDrop) }
+  }, [])
 
   // Applies one leaf edit to a copy of the document and saves it.
   const edit = (path, text, asText = false) => run(async () => {
@@ -445,7 +407,7 @@ export default function JsonViewer() {
     const last = path[path.length - 1]
     parent[last] = coerce(text, parent[last], asText)
     await jsonApi.setValue(active, path, parent[last])
-    setData(next)
+    if (shownFile.current === active) setData(next)
   })
   const invalid = (msg) => toast(msg, 'error')
 
@@ -507,7 +469,7 @@ export default function JsonViewer() {
   const ctx = {
     selected, scrollTick, signal, filtering, edit, invalid,
     select: (path, reveal) => { setSelected(path); if (reveal) setScrollTick((t) => t + 1) },
-    menu: setMenu,
+    menu: rowMenu.openAt,
     openValue: (path) => {
       const val = leafAt(path)
       if (val === undefined) return
@@ -516,164 +478,152 @@ export default function JsonViewer() {
   }
 
   const selValue = selected ? leafAt(selected) : undefined
+  const textOf = (value) => (isContainer(value) ? JSON.stringify(value, null, 2) : String(value))
+  const isLeaf = selected && selValue !== undefined && !isContainer(selValue)
+  const setDepth = (d) => setView({ depth: d >= maxDepth ? null : Math.max(0, d) })
+  const clearForm = async () => {
+    if (await askConfirm('Clear the form? Its names and rules go with it. The file stays as it is.', { action: 'Clear form' })) savePins([])
+  }
 
   return (
-    <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      <PageShell title="JSON" subtitle="Open a JSON file, browse it and edit values in place. You can also drop a file here.">
-
-      <div className="section">
-        <div className="flex gap-6">
-          <input
-            className="input"
-            style={{ flex: 1 }}
-            placeholder="Full path to a .json file"
-            value={newPath}
-            onChange={(e) => setNewPath(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && newPath.trim() && add()}
-          />
-          <button className="btn btn-secondary btn-icon" title="Browse" onClick={() => setBrowsing((b) => !b)}>
-            <FolderOpen />
-          </button>
-          <button className="btn btn-primary" onClick={() => add()} disabled={!newPath.trim() || busy}>Open</button>
-        </div>
-        {browsing && (
-          <FilePicker
-            initialPath={active ? active.replace(/[\\/][^\\/]*$/, '') : undefined}
-            onPick={add}
-            onClose={() => setBrowsing(false)}
-          />
-        )}
-        <div className="flex gap-6 wrap mt-8">
-          {links.map((l) => (
-            <span key={l} className="flex gap-6 items-center">
-              <button
-                className={`btn btn-sm ${l === active ? 'btn-primary' : 'btn-secondary'}`}
-                title={l}
-                onClick={() => setActive(l)}
-              >
-                {fileName(l)}
-              </button>
-              <button className="btn btn-secondary btn-sm btn-icon" title="Close this tab" onClick={() => remove(l)}><X /></button>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {reading && <Loading label="file" />}
+    <PageShell title="JSON" subtitle="Browse a JSON file and change its values in place: click a value to edit it, right-click a row for more. You can also drop a file here." fill
+      nav={links.length > 0 && <FileTabs files={links} active={active} onSelect={setActive} onClose={remove} />}
+      actions={<button className="btn btn-secondary" onClick={() => setPicking(true)}><FolderOpen /> Open</button>}>
+      <ErrorText message={readError} onRetry={() => setAttempt((n) => n + 1)} />
+      {!active && <EmptyState icon={Braces} title="No file open" action={<button className="btn btn-primary" onClick={() => setPicking(true)}>Open a file</button>} />}
+      {active && !ready && !readError && <Loading label="file" />}
       {ready && (
         <>
-          <div className="section">
-            <div className="flex gap-6 items-center wrap" style={{ marginBottom: 8 }}>
-              <button className="btn btn-secondary btn-sm btn-icon" title="Scroll to zoom the filter path in/out (click: zoom out)"
-                onClick={zoomOut} onWheel={wheel((d) => (d < 0 ? zoomIn() : zoomOut()))}>
-                <ArrowUpDown />
-              </button>
-              <button className="btn btn-secondary btn-sm btn-icon" title="Scroll to move to the previous/next sibling"
-                onClick={() => sibling(1)} onWheel={wheel(sibling)}>
-                <ArrowLeftRight />
-              </button>
-              <input className="input" style={{ flex: 1, minWidth: 180 }} placeholder="Filter by path, e.g. $.arrays or [0].name"
-                value={view.query} onChange={(e) => setView({ query: e.target.value })} />
-              <button className="btn btn-secondary btn-sm" onClick={() => setView({ query: '' })}>Clear</button>
-              <span className="muted">Value:</span>
-              <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Filter leaves by value text"
-                value={view.valueQuery} onChange={(e) => setView({ valueQuery: e.target.value })} />
-              <button className="btn btn-secondary btn-sm" onClick={() => setView({ valueQuery: '' })}>Clear</button>
-            </div>
-            <div className="flex gap-12 items-center wrap" style={{ marginBottom: 8 }}>
-              <label className="flex gap-6 items-center muted" title="Levels shown below the current filter (scroll to adjust)">
-                Depth:
-                <input type="range" min={0} max={maxDepth} value={depth}
-                  onChange={(e) => setView({ depth: Number(e.target.value) >= maxDepth ? null : Number(e.target.value) })}
-                  onWheel={(e) => setView({ depth: Math.max(0, Math.min(maxDepth, depth + (e.deltaY < 0 ? 1 : -1))) >= maxDepth ? null : Math.max(0, depth + (e.deltaY < 0 ? 1 : -1)) })} />
-                {depth}
-              </label>
-              <span className="flex gap-6 items-center">
-                <button className="btn btn-secondary btn-sm" onClick={() => setView({ off: [] })}>All</button>
-                <button className="btn btn-secondary btn-sm" onClick={() => setView({ off: [...ALL_TYPES] })}>None</button>
-                {ALL_TYPES.map((t) => (
-                  <label key={t} className="flex gap-6 items-center muted" title="Double-click to show only this type"
-                    onDoubleClick={() => setView({ off: ALL_TYPES.filter((x) => x !== t) })}>
-                    <input type="checkbox" checked={!view.off.includes(t)} onChange={() => toggleType(t)} />
-                    {t}
-                  </label>
-                ))}
-              </span>
-              <span className="flex gap-6 items-center">
-                {[['all', 'All'], ['leaves', 'Leaves'], ['containers', 'Objects/Arrays']].map(([k, label]) => (
-                  <label key={k} className="flex gap-6 items-center muted">
-                    <input type="radio" name="shape" checked={view.shape === k} onChange={() => setView({ shape: k })} />
-                    {label}
-                  </label>
-                ))}
-              </span>
-              <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: true }))}>Expand all</button>
-              <button className="btn btn-secondary btn-sm" onClick={() => setSignal((s) => ({ n: s.n + 1, open: false }))}>Collapse all</button>
-              {filtering && <button className="btn btn-secondary btn-sm" onClick={reset}>Reset filters</button>}
-            </div>
-            <div className="tree-row" style={{ cursor: selected ? 'pointer' : 'default' }}
-              title="Double-click to view the value in a large window"
-              onDoubleClick={() => selected && ctx.openValue(selected)}>
-              <span className="tree-label" style={{ fontWeight: 600 }}>{selected ? labelOf(selected) : '—'}</span>
-              <span className="tree-sub muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {selected && selValue !== undefined
-                  ? isContainer(selValue) ? JSON.stringify(selValue) : String(selValue)
-                  : '—'}
-              </span>
-            </div>
+          <div className="toolbar">
+            <SearchField value={view.query} onChange={(query) => setView({ query })} label="Path, e.g. $.items or [0].name" />
+            <span className="input-row">
+              <button className="btn btn-ghost btn-sm btn-icon" disabled={!q} title="To the parent. The mouse wheel goes up and back" aria-label="To the parent"
+                onClick={zoomOut} onWheel={wheel((d) => (d < 0 ? zoomIn() : zoomOut()))}><ArrowUp /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" disabled={!q} title="Previous next to it" aria-label="Previous next to it" onClick={() => sibling(-1)} onWheel={wheel(sibling)}><ArrowLeft /></button>
+              <button className="btn btn-ghost btn-sm btn-icon" disabled={!q} title="Next one next to it" aria-label="Next one next to it" onClick={() => sibling(1)} onWheel={wheel(sibling)}><ArrowRight /></button>
+            </span>
+            <SearchField value={view.valueQuery} onChange={(valueQuery) => setView({ valueQuery })} label="Value" />
+            <button ref={filterMenu.anchorRef} className={`btn btn-secondary btn-icon${view.off.length || view.shape !== 'all' || view.depth !== null ? ' active' : ''}`} onClick={filterMenu.toggle}
+              title="Filter by type and depth" aria-label="Filter by type and depth" aria-haspopup="menu" aria-expanded={!!filterMenu.at}><SlidersHorizontal /></button>
+            {filtering && <button className="btn btn-ghost btn-sm" onClick={reset}>Reset</button>}
           </div>
 
-          <div className="section" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div className="tree" style={{ maxHeight: '55vh', overflow: 'auto' }}>
-              {tree ? <TreeNode node={tree} name="$" ctx={ctx} /> : <p className="text-secondary">No matching values.</p>}
-            </div>
-            <div className="tree" style={{ maxHeight: '55vh', overflow: 'auto' }}>
-              <div className="tree-row muted" style={{ ...LIST_GRID, position: 'sticky', top: 0, background: 'var(--surface)' }}><span>Path</span><span>Type</span><span>Value</span></div>
-              {rows.map((r) => <ListRow key={keyOf(r.path)} row={r} ctx={ctx} />)}
-              {rows.length === 0 && <p className="text-secondary">No matching values.</p>}
-            </div>
-          </div>
+          <div className="duo-frame">
+            <div className="duo wide-list">
+              <section className="pane" aria-label="File">
+                <div className="pane-head">
+                  <Segmented label="Show as" options={VIEWS} value={layout} onChange={setLayout} />
+                  <span className="text-secondary">{rows.length} of {nodes.length}</span>
+                  {layout === 'tree' && (
+                    <div className="pane-end">
+                      <button className="btn btn-ghost btn-sm btn-icon" title="Expand all" aria-label="Expand all" onClick={() => setSignal((x) => ({ n: x.n + 1, open: true }))}><ChevronsUpDown /></button>
+                      <button className="btn btn-ghost btn-sm btn-icon" title="Collapse all" aria-label="Collapse all" onClick={() => setSignal((x) => ({ n: x.n + 1, open: false }))}><ChevronsDownUp /></button>
+                    </div>
+                  )}
+                </div>
+                <div className="pane-scroll tree json-tree">
+                  {rows.length === 0 && <span className="text-secondary">No matches</span>}
+                  {layout === 'tree' && tree && <TreeNode node={tree} name="$" ctx={ctx} />}
+                  {layout === 'list' && rows.map((r) => <ListRow key={keyOf(r.path)} row={r} ctx={ctx} />)}
+                </div>
+              </section>
 
-          <div className="section">
-            <div className="flex gap-12 items-center" style={{ marginBottom: 8 }}>
-              <strong>Form</strong>
-              <label className="flex gap-6 items-center muted" title="Show each field as a compact name above its editor">
-                <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} />
-                Compact
-              </label>
-              {pins.length > 0 && (
-                <button className="btn btn-secondary btn-sm" onClick={() => savePins([])} disabled={busy}>Clear form</button>
-              )}
+              <div className="pane-stack">
+                <section className="pane" aria-label="Selected value">
+                  <div className="pane-head">
+                    <h2 className="tree-label" title={selected ? labelOf(selected) : undefined}>{selected ? labelOf(selected) : 'Value'}</h2>
+                    {selected && selValue !== undefined && (
+                      <>
+                        <span className="tag">{typeOf(selValue)}</span>
+                        <div className="pane-end">
+                          <button className="btn btn-ghost btn-sm btn-icon" title="Copy the value" aria-label="Copy the value" onClick={() => copy(textOf(selValue), 'Value')}><Copy /></button>
+                          {isLeaf && pins && (
+                            <button className="btn btn-ghost btn-sm btn-icon" disabled={busy} onClick={() => togglePin(selected)}
+                              title={pinned(selected) ? 'Remove from form' : 'Add to form'} aria-label={pinned(selected) ? 'Remove from form' : 'Add to form'}>
+                              {pinned(selected) ? <PinOff /> : <Pin />}
+                            </button>
+                          )}
+                          {isLeaf && <button className="btn btn-ghost btn-sm btn-icon" title="Edit" aria-label="Edit" onClick={() => ctx.openValue(selected)}><Pencil /></button>}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <div className="pane-scroll">
+                    {selected && selValue !== undefined ? <pre className="pre">{textOf(selValue)}</pre> : <span className="text-secondary">Nothing selected</span>}
+                  </div>
+                </section>
+
+                <section className="pane" aria-label="Form">
+                  <div className="pane-head">
+                    <h2>Form<span className="panel-count">{pins?.length || ''}</span></h2>
+                    <Info>The values you change often. Select a value and pin it to add it here.</Info>
+                    {pins?.length > 0 && <div className="pane-end"><button className="btn btn-ghost btn-sm" onClick={clearForm} disabled={busy}>Clear</button></div>}
+                  </div>
+                  <div className="pane-scroll lines one">
+                    <ErrorText message={pinsError} onRetry={() => setAttempt((n) => n + 1)} />
+                    {pins?.length === 0 && <span className="text-secondary">Empty</span>}
+                    {pins?.map((p) => {
+                      const value = leafAt(p.path)
+                      if (value === undefined || isContainer(value)) {
+                        // Still in the form, so it must be possible to see it and take it out.
+                        return (
+                          <div key={keyOf(p.path)} className="line" data-item>
+                            <span className="row-text"><div title={labelOf(p.path)}>{p.name || labelOf(p.path)}</div></span>
+                            <span className="line-note">Not in the file</span>
+                            <ItemMenu item={{ kind: 'jsonField', id: keyOf(p.path), title: p.name }} deleteLabel="Remove from form" onDelete={() => togglePin(p.path)} />
+                          </div>
+                        )
+                      }
+                      return <FormField key={keyOf(p.path)} pin={p} value={value} ctx={ctx} onPatch={(patch) => patchPin(p.path, patch)} onRemove={() => togglePin(p.path)} />
+                    })}
+                  </div>
+                </section>
+              </div>
             </div>
-            {pins.length === 0 && (
-              <p className="text-secondary">Right-click a tree or list item and choose &quot;Add to form&quot;.</p>
-            )}
-            {pins.map((p) => {
-              const value = leafAt(p.path)
-              if (value === undefined || isContainer(value)) return null
-              return (
-                <FormField key={keyOf(p.path)} pin={p} value={value} ctx={ctx} compact={compact}
-                  onPatch={(patch) => patchPin(p.path, patch)} onRemove={() => togglePin(p.path)} busy={busy} />
-              )
-            })}
           </div>
         </>
       )}
 
-      {menu && (
-        <div className="card" style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 50, padding: 4 }}>
-          {!isContainer(leafAt(menu.path)) && (
-            <button className="btn btn-ghost btn-sm" onClick={() => togglePin(menu.path)} disabled={busy}>
-              {pinned(menu.path) ? <PinOff /> : <Pin />}
-              {pinned(menu.path) ? 'Remove from form' : 'Add to form'}
-            </button>
-          )}
-        </div>
+      {rowMenu.at && selected && selValue !== undefined && (
+        <MenuPopup at={rowMenu.at} onClose={rowMenu.close}>
+          {[
+            { label: isLeaf ? 'Edit...' : 'View...', onClick: () => ctx.openValue(selected) },
+            isLeaf && pins && { label: pinned(selected) ? 'Remove from form' : 'Add to form', onClick: () => togglePin(selected), disabled: busy },
+            { label: 'Show only this', onClick: () => setView({ query: labelOf(selected) }) },
+            { label: 'Copy path', onClick: () => copy(labelOf(selected), 'Path') },
+            { label: 'Copy value', onClick: () => copy(textOf(selValue), 'Value') },
+          ].filter(Boolean).map((a) => (
+            <button key={a.label} role="menuitem" className="menu-item" disabled={a.disabled} onClick={() => { rowMenu.close(); a.onClick() }}>{a.label}</button>
+          ))}
+        </MenuPopup>
+      )}
+
+      {filterMenu.at && (
+        <MenuPopup at={filterMenu.at} onClose={filterMenu.close}>
+          <div className="filter-box">
+            <Segmented label="Show" options={SHAPES} value={view.shape} onChange={(shape) => setView({ shape })} />
+            <div className="chips">
+              {ALL_TYPES.map((t) => (
+                <button key={t} type="button" className="chip" aria-pressed={!view.off.includes(t)} title="Double-click shows only this type"
+                  onClick={() => toggleType(t)} onDoubleClick={() => setView({ off: ALL_TYPES.filter((x) => x !== t) })}>{t}</button>
+              ))}
+            </div>
+            <label className="input-row">Depth
+              <input className="grow" type="range" min={0} max={maxDepth} value={depth} onChange={(e) => setDepth(Number(e.target.value))} onWheel={(e) => setDepth(depth + (e.deltaY < 0 ? 1 : -1))} />
+              <span className="num">{view.depth === null ? 'All' : depth}</span>
+            </label>
+          </div>
+        </MenuPopup>
+      )}
+
+      {picking && (
+        <OpenFileDialog title="Open a JSON file" browse={jsonApi.browse} initialPath={folderOf(active)} busy={busy} onPick={add} onClose={() => setPicking(false)} />
       )}
 
       {valueDialog && (
         <Dialog
           title={labelOf(valueDialog.path)}
+          guard
           onClose={() => setValueDialog(null)}
           footer={(
             <>
@@ -690,12 +640,11 @@ export default function JsonViewer() {
             </>
           )}
         >
-          <textarea className="input" style={{ width: '100%', minHeight: '50vh', fontFamily: 'monospace' }}
+          <textarea className="mono json-text" aria-label="Value"
             readOnly={valueDialog.container} value={valueDialog.text}
             onChange={(e) => setValueDialog({ ...valueDialog, text: e.target.value })} />
         </Dialog>
       )}
-      </PageShell>
-    </div>
+    </PageShell>
   )
 }

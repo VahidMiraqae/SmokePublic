@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pause, Pencil, Play, Plus, RefreshCw, Square, Trash2, X } from 'lucide-react'
+import { ArrowRight, FolderSync, Pause, Play, Plus, Square, X } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
-import ListRow from '../components/ListRow.jsx'
-import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
+import EmptyState from '../components/EmptyState.jsx'
 import ErrorText from '../components/ErrorText.jsx'
 import DirectoryPicker from '../components/DirectoryPicker.jsx'
+import Field from '../components/Field.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
+import Segmented from '../components/Segmented.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { filesApi } from '../api.js'
 import { askConfirm } from '../lib/confirm.js'
-import Field from '../components/Field.jsx'
+import { clickable } from '../lib/clickable.js'
 
 // File plans: a named list of copy and move steps that run one after another. The use it was built for is a big
 // folder going out to an external drive and something else coming in when that is finished, so the run shows where
@@ -20,7 +23,6 @@ import Field from '../components/Field.jsx'
 const BUSY = new Set(['running', 'paused'])
 
 const STATE_LABEL = {
-  idle: 'Not running',
   running: 'Running',
   paused: 'Paused',
   done: 'Finished',
@@ -28,6 +30,8 @@ const STATE_LABEL = {
   cancelled: 'Cancelled',
 }
 
+const STATE_TONE = { running: 'blue', paused: 'amber', done: 'green', failed: 'red', cancelled: 'amber' }
+const MODES = [{ value: 'copy', label: 'Copy' }, { value: 'move', label: 'Move' }]
 const STEP_LABEL = { pending: 'Waiting', running: 'Working', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
 
 function bytes(value) {
@@ -72,7 +76,8 @@ export default function Files() {
   const [current, setCurrent] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState('')
-  const [editing, setEditing] = useState(null)
+  const [editing, setEditing] = useState(null) // { id, name, steps } of the plan in the form
+  const [touched, setTouched] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -96,25 +101,26 @@ export default function Files() {
     const body = { name: editing.name, steps: editing.steps.map(({ source, destination, mode, overwrite, id }) => ({ id, source, destination, mode, overwrite })) }
     const saved = editing.id ? await filesApi.update(editing.id, body) : await filesApi.save(body)
     setEditing(null)
+    setTouched(false)
     setSelected(saved.plan.id)
     await load()
-    toast('Plan saved.', 'success')
+    toast('Plan saved', 'success')
   })
 
   const remove = async (target) => {
-    if (!(await askConfirm(`Delete "${target.name}"? The files it moves are not touched.`, { action: 'Delete' }))) return
+    if (!(await askConfirm(`Delete "${target.name}"? Its files are not touched.`, { action: 'Delete plan' }))) return
     run(async () => {
       await filesApi.remove(target.id)
       if (selected === target.id) setSelected('')
       await load()
-    }, { onSuccess: () => toast('Plan deleted.', 'success') })
+    }, { onSuccess: () => toast('Plan deleted', 'success') })
   }
 
   const start = (target) => run(async () => {
     const started = await filesApi.start(target.id)
     setCurrent(started.run)
     await load()
-    toast(`"${target.name}" started.`, 'success')
+    toast(`"${target.name}" started`, 'success')
   })
 
   const act = (action, label) => run(async () => {
@@ -123,231 +129,171 @@ export default function Files() {
     toast(label, 'success')
   })
 
-  const stepRow = (step, index) => (
-    <div key={step.key ?? step.id ?? index} className="file-step">
-      <div className="flex gap-8 items-center" style={{ marginBottom: 8 }}>
-        <select
-          className="input"
-          style={{ width: 110 }}
-          value={step.mode}
-          onChange={(e) => setEditing({ ...editing, steps: editing.steps.map((s, i) => (i === index ? { ...s, mode: e.target.value } : s)) })}
-        >
-          <option value="copy">Copy</option>
-          <option value="move">Move</option>
-        </select>
-        <span className="text-secondary" style={{ fontSize: 12 }}>{STEP_LABEL[step.state] ?? ''}</span>
-        <button
-          className="btn btn-ghost btn-sm btn-icon"
-          title="Remove this step"
-          disabled={editing.steps.length === 1}
-          onClick={() => setEditing({ ...editing, steps: editing.steps.filter((_, i) => i !== index) })}
-        >
-          <Trash2 />
-        </button>
-      </div>
-      <div className="field">
-        <label>From</label>
-        <DirectoryPicker value={step.source} placeholder="C:\Users\…\Videos"
-          onChange={(value) => setEditing({ ...editing, steps: editing.steps.map((s, i) => (i === index ? { ...s, source: value } : s)) })} />
-      </div>
-      <div className="field">
-        <label>To</label>
-        <DirectoryPicker value={step.destination} placeholder="E:\Backup\Videos"
-          onChange={(value) => setEditing({ ...editing, steps: editing.steps.map((s, i) => (i === index ? { ...s, destination: value } : s)) })} />
-      </div>
-      <label className="flex gap-6 items-center" style={{ fontSize: 13 }}>
-        <input
-          type="checkbox"
-          checked={!!step.overwrite}
-          onChange={(e) => setEditing({ ...editing, steps: editing.steps.map((s, i) => (i === index ? { ...s, overwrite: e.target.checked } : s)) })}
-        />
-        Replace a file that is already there
-      </label>
-    </div>
-  )
-
-  // Where the run has got to: the step being worked on, its share of the bytes, and what it costs so far.
-  const runBlock = (
-    <div className="file-run">
-      <div className="flex gap-8 items-center">
-        <strong>{STATE_LABEL[current?.state] ?? current?.state}</strong>
-        {current?.planName && <span className="text-secondary">{current.planName}</span>}
-        {running && current?.pauseRequested && <span className="text-secondary">stopping after this file…</span>}
-        <span style={{ flex: 1 }} />
-        {running && !current?.pauseRequested && (
-          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act('pause', 'Stopping after this file.')}>
-            <Pause /> Pause
-          </button>
-        )}
-        {running && current?.pauseRequested && (
-          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('resume', 'Running again.')}>
-            <Play /> Resume
-          </button>
-        )}
-        {running && (
-          <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => act('cancel', 'Run cancelled.')}>
-            <Square /> Cancel
-          </button>
-        )}
-      </div>
-
-      {current?.state === 'idle' && <p className="text-secondary">Nothing is running. Start a plan to copy or move its files.</p>}
-
-      {current && current.state !== 'idle' && (
-        <>
-          <p className="text-secondary" style={{ fontSize: 13, margin: '8px 0 0' }}>
-            Step {Math.max(current.stepIndex, 0) + 1} of {current.stepCount} · {current.filesDone}
-            {current.filesTotal ? ` of ${current.filesTotal}` : ''} files
-            {current.bytesTotal ? ` · ${bytes(current.bytesDone)} of ${bytes(current.bytesTotal)}` : ''}
-            {current.bytesPerSecond > 0 ? ` · ${bytes(current.bytesPerSecond)}/s` : ''}
-            {current.etaSeconds ? ` · ${duration(current.etaSeconds)} left` : ''}
-            {current.skipped ? ` · ${current.skipped} already there` : ''}
-          </p>
-
-          {current.currentFile && (
-            <p style={{ fontSize: 12, margin: '4px 0 0', wordBreak: 'break-all' }} className="text-secondary">{current.currentFile}</p>
-          )}
-
-          {current.error && (
-            <p className="text-error" style={{ fontSize: 13, marginTop: 8 }}>
-              {current.error}
-              {current.failedPath ? ` (${current.failedPath})` : ''}
-              {' '}The run stopped here; the steps after it did not run.
-            </p>
-          )}
-
-          <div style={{ marginTop: 10 }}>
-            {current.steps.map((step, i) => (
-              <div key={step.id ?? i} style={{ marginBottom: 10 }}>
-                <div className="flex gap-8 items-center" style={{ fontSize: 12 }}>
-                  <span className="text-secondary" style={{ minWidth: 52 }}>{STEP_LABEL[step.state] ?? step.state}</span>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.source}>
-                    {step.source}
-                  </span>
-                  <span className="text-secondary">→</span>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.destination}>
-                    {step.destination}
-                  </span>
-                  <span style={{ flex: 1 }} />
-                  <span className="text-secondary" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {step.filesDone}{step.filesTotal ? `/${step.filesTotal}` : ''}
-                    {step.bytesTotal ? ` · ${bytes(step.bytesDone)} of ${bytes(step.bytesTotal)}` : ''}
-                  </span>
-                </div>
-                {share(step) !== null && (
-                  <div className="upload-bar" style={{ margin: '4px 0 0' }}>
-                    <div style={{ width: `${share(step)}%` }} />
-                  </div>
-                )}
-                {step.note && <p className="text-secondary" style={{ fontSize: 12, margin: '2px 0 0' }}>{step.note}</p>}
-                {step.error && <p className="text-error" style={{ fontSize: 12, margin: '2px 0 0' }}>{step.error}</p>}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  )
-
-  if (plans === null) {
-    return loadError
-      ? <PageShell title="File plans"><ErrorText message={loadError} /></PageShell>
-      : <Loading label="file plans" />
+  const change = (patch) => { setTouched(true); setEditing((e) => ({ ...e, ...patch })) }
+  const changeStep = (index, patch) => { setTouched(true); setEditing((e) => ({ ...e, steps: e.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) })) }
+  // Leaving the form for another plan asks first when something was typed.
+  const leave = async (then) => {
+    if (editing && touched && !(await askConfirm('Discard the changes to this plan?', { action: 'Discard' }))) return
+    setEditing(null)
+    setTouched(false)
+    then?.()
   }
+  const edit = (target) => leave(() => setEditing(draftPlan(target)))
+
+  if (plans === null) return <PagePending title="File plans" label="the file plans" error={loadError} onRetry={load} />
+
+  const finished = current && !running && current.state !== 'idle'
 
   return (
     <PageShell
       title="File plans"
-      subtitle="Copy or move files and folders in the order you choose, and start the whole plan. A run can be paused, cancelled and started again: a file already at its destination is left alone, and a move that was interrupted finishes by taking its source away."
-      actions={<>
-        <button className="btn btn-primary" disabled={busy || !!editing} onClick={() => setEditing(draftPlan(null))}>
-          <Plus /> New plan
-        </button>
-        <button className="btn btn-ghost" disabled={busy} onClick={load}><RefreshCw /> Refresh</button>
-      </>}
+      fill
+      subtitle="Copies or moves files and folders in the order you choose. A run can be paused, cancelled and started again: a file already at its destination is left alone, and a move that was interrupted finishes by taking its source away."
+      actions={<button className="btn btn-secondary" disabled={busy} onClick={() => edit(null)}><Plus /> New plan</button>}
     >
-      <ErrorText message={loadError} />
-
-      <div className="file-layout">
-        <div className="list">
-          {plans.map((p) => (
-            <ListRow
-              key={p.id}
-              selected={p.id === plan?.id && !editing}
-              onClick={() => { setSelected(p.id); setEditing(null) }}
-              leading={
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                  <div className="text-secondary" style={{ fontSize: 12 }}>
-                    {p.steps.length} step{p.steps.length === 1 ? '' : 's'} ·{' '}
-                    {p.steps.filter((s) => s.mode === 'move').length} move{p.steps.filter((s) => s.mode === 'move').length === 1 ? '' : 's'}
-                  </div>
+      <ErrorText message={loadError} prefix="Not up to date: " className="mb-16" onRetry={load} />
+      <div className="duo-frame">
+        <div className="duo">
+          <section className="pane" aria-label="Plans">
+            <div className="pane-head"><h2>Plans<span className="panel-count">{plans.length || ''}</span></h2></div>
+            <div className="pane-scroll lines one">
+              {plans.length === 0 && <span className="text-secondary">None</span>}
+              {plans.map((p) => (
+                <div key={p.id} data-item className={`line clickable${p.id === (editing ? editing.id : plan?.id) ? ' selected' : ''}`}
+                  {...clickable(() => leave(() => setSelected(p.id)))}>
+                  <span className="row-text"><div title={p.name}>{p.name}</div></span>
+                  {running && current.planName === p.name && <span className="status-line blue">{STATE_LABEL[current.state]}</span>}
+                  <span className="line-note">{p.steps.length} step{p.steps.length === 1 ? '' : 's'}</span>
+                  <ItemMenu item={{ kind: 'filePlan', id: p.id, title: p.name }} onDelete={busy || running ? undefined : () => remove(p)}
+                    extra={[{ label: 'Edit', onClick: () => edit(p), disabled: busy || running }]} />
                 </div>
-              }
-              actionsAlways
-              actions={<>
-                <button className="btn btn-ghost btn-sm btn-icon" disabled={busy || running || !!editing}
-                  title="Start this plan" onClick={() => start(p)}><Play /></button>
-                <button className="btn btn-ghost btn-sm btn-icon" disabled={busy || running}
-                  title="Edit this plan" onClick={() => setEditing(draftPlan(p))}><Pencil /></button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" disabled={busy || running}
-                  title="Delete this plan" onClick={() => remove(p)}><Trash2 /></button>
-              </>}
-            />
-          ))}
-          {plans.length === 0 && <p className="text-secondary">No plans yet. Make one to copy or move a folder.</p>}
-        </div>
+              ))}
+            </div>
+          </section>
 
-        <div style={{ minWidth: 0 }}>
-          {editing ? (
-            <>
-              <Field label="Plan name">
-                <input className="input" autoFocus value={editing.name} placeholder="Big folder to the drive"
-                  onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-              </Field>
-              {editing.steps.map(stepRow)}
-              <div className="flex gap-8 items-center" style={{ marginTop: 12 }}>
-                <button className="btn btn-secondary btn-sm" onClick={() => setEditing({ ...editing, steps: [...editing.steps, draftStep()] })}>
-                  <Plus /> Add step
-                </button>
-                <span style={{ flex: 1 }} />
-                <button className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}><X /> Discard</button>
-                <button className="btn btn-primary btn-sm" disabled={busy || !editing.name.trim() || !editing.steps.every((s) => s.source.trim() && s.destination.trim())}
-                  onClick={save}>Save plan</button>
-              </div>
-            </>
-          ) : (
-            <>
-              {runBlock}
-              {plan ? (
-                <div style={{ marginTop: 16 }}>
-                  {plan.steps.map((step, i) => (
-                    <div key={step.id ?? i} className="file-step">
-                      <div className="flex gap-8 items-center" style={{ fontSize: 13 }}>
-                        <span className="text-secondary" style={{ minWidth: 44 }}>{step.mode === 'move' ? 'Move' : 'Copy'}</span>
-                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.source}>{step.source}</span>
-                        <span className="text-secondary">→</span>
-                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.destination}>{step.destination}</span>
-                        {step.overwrite && <span className="text-secondary" style={{ fontSize: 12 }}>overwrite</span>}
+          <div className="files-main">
+            {(running || finished) && (
+              <Run current={current} running={running} busy={busy} act={act} />
+            )}
+            {editing ? (
+              <section className="pane" aria-label="Edit plan">
+                <div className="pane-head">
+                  <input className="pane-name" autoFocus value={editing.name} placeholder="Name of the plan" aria-label="Name of the plan" onChange={(e) => change({ name: e.target.value })} />
+                  <button className="btn btn-ghost btn-sm" onClick={() => leave()}>Cancel</button>
+                  <button className="btn btn-primary btn-sm" disabled={busy || !editing.name.trim() || !editing.steps.every((s) => s.source.trim() && s.destination.trim())} onClick={save}>Save</button>
+                </div>
+                <div className="pane-body scrolls">
+                  {editing.steps.map((step, i) => (
+                    <div key={step.key} className="form-part">
+                      <div className="form-part-head">
+                        <span className="input-row"><strong>{i + 1}</strong> <Segmented label={`Step ${i + 1}`} options={MODES} value={step.mode} onChange={(mode) => changeStep(i, { mode })} /></span>
+                        <button className="btn btn-ghost btn-sm btn-icon" title="Remove this step" aria-label={`Remove step ${i + 1}`} disabled={editing.steps.length === 1}
+                          onClick={() => change({ steps: editing.steps.filter((_, k) => k !== i) })}><X /></button>
+                      </div>
+                      <div className="form-grid">
+                        <Field label="From"><DirectoryPicker value={step.source} placeholder="File or folder" onChange={(source) => changeStep(i, { source })} /></Field>
+                        <Field label="To"><DirectoryPicker value={step.destination} placeholder="Folder" onChange={(destination) => changeStep(i, { destination })} /></Field>
+                      </div>
+                      <div className="form-checks">
+                        <label><input type="checkbox" checked={!!step.overwrite} onChange={(e) => changeStep(i, { overwrite: e.target.checked })} /> Replace files that are already there</label>
                       </div>
                     </div>
                   ))}
-                  <div className="flex gap-8 items-center" style={{ marginTop: 12 }}>
-                    <button className="btn btn-primary" disabled={busy || running} onClick={() => start(plan)}>
-                      <Play /> {current?.state === 'done' || current?.state === 'failed' || current?.state === 'cancelled' ? 'Run again' : 'Start'}
-                    </button>
-                    <button className="btn btn-secondary" disabled={busy || running} onClick={() => setEditing(draftPlan(plan))}>
-                      <Pencil /> Edit
-                    </button>
-                  </div>
+                  <div><button className="btn btn-secondary btn-sm" onClick={() => change({ steps: [...editing.steps, draftStep()] })}><Plus /> Add step</button></div>
                 </div>
-              ) : (
-                <p className="text-secondary" style={{ marginTop: 16 }}>No plan selected.</p>
-              )}
-            </>
-          )}
+              </section>
+            ) : (
+              <section className="pane" aria-label="Plan">
+                {plan ? (
+                  <>
+                    <div className="pane-head">
+                      <h2>{plan.name}</h2>
+                      <div className="pane-end">
+                        <button className="btn btn-ghost btn-sm" disabled={busy || running} onClick={() => edit(plan)}>Edit</button>
+                        <button className="btn btn-primary btn-sm" disabled={busy || running} title={running ? 'A plan is running' : undefined} onClick={() => start(plan)}><Play /> Start</button>
+                      </div>
+                    </div>
+                    <div className="pane-scroll">
+                      <div className="panel-list">
+                        {plan.steps.map((step, i) => (
+                          <div key={step.id ?? i} className="panel-item">
+                            <span className="tag">{step.mode === 'move' ? 'Move' : 'Copy'}</span>
+                            <Route step={step} />
+                            {step.overwrite && <span className="status-line amber" title="A file that is already there is replaced">Replaces</span>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <EmptyState icon={FolderSync} title="No plans yet" action={<button className="btn btn-primary" onClick={() => edit(null)}><Plus /> New plan</button>}>
+                    A plan copies or moves files and folders, one step after another.
+                  </EmptyState>
+                )}
+              </section>
+            )}
+          </div>
         </div>
       </div>
     </PageShell>
+  )
+}
+
+const Route = ({ step }) => (
+  <span className="file-route">
+    <span title={step.source}>{step.source}</span>
+    <ArrowRight className="line-icon" aria-label="to" />
+    <span title={step.destination}>{step.destination}</span>
+  </span>
+)
+
+// Where the run has got to: the step being worked on, its share of the bytes, and what it costs so far.
+function Run({ current, running, busy, act }) {
+  const facts = [
+    ['Step', `${Math.max(current.stepIndex, 0) + 1} of ${current.stepCount}`],
+    ['Files', `${current.filesDone}${current.filesTotal ? ` of ${current.filesTotal}` : ''}`],
+    current.bytesTotal && ['Size', `${bytes(current.bytesDone)} of ${bytes(current.bytesTotal)}`],
+    current.bytesPerSecond > 0 && ['Speed', `${bytes(current.bytesPerSecond)}/s`],
+    current.etaSeconds && ['Left', duration(current.etaSeconds)],
+    current.skipped && ['Already there', current.skipped],
+  ].filter(Boolean)
+  return (
+    <section className="pane" aria-label="Run">
+      <div className="pane-head">
+        <h2>{current.planName || 'Run'}</h2>
+        <span className={`status-line ${STATE_TONE[current.state] ?? ''}`} role="status">
+          {running && current.pauseRequested && current.state !== 'paused' ? 'Stops after this file' : STATE_LABEL[current.state] ?? current.state}
+        </span>
+        {running && (
+          <div className="pane-end">
+            {current.pauseRequested
+              ? <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act('resume', 'Running again')}><Play /> Resume</button>
+              : <button className="btn btn-secondary btn-sm" title="Stops after the file it is at" disabled={busy} onClick={() => act('pause', 'Stopping after this file')}><Pause /> Pause</button>}
+            <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => act('cancel', 'Run cancelled')}><Square /> Cancel</button>
+          </div>
+        )}
+      </div>
+      <div className="pane-body scrolls">
+        <dl className="facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {current.currentFile && <div className="hint mono file-now">{current.currentFile}</div>}
+        <ErrorText message={current.error && `${current.error}${current.failedPath ? ` (${current.failedPath})` : ''} The run stopped here; the steps after it did not run.`} />
+        <div className="panel-list">
+          {current.steps.map((step, i) => (
+            <div key={step.id ?? i} className="file-step">
+              <div className="panel-item">
+                <span className={`status-line ${STATE_TONE[step.state] ?? ''}`}>{STEP_LABEL[step.state] ?? step.state}</span>
+                <Route step={step} />
+                <span className="line-note nums">
+                  {step.filesDone}{step.filesTotal ? `/${step.filesTotal}` : ''} files{step.bytesTotal ? ` · ${bytes(step.bytesDone)} of ${bytes(step.bytesTotal)}` : ''}
+                </span>
+              </div>
+              {share(step) !== null && <div className="upload-bar"><div style={{ width: `${share(step)}%` }} /></div>}
+              {step.note && <div className="hint">{step.note}</div>}
+              <ErrorText message={step.error} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   )
 }

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Smoke.AiGateway.Models;
 
 /// <summary>
-/// One snapshot of the AI gateway, exactly as the server helper (ai-who-snap.py) prints it:
+/// One snapshot of the AI gateway, exactly as the server helper (the snapshot script) prints it:
 /// strata /metrics and /v1/status, the HAProxy stats socket, today's request log tail,
 /// the open connections, the monitor CSV tails, the service states and the client map.
 /// Read-only: taking a snapshot sends no model request, so it never takes a slot.

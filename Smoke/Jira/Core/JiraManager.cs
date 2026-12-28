@@ -195,6 +195,14 @@ public class JiraManager : IDisposable
     public async Task<JiraIssue?> GetIssueAsync(string key, params string[] fields) =>
         _caller is { IsOk: true } caller ? await caller.GetIssueAsync(key, fields) : null;
 
+    /// <summary>The first issues any query finds. Leaves the page's own search alone.</summary>
+    public async Task<IReadOnlyList<JiraIssue>> SearchAsync(string jql, int max, params string[] fields)
+    {
+        if (_caller is not { IsOk: true } caller) return [];
+        var found = await caller.Call(a => a.Search, new SearchRequest { Jql = jql, Fields = fields, MaxResults = max });
+        return found.IsOk && found.Issues is not null ? found.Issues : throw new InvalidOperationException($"Jira search failed: {found.ErrorText()}");
+    }
+
     /// <summary>Adds a comment to an issue; returns why it was not added, or null when it was.</summary>
     public async Task<string?> AddCommentAsync(string key, string text) =>
         _caller is { IsOk: true } caller ? await caller.AddCommentAsync(key, text) : "Log in on the Jira page first.";

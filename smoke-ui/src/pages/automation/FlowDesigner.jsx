@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Copy, GitBranch, Play, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, Play, Plus } from 'lucide-react'
 import { managerApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import PagePending from '../../components/PagePending.jsx'
-import ResizablePage from '../../components/ResizablePage.jsx'
 import PageShell from '../../components/PageShell.jsx'
+import Panel from '../../components/Panel.jsx'
+import ItemMenu from '../../components/ItemMenu.jsx'
+import Info from '../../components/Info.jsx'
 import { useAsyncEffect } from '../../lib/useAsyncEffect.js'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import { formatDuration } from '../../lib/duration.js'
@@ -25,13 +27,11 @@ import {
 } from '../../lib/flow.js'
 import { askConfirm } from '../../lib/confirm.js'
 import Field from '../../components/Field.jsx'
+import { resultLabel } from './results.js'
 
 const BLANK = { name: '', description: '', enabled: true }
 
 const RESULT_LABELS = { success: 'Succeeded', failed: 'Failed', skipped: 'Skipped', pending: 'Not reached' }
-
-// Session verdicts use the backend's own words; the Sessions and Jobs pages label them the same way.
-const SESSION_LABELS = { Success: 'Succeeded', Failure: 'Failed', Interrupted: 'Interrupted', Running: 'Running' }
 
 const POLL_INTERVAL_MS = 1500
 const POLL_ATTEMPTS = 80
@@ -222,7 +222,7 @@ export default function FlowDesigner() {
         setRunResult(summary)
         if (summary?.failed) toast('Workflow failed', 'error')
         else if (summary?.failedCount > 0) toast(`Workflow finished with ${summary.failedCount} failed step${summary.failedCount === 1 ? '' : 's'}`, 'error')
-        else if (summary?.pendingCount > 0) toast('Workflow is still running - follow it on the Sessions tab')
+        else if (summary?.pendingCount > 0) toast('Workflow is still running - follow it under Runs')
         else if (summary?.ok) toast('Workflow finished')
       },
       onError: (e) => toast(`Could not run the workflow: ${e?.message || 'unknown error'}`, 'error'),
@@ -237,85 +237,38 @@ export default function FlowDesigner() {
   if (!loaded) return <PagePending title="Edit workflow" label="this workflow" error={loadError?.message} onRetry={() => { setLoadError(null); setAttempt((n) => n + 1) }} />
 
   return (
-    <ResizablePage storageKey="pages.width.flowDesigner" defaultWidth={760}>
-      <PageShell
-        title={isNew ? 'New workflow' : `Edit workflow: ${meta.name || 'Untitled'}`}
-        subtitle="Steps run in order. A step that runs with the one above it is a parallel branch."
-        actions={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={close}>Close</button>
-            <button type="button" className="btn btn-secondary" onClick={() => save()} disabled={saving}>Save</button>
-            <button type="button" className="btn btn-primary" onClick={start} disabled={saving || running}>
-              <Play /> {running ? 'Starting…' : 'Save and start'}
-            </button>
-          </>
-        }
-      >
-        <div className="form-section">
-          <div className="section-title">General</div>
-          <div className="form-grid">
-            <Field label="Name">
-              <input
-                value={meta.name}
-                onChange={(e) => setMetaField('name', e.target.value)}
-                placeholder="Nightly release flow"
-              />
-            </Field>
-            <Field label="Description">
-              <input
-                value={meta.description}
-                onChange={(e) => setMetaField('description', e.target.value)}
-                placeholder="What this flow does"
-              />
-            </Field>
-          </div>
-          <div className="form-checks">
-            <label title="Only decides whether the schedule and manual triggers fire it. The Play button runs the workflow whether it is enabled or not.">
-              <input
-                type="checkbox"
-                checked={meta.enabled}
-                onChange={(e) => setMetaField('enabled', e.target.checked)}
-              />
-              Enabled
-            </label>
-            {/* Manual runs ignore Enabled, so say so here rather than blocking the Play button. */}
-            <span className="hint">Enabled gates the triggers; Play always runs it</span>
-            <span className="text-secondary">
-              {flowLabel(flow)}
-              {dirty ? ' · unsaved changes' : ''}
-            </span>
-          </div>
-          {errors.length > 0 && (
-            <div className="text-error">
-              {/* Two steps can fail the same check, so the messages are not unique keys. */}
-              {errors.map((error, index) => (
-                <div key={`${error}-${index}`}>{error}</div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="form-section">
-          <div className="section-title">
-            <span>Steps</span>
-            <div className="flex gap-6">
-              <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAll}>
-                {allOpen ? 'Collapse all' : 'Expand all'}
+    <PageShell
+      title={isNew ? 'New workflow' : meta.name || 'Untitled'}
+      onBack={close}
+      status={[flowLabel(flow), dirty && 'Not saved'].filter(Boolean).join(' · ')}
+      actions={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={() => save()} disabled={saving}>Save</button>
+          <button type="button" className="btn btn-primary" onClick={start} disabled={saving || running}>
+            <Play /> {running ? 'Running…' : 'Save and start'}
+          </button>
+        </>
+      }
+    >
+      <div className="board wide">
+        <Panel title="Steps" info="Steps run in order. One that is set to run with the previous starts together with it, and both finish before the next step starts."
+          actions={
+            <>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={toggleAll} title={allOpen ? 'Collapse all' : 'Expand all'} aria-label={allOpen ? 'Collapse all' : 'Expand all'}>
+                {allOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
               </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addStep(true)} title="Runs at the same time as the step above it">
-                <GitBranch /> Parallel step
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => addStep(false)}>
-                <Plus /> Step
-              </button>
-            </div>
-          </div>
-
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => addStep(true)} title="Add a step that runs with the last one" aria-label="Add a step that runs with the last one"><GitBranch /></button>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => addStep(false)} title="Add step" aria-label="Add step"><Plus /></button>
+            </>
+          }>
+          {/* The canvas only ever writes Parallel groups, which is what it draws: a branch is a block
+              that starts with the step above it and finishes before the next one. The backend also has
+              Sequential groups, which start together but chain one after another inside the block, and
+              that shape needs its own control here, so the designer does not produce it. */}
           <div className="flow-canvas">
-            <div className="flow-endpoint">Start</div>
-            {flow.segments.map((segment) => (
+            {flow.segments.map((segment, index) => (
               <div key={segment.id} className="flow-segment">
-                <div className="flow-connector" />
+                {index > 0 && <div className="flow-connector" />}
                 {segment.parallel ? (
                   <div className="flow-branch">
                     <div className="flow-branch-label">
@@ -333,60 +286,59 @@ export default function FlowDesigner() {
                 )}
               </div>
             ))}
-            <div className="flow-connector" />
-            <div className="flow-endpoint">End</div>
           </div>
+        </Panel>
 
-          {/* The canvas only ever writes Parallel groups, which is what it draws: a branch is a block
-              that starts with the step above it and finishes before the next one. The backend also has
-              Sequential groups, which start together but chain one after another inside the block, and
-              that shape needs its own control here, so the designer does not produce it. */}
-          <div className="flow-note">
-            Flagged steps start with the one above and all finish before the next step starts.
-          </div>
+        <div className="stack">
+          <Panel title="General">
+            <div>
+              <div className="form-grid">
+                <Field label="Name">
+                  <input value={meta.name} onChange={(e) => setMetaField('name', e.target.value)} placeholder="e.g. Nightly release" />
+                </Field>
+                <Field label="Description">
+                  <input value={meta.description} onChange={(e) => setMetaField('description', e.target.value)} />
+                </Field>
+              </div>
+              <div className="form-checks">
+                <span className="field-head">
+                  <label><input type="checkbox" checked={meta.enabled} onChange={(e) => setMetaField('enabled', e.target.checked)} /> Enabled</label>
+                  <Info>Only decides whether triggers may start it. You can start it yourself either way.</Info>
+                </span>
+              </div>
+              {dirty && errors.length > 0 && (
+                <div className="text-error">
+                  {/* Two steps can fail the same check, so the messages are not unique keys. */}
+                  {errors.map((error, index) => <div key={`${error}-${index}`}>{error}</div>)}
+                </div>
+              )}
+            </div>
+          </Panel>
+          {runResult && <RunResult summary={runResult} onOpen={() => navigate(`/automation?tab=sessions&session=${runResult.sessionId}`)} />}
         </div>
-
-        {runResult && <RunResult summary={runResult} onOpen={() => navigate(`/automation?tab=sessions&session=${runResult.sessionId}`)} />}
-      </PageShell>
-    </ResizablePage>
+      </div>
+    </PageShell>
   )
 }
 
 function StepCard({ item, step, total, open, registerRef, onToggle, onField, onParallel, onMove, onDuplicate, onDelete }) {
   const isScript = step.type === TASK_TYPES.POWERSHELL_SCRIPT
   return (
-    <div ref={registerRef} className={`flow-step${open ? ' open' : ''}`}>
+    <div ref={registerRef} data-item className={`flow-step${open ? ' open' : ''}`}>
       <div className="flow-step-head">
         <span className="flow-step-number">{item.index + 1}</span>
-        <button type="button" className="flow-step-title" onClick={onToggle}>
+        <button type="button" className="flow-step-title" onClick={onToggle} aria-expanded={open}>
           <span>{item.label}</span>
           <ChevronDown className={open ? 'flip' : ''} />
         </button>
-        {step.parallel && <span className="flow-tag">with previous</span>}
-        <span className="flow-tag">{isScript ? 'script' : 'command'}</span>
-        <div className="row-actions always">
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon btn-sm"
-            onClick={() => onParallel(!step.parallel)}
-            disabled={item.index === 0}
-            title="Run at the same time as the step above it"
-          >
-            <GitBranch />
-          </button>
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => onMove('up')} disabled={item.index === 0} title="Move up">
-            <ChevronUp />
-          </button>
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => onMove('down')} disabled={item.index === total - 1} title="Move down">
-            <ChevronDown />
-          </button>
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onDuplicate} title="Duplicate">
-            <Copy />
-          </button>
-          <button type="button" className="btn btn-danger btn-icon btn-sm" onClick={onDelete} title="Remove step">
-            <Trash2 />
-          </button>
-        </div>
+        {isScript && <span className="tag">Script</span>}
+        <ItemMenu item={{ kind: 'step', id: step.id, title: item.label }} deleteLabel="Remove" onDelete={onDelete}
+          extra={[
+            { label: step.parallel ? 'Run after the previous' : 'Run with the previous', onClick: () => onParallel(!step.parallel), disabled: item.index === 0 },
+            { label: 'Move up', onClick: () => onMove('up'), disabled: item.index === 0 },
+            { label: 'Move down', onClick: () => onMove('down'), disabled: item.index === total - 1 },
+            { label: 'Duplicate', onClick: onDuplicate },
+          ]} />
       </div>
       {!open && <div className="flow-step-summary">{stepSummary(step)}</div>}
       {open && (
@@ -397,8 +349,8 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
             </Field>
             <Field label="Type">
               <select value={step.type} onChange={(e) => onField('type', e.target.value)}>
-                <option value={TASK_TYPES.RUN_COMMAND}>Run Command</option>
-                <option value={TASK_TYPES.POWERSHELL_SCRIPT}>Run PowerShell Script</option>
+                <option value={TASK_TYPES.RUN_COMMAND}>Command</option>
+                <option value={TASK_TYPES.POWERSHELL_SCRIPT}>PowerShell script</option>
               </select>
             </Field>
           </div>
@@ -407,7 +359,7 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
               <div className="form-grid">
                 <Field label="Script source">
                   <select value={step.scriptType} onChange={(e) => onField('scriptType', e.target.value)}>
-                    <option value={SCRIPT_TYPES.INLINE}>Inline</option>
+                    <option value={SCRIPT_TYPES.INLINE}>Typed here</option>
                     <option value={SCRIPT_TYPES.FILE}>File</option>
                   </select>
                 </Field>
@@ -424,6 +376,7 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
               {step.scriptType !== SCRIPT_TYPES.FILE && (
                 <Field label="Script">
                   <textarea
+                    className="mono"
                     rows={6}
                     value={step.script}
                     onChange={(e) => onField('script', e.target.value)}
@@ -435,6 +388,7 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
           ) : (
             <Field label="Command" hint="Runs as a command line: cmd /c <command>.">
               <textarea
+                className="mono"
                 rows={2}
                 value={step.command}
                 onChange={(e) => onField('command', e.target.value)}
@@ -485,9 +439,8 @@ function StepCard({ item, step, total, open, registerRef, onToggle, onField, onP
             </Field>
           </div>
           <div className="form-checks">
-            <label>
-              <input type="checkbox" checked={step.critical} onChange={(e) => onField('critical', e.target.checked)} />
-              Critical (stops the flow when it fails)
+            <label title="The workflow stops when this step fails">
+              <input type="checkbox" checked={step.critical} onChange={(e) => onField('critical', e.target.checked)} /> Critical
             </label>
           </div>
         </div>
@@ -504,38 +457,20 @@ function RunResult({ summary, onOpen }) {
   ].filter(Boolean)
 
   return (
-    <div className="section">
-      <div className="section-title">
-        <span className={summary.failed ? 'text-danger' : undefined}>
-          Last run: {SESSION_LABELS[summary.result] || summary.result || 'Finished'}
-        </span>
-        <div className="flex gap-6 items-center">
-          <span className="text-secondary">
-            {summary.rows.filter((row) => row.ok).length}/{summary.rows.length} steps
-            {counts.length > 0 ? ` · ${counts.join(' · ')}` : ''}
-          </span>
-          {summary.sessionId && (
-            // The Sessions tab opens the run named in ?session=, so this lands on the row
-            // for this run instead of a list where you have to find it.
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onOpen}
-              title="Open this run in the automation Sessions tab"
-            >
-              Open in Sessions
-            </button>
-          )}
-        </div>
+    <Panel title="Last run" actions={summary.sessionId && (
+      // The Runs tab opens the run named in ?session=, so this lands on this run instead of a list where you have to find it.
+      <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onOpen} title="Open under Runs" aria-label="Open under Runs"><ExternalLink /></button>
+    )}>
+      <div className={summary.failed ? 'text-danger' : 'text-secondary'}>
+        {[resultLabel(summary.result), `${summary.rows.filter((row) => row.ok).length} of ${summary.rows.length} steps`, ...counts].join(' · ')}
       </div>
       {summary.rows.map((row, index) => (
         <div key={`${row.name}-${index}`} className="flow-result">
           <div className="flow-result-head">
             <span className="flow-step-number">{index + 1}</span>
-            <strong>{row.name}</strong>
-            <span className="flow-tag">{RESULT_LABELS[row.status] || row.status}</span>
-            {row.parallel && <span className="flow-tag">parallel</span>}
-            <span className="text-secondary">exit {row.exitCode ?? '-'}</span>
+            <strong className="grow">{row.name}</strong>
+            <span className={row.status === 'failed' ? 'text-danger' : 'text-secondary'}>{RESULT_LABELS[row.status] || row.status}</span>
+            {row.exitCode != null && <span className="text-secondary">exit {row.exitCode}</span>}
             {row.durationMs != null && <span className="text-secondary">{formatDuration(row.durationMs / 1000)}</span>}
           </div>
           {row.error && (
@@ -550,7 +485,7 @@ function RunResult({ summary, onOpen }) {
           )}
         </div>
       ))}
-    </div>
+    </Panel>
   )
 }
 

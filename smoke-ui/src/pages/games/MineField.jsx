@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { useWidth } from '../../lib/useWidth.js'
+import { DIFFICULTIES } from '../../lib/minesweeper.js'
 
-// Cell size in px, so the board fills the page more on small boards.
-const cellSize = (cfg) => (cfg.cols <= 9 ? 40 : cfg.cols <= 16 ? 32 : 26)
-const NUMBER_COLORS = ['', '#2563eb', '#16a34a', '#dc2626', '#7c3aed', '#b45309', '#0d9488', null, '#6b7280']
+export const capital = (text) => text[0].toUpperCase() + text.slice(1)
+export const MINE_LEVELS = Object.keys(DIFFICULTIES).map((value) => ({ value, label: capital(value) }))
 
-function drawBoard(canvas, board, cfg) {
-  const { rows, cols } = cfg
-  const CELL = cellSize(cfg)
+// A square is as large as the room allows, between these sizes in px. A board that does not fit scrolls.
+const MIN_CELL = 20
+const MAX_CELL = 72
+
+function drawBoard(canvas, board, { rows, cols }, CELL) {
   const dpr = window.devicePixelRatio || 1
   canvas.width = cols * CELL * dpr
   canvas.height = rows * CELL * dpr
@@ -16,52 +19,41 @@ function drawBoard(canvas, board, cfg) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
   const style = getComputedStyle(canvas)
-  const surface = style.getPropertyValue('--surface').trim() || '#ffffff'
-  const border = style.getPropertyValue('--border').trim() || '#cccccc'
-  const ink = style.color || '#111111'
+  const color = (name) => style.getPropertyValue(`--gm-${name}`).trim()
+  const hidden = color('board-dark'), open = color('board-light'), hit = color('hit'), mark = color('mark')
+  const numbers = Array.from({ length: 9 }, (_, n) => (n ? color(`n${n}`) : ''))
 
   ctx.font = `600 ${Math.round(CELL * 0.6)}px system-ui, sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
 
   for (let i = 0; i < rows * cols; i++) {
     const x = (i % cols) * CELL
     const y = Math.floor(i / cols) * CELL
     const revealed = board ? board.revealed[i] : 0
-    const flagged = board ? board.flagged[i] : 0
     const isMine = board ? board.isMine[i] : 0
 
+    ctx.fillStyle = !revealed ? hidden : isMine ? hit : open
+    ctx.fillRect(x, y, CELL, CELL)
     if (revealed && isMine) {
-      ctx.fillStyle = '#dc2626'
-      ctx.fillRect(x, y, CELL, CELL)
       ctx.fillStyle = '#ffffff'
       ctx.beginPath()
       ctx.arc(x + CELL / 2, y + CELL / 2, CELL * 0.22, 0, Math.PI * 2)
       ctx.fill()
-    } else if (revealed) {
-      ctx.fillStyle = 'rgba(127, 127, 127, 0.15)'
-      ctx.fillRect(x, y, CELL, CELL)
-      const n = board.adj[i]
-      if (n > 0) {
-        ctx.fillStyle = NUMBER_COLORS[n] ?? ink
-        ctx.fillText(String(n), x + CELL / 2, y + CELL / 2 + 1)
-      }
-    } else {
-      ctx.fillStyle = surface
-      ctx.fillRect(x, y, CELL, CELL)
-      if (flagged) {
-        ctx.fillStyle = '#dc2626'
-        ctx.beginPath()
-        ctx.moveTo(x + CELL * 0.3, y + CELL * 0.2)
-        ctx.lineTo(x + CELL * 0.75, y + CELL * 0.35)
-        ctx.lineTo(x + CELL * 0.3, y + CELL * 0.5)
-        ctx.fill()
-        ctx.fillStyle = ink
-        ctx.fillRect(x + CELL * 0.28, y + CELL * 0.2, 2, CELL * 0.6)
-      }
+    } else if (revealed && board.adj[i] > 0) {
+      ctx.fillStyle = numbers[board.adj[i]]
+      ctx.fillText(String(board.adj[i]), x + CELL / 2, y + CELL / 2 + 1)
+    } else if (!revealed && board?.flagged[i]) {
+      ctx.fillStyle = mark
+      ctx.beginPath()
+      ctx.moveTo(x + CELL * 0.32, y + CELL * 0.2)
+      ctx.lineTo(x + CELL * 0.78, y + CELL * 0.36)
+      ctx.lineTo(x + CELL * 0.32, y + CELL * 0.52)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(x + CELL * 0.28, y + CELL * 0.2, Math.max(2, CELL * 0.06), CELL * 0.62)
     }
-
-    ctx.strokeStyle = border
     ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1)
   }
 }
@@ -69,11 +61,19 @@ function drawBoard(canvas, board, cfg) {
 // The mine field. `board` is null before the first click; `onReveal` and `onFlag` get the cell under the mouse.
 export function MineField({ board, cfg, onReveal, onFlag }) {
   const canvas = useRef(null)
+  const [frame, width] = useWidth()
+  const CELL = Math.min(MAX_CELL, Math.max(MIN_CELL, Math.floor(width / cfg.cols)))
+  // A canvas does not follow the theme by itself.
+  const [theme, redraw] = useReducer((n) => n + 1, 0)
+  useEffect(() => {
+    const observer = new MutationObserver(redraw)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
+  }, [])
 
-  useEffect(() => { drawBoard(canvas.current, board, cfg) }, [board, cfg])
+  useEffect(() => { if (width) drawBoard(canvas.current, board, cfg, CELL) }, [board, cfg, CELL, width, theme])
 
   const onMouseDown = (e) => {
-    const CELL = cellSize(cfg)
     const rect = canvas.current.getBoundingClientRect()
     const c = Math.floor((e.clientX - rect.left) / CELL)
     const r = Math.floor((e.clientY - rect.top) / CELL)
@@ -82,7 +82,11 @@ export function MineField({ board, cfg, onReveal, onFlag }) {
     if (e.button === 2) onFlag(r * cfg.cols + c)
   }
 
-  return <canvas ref={canvas} className="gm-mines" onMouseDown={onMouseDown} onContextMenu={(e) => e.preventDefault()} />
+  return (
+    <div ref={frame} className="gm-field" style={{ '--ratio': cfg.cols / cfg.rows, '--most': `${cfg.cols * MAX_CELL}px` }}>
+      <canvas ref={canvas} className="gm-mines" onMouseDown={onMouseDown} onContextMenu={(e) => e.preventDefault()} />
+    </div>
+  )
 }
 
 // The time now, updated every `ms` while `running`.

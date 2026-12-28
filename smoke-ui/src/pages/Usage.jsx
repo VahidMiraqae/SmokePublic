@@ -7,12 +7,10 @@ import { useVisibilityRefresh } from '../lib/useVisibilityRefresh.js'
 import {
   DAY_NAMES, DEFAULT, USAGE_KEY as KEY, WINDOWS, analyse, fmt, hm, pad, toneColor, wholeUsage,
 } from '../lib/usagePlanner.js'
-import Field from '../components/Field.jsx'
+import Panel, { PanelRow } from '../components/Panel.jsx'
+import UsageBar from '../components/UsageBar.jsx'
 
 const REFRESH_MS = 30 * 1000
-
-const bar = { height: 8, borderRadius: 4, background: 'var(--border)', overflow: 'hidden' }
-const fill = (pct, color) => ({ width: `${pct}%`, height: '100%', background: color })
 
 // Mouse wheel over a field steps its value (up = next, down = previous).
 // Attached natively with passive:false so the page does not scroll meanwhile.
@@ -38,8 +36,7 @@ function ClockField({ text, label, onStep }) {
     onStep(e.key === 'ArrowUp' ? 1 : -1)
   }
   return (
-    <input ref={ref} className="input" readOnly aria-label={label} value={text} onKeyDown={onKeyDown}
-      style={{ width: 64, textAlign: 'center' }} />
+    <input ref={ref} className="usage-num" readOnly aria-label={label} title="Scroll or use the arrow keys to change it" value={text} onKeyDown={onKeyDown} />
   )
 }
 
@@ -66,60 +63,48 @@ function DayField({ value, now, onChange }) {
     onChange(String((base + d + 7) % 7))
   })
   return (
-    <select ref={ref} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+    <select ref={ref} aria-label="Day of the reset" value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Choose a day</option>
       {DAY_NAMES.map((name, i) => <option key={name} value={i}>{name}</option>)}
     </select>
   )
 }
 
-function WindowCard({ win, cfg, onChange, now, sched }) {
+function WindowPanel({ win, cfg, onChange, now, sched }) {
   const a = analyse(win, cfg, now, sched)
   const weekly = win.key === 'week'
   const set = (patch) => onChange({ ...cfg, ...patch })
   return (
-    <div className="card block">
-      <div className="card-title">{win.label}</div>
-      {weekly && (
-        <div className="field">
-          <label>Resets on</label>
-          <DayField value={cfg.day} now={now} onChange={(day) => set({ day })} />
-        </div>
-      )}
-      <div className="field">
-        <label title="Scroll over the hour or minute to change it.">Resets at</label>
-        <TimeField value={cfg.time} now={now} onChange={(time) => set({ time })} />
-      </div>
-      <Field label="Used so far (%)">
-        <input className="input" type="number" min="0" max="100" step="1" placeholder="e.g. 40" value={cfg.used}
+    <Panel title={win.label}>
+      {weekly && <PanelRow label="Resets on"><DayField value={cfg.day} now={now} onChange={(day) => set({ day })} /></PanelRow>}
+      <PanelRow label="Resets at"><TimeField value={cfg.time} now={now} onChange={(time) => set({ time })} /></PanelRow>
+      <PanelRow label="Used so far, %">
+        <input type="number" className="usage-num" min="0" max="100" step="1" aria-label="Used so far, in percent" value={cfg.used}
           onChange={(e) => set({ used: e.target.value })} />
-      </Field>
+      </PanelRow>
       {a && a.tooFar && (
-        <div className="text-secondary">
-          {weekly
-            ? 'Reset is over a week away. Check it.'
-            : 'Reset is over 5 hours away. Enter the new one.'}
+        <div className="text-warning">{weekly ? 'Reset is over a week away. Check it.' : 'Reset is over 5 hours away. Enter the new one.'}</div>
+      )}
+      {a && a.noActive && <div className="text-warning">No active hours in this window.</div>}
+      {a && !a.tooFar && !a.noActive && (
+        <div className="usage-result">
+          <div className="flex-between gap-8">
+            <span className="stat" style={{ color: toneColor[a.now ? 'ok' : 'warn'] }}
+              title="When the window's passed share covers your usage plus a 10% reserve. Only active hours count.">
+              {a.now ? 'Use now' : `From ${fmt(a.resumeAt, now)}`}
+            </span>
+            <span className={`usage-status ${a.status.tone}`}>{a.status.text}</span>
+          </div>
+          <UsageBar used={a.used} pace={a.elapsedPct} tone={a.status.tone} />
+          <dl className="facts">
+            <div><dt>Left</dt><dd>{a.remaining}%</dd></div>
+            <div title="Share of the window's active time that has passed. Idle days do not count."><dt>On pace</dt><dd>{a.elapsedPct.toFixed(0)}%</dd></div>
+            <div title="Share of the allowance you can use per active hour, keeping the 10% reserve."><dt>Per hour</dt><dd>{a.perHour.toFixed(1)}%</dd></div>
+            <div title={`Resets ${fmt(a.resetAt, now)}`}><dt>Reset in</dt><dd>{hm(a.left)}</dd></div>
+          </dl>
         </div>
       )}
-      {a && a.noActive && <div className="text-secondary">No active hours in window.</div>}
-      {a && !a.tooFar && !a.noActive && (
-        <>
-          <div className="text-secondary">Resets {fmt(a.resetAt, now)}</div>
-          <div className="stat-lg">{hm(a.left)}</div>
-          <div className="text-secondary" style={{ margin: '10px 0 4px' }}>Used {a.used}% · {a.remaining}% left</div>
-          <div style={bar}><div style={fill(a.used, toneColor[a.status.tone])} /></div>
-          <div className="text-secondary" style={{ margin: '10px 0 4px' }} title="Share of the window's active time that has passed. Idle days do not count.">On pace: {a.elapsedPct.toFixed(0)}%</div>
-          <div style={{ ...bar, marginBottom: 12 }}><div style={fill(a.elapsedPct, 'var(--accent)')} /></div>
-          <div className="text-secondary" title="Share of the allowance you can use per active hour, keeping the 10% reserve.">Per active hour</div>
-          <div className="stat">{a.perHour.toFixed(1)}%</div>
-          <div className="text-secondary" style={{ marginTop: 12 }} title="Suggested time: when the window's passed share covers your usage plus a 10% reserve. Only active hours count.">{a.now ? 'Continue now' : 'Start using next'}</div>
-          <div className="stat" style={{ color: toneColor[a.now ? 'ok' : 'warn'] }}>
-            {a.now ? 'Now' : fmt(a.resumeAt, now)}
-          </div>
-          <div style={{ color: toneColor[a.status.tone], fontWeight: 500, marginTop: 8 }}>{a.status.text}</div>
-        </>
-      )}
-    </div>
+    </Panel>
   )
 }
 
@@ -130,30 +115,15 @@ function ActiveHours({ value, now, onChange }) {
     days: value.days.includes(day) ? value.days.filter((d) => d !== day) : [...value.days, day],
   })
   return (
-    <div className="card block" style={{ alignSelf: 'start' }}>
-      <div className="card-title" title="Scroll over a box to change it.">Active hours</div>
-      <div className="field">
-        <label>Days</label>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-          {DAY_NAMES.map((name, i) => (
-            <label key={name} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={value.days.includes(i)} onChange={() => toggle(i)} />
-              {name.slice(0, 3)}
-            </label>
-          ))}
-        </div>
+    <Panel title="Active hours" info="The days and hours you work. Pace and budget count only this time.">
+      <div className="chips">
+        {DAY_NAMES.map((name, i) => (
+          <button key={name} type="button" className="chip" aria-pressed={value.days.includes(i)} title={name} onClick={() => toggle(i)}>{name.slice(0, 3)}</button>
+        ))}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-        <div className="field">
-          <label>From</label>
-          <TimeField value={value.start} now={now} onChange={(start) => set({ start })} />
-        </div>
-        <div className="field">
-          <label>To</label>
-          <TimeField value={value.end} now={now} onChange={(end) => set({ end })} />
-        </div>
-      </div>
-    </div>
+      <PanelRow label="From"><TimeField value={value.start} now={now} onChange={(start) => set({ start })} /></PanelRow>
+      <PanelRow label="To"><TimeField value={value.end} now={now} onChange={(end) => set({ end })} /></PanelRow>
+    </Panel>
   )
 }
 
@@ -198,41 +168,16 @@ export default function Usage() {
   useVisibilityRefresh(refresh, { ms: REFRESH_MS, focus: false })
 
   return (
-    <PageShell title="Usage"
-        actions={<>
-          <button className="btn btn-secondary" onClick={refresh} title={`Updated ${fmt(now, now)}`}><RefreshCw /> Refresh</button>
-          <button className="btn btn-secondary" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
-        </>}>
-      <div className="card-grid">
-        <div className="card block" style={{ gridColumn: '1 / -1' }}>
-          <div className="card-title" title="Gap is real usage minus on pace, for the window furthest ahead. Above 0 is ahead.">Whole usage</div>
-          {!whole && <div className="text-secondary">No data yet.</div>}
-          {whole && (
-            <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, alignItems: 'end' }}>
-                <div>
-                  <div className="text-secondary">Real usage</div>
-                  <div className="stat-lg">{whole.used}%</div>
-                </div>
-                <div>
-                  <div className="text-secondary">On pace</div>
-                  <div className="stat-lg">{whole.onPace.toFixed(0)}%</div>
-                </div>
-                <div>
-                  <div className="text-secondary">Gap</div>
-                  <div className="stat-lg" style={{ color: toneColor[whole.status.tone] }}>
-                    {whole.gap > 0 ? '+' : ''}{whole.gap.toFixed(0)}
-                  </div>
-                </div>
-              </div>
-              <div style={{ color: toneColor[whole.status.tone], fontWeight: 500, marginTop: 8 }}>
-                <span title={`Set by ${whole.label.toLowerCase()}`}>{whole.status.text}</span>
-              </div>
-            </>
-          )}
-        </div>
+    <PageShell title="Usage" subtitle="When to use the allowance again, so it lasts until each reset. Scroll over an hour or a minute to change it."
+      status={whole && <span className={`usage-status ${whole.status.tone}`} title={`Set by the ${whole.label.toLowerCase()}, the one furthest ahead of its pace`}>
+        {whole.used}% used, on pace {whole.onPace.toFixed(0)}% ({whole.gap > 0 ? '+' : ''}{whole.gap.toFixed(0)})</span>}
+      actions={<>
+        <button className="btn btn-ghost btn-icon" onClick={refresh} title={`Refresh. Updated ${fmt(now, now)}`} aria-label="Refresh"><RefreshCw /></button>
+        <button className="btn btn-secondary" title="Empty the numbers and keep the active hours" onClick={() => setData({ ...DEFAULT, active: data.active })}>Clear</button>
+      </>}>
+      <div className="board">
         {WINDOWS.map((win) => (
-          <WindowCard key={win.key} win={win} now={now} cfg={data[win.key]} sched={data.active}
+          <WindowPanel key={win.key} win={win} now={now} cfg={data[win.key]} sched={data.active}
             onChange={(cfg) => setData({ ...data, [win.key]: cfg })} />
         ))}
         <ActiveHours value={data.active} now={now} onChange={(active) => setData({ ...data, active })} />
