@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Copy } from 'lucide-react'
-import { timeTrackerApi } from '../api.js'
+import { Copy, Pin } from 'lucide-react'
+import { notesApi, timeTrackerApi } from '../api.js'
 import { kvGet, kvRefresh } from '../lib/serverStore.js'
 import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../lib/usagePlanner.js'
 import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
 import { useCopy } from '../lib/useCopy.js'
+import { fmtUtc } from '../lib/dateFmt.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import Loading from './Loading.jsx'
 
@@ -138,6 +139,60 @@ export function TodosWidget() {
           <input type="checkbox" checked={false} disabled={saving} onChange={() => toggle(t)} />
           <span>{t.text}</span>
         </label>
+      ))}
+    </Widget>
+  )
+}
+
+// The time now, here, in UTC and in the regions picked on the Clocks page. Shows minutes, so it wakes up when one starts.
+export function ClocksWidget() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    let timer
+    const next = () => { timer = setTimeout(() => { setNow(new Date()); next() }, 60000 - (Date.now() % 60000)) }
+    next()
+    // A hidden page's timers can be held back, so catch up when it is looked at again.
+    const seen = () => { if (document.visibilityState !== 'hidden') setNow(new Date()) }
+    document.addEventListener('visibilitychange', seen)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', seen) }
+  }, [])
+  const twelve = kvGet('smoke.clocks.format', '24h') === '12h'
+  const time = (timeZone) => new Intl.DateTimeFormat('en-GB', {
+    timeZone, weekday: 'short', hour: twelve ? 'numeric' : '2-digit', minute: '2-digit', ...(twelve ? { hour12: true } : { hourCycle: 'h23' }),
+  }).format(now)
+  const rows = [['Local', undefined], ['UTC', 'UTC'], ...kvGet('smoke.clocks.zones', []).slice(0, 4).map((z) => [z.replace(/_/g, ' '), z])]
+  return (
+    <Widget name="Clocks" to="/clocks">
+      {rows.map(([name, zone]) => (
+        <div key={name} className="flex-between gap-8">
+          <div className="row-text"><div>{name}</div></div>
+          <span className="text-secondary" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{time(zone)}</span>
+        </div>
+      ))}
+    </Widget>
+  )
+}
+
+// The notes at the top of the Notes page: pinned first, then the last changed. Titles only.
+export function NotesWidget() {
+  const [notes, setNotes] = useState(null)
+  const [error, setError] = useState('')
+  const load = () => notesApi.list().then((r) => { setNotes(r.notes); setError('') }).catch((e) => setError(e.message))
+  useEffect(() => { load() }, [])
+  usePollWhenVisible(load, 60000)
+  const top = (notes ?? [])
+    .toSorted((a, b) => (b.pinned - a.pinned) || (b.updatedUtc > a.updatedUtc) - (b.updatedUtc < a.updatedUtc))
+    .slice(0, 6)
+  return (
+    <Widget name={notes ? `Notes (${notes.length})` : 'Notes'} to="/notes">
+      {!notes && !error && <Loading label="notes" />}
+      {error && <div className={notes ? 'text-warning' : 'text-secondary'}>{error}</div>}
+      {notes?.length === 0 && <div className="text-secondary">No notes yet.</div>}
+      {top.map((n) => (
+        <div key={n.id} className="flex-between gap-8">
+          <div className="row-text"><div>{n.pinned && <Pin aria-label="Pinned" size={12} />} {n.title || n.body?.trim().split('\n')[0].slice(0, 80) || 'Untitled'}</div></div>
+          <span className="text-secondary" style={{ whiteSpace: 'nowrap' }}>{fmtUtc(n.updatedUtc)}</span>
+        </div>
       ))}
     </Widget>
   )

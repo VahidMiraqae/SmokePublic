@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useOutletContext } from 'react-router-dom'
-import { homeLink, navGroups, topbarSections } from '../sections.js'
+import { barItems, homeLink, navGroups } from '../sections.js'
+import BarClock from '../components/BarClock.jsx'
+import { getClock, setClock } from '../lib/barClock.js'
+import { DATES, readClock, TIMES } from '../lib/clockText.js'
+import { notifyTopbarChanged } from '../lib/topbar.js'
 import UpdatesSection from '../updates/UpdatesSection.jsx'
 import { startupApi, smokeApi, workspacesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -229,10 +233,62 @@ function WorkspacesSection() {
   )
 }
 
-// Every section in one list. Left panel shows it in the sidebar; Dock shows its notifications in the top bar.
-// Only sections with a dock owner can use the dock. Icons hidden one at a time (right-click in the dock) are listed below.
-function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarNotify, topbarHidden, toggleTopbarIcon, topbarBusy, loading }) {
-  const dockOwner = Object.fromEntries(topbarSections.map((s) => [s.to, s.owner]))
+// What the top bar (the strip in this window) and the dock (the small window that stays on top) show, each with its
+// own switch. Icons hidden one at a time (right-click in the dock) are listed below.
+function BarsSection({ strip, muted, toggle, hidden, toggleIcon, busy }) {
+  const [clock, setClockState] = useState(getClock)
+  const zones = useMemo(() => Intl.supportedValuesOf?.('timeZone') ?? [], [])
+  const change = (patch) => {
+    const next = readClock({ ...clock, ...patch })
+    setClockState(next)
+    setClock(next)
+  }
+  const options = (map, other) => Object.entries(map).filter(([k]) => k !== 'none' || other !== 'none')
+    .map(([k, v]) => <option key={k} value={k}>{v.label}</option>)
+
+  return (
+    <section className="settings-section">
+      <h2>Top bar and dock</h2>
+      <div className="hint">The top bar is the strip at the top of this window. The dock is the small bar that stays on top of other windows.</div>
+      <div className="bar-items">
+        <span /><span className="hint">Top bar</span><span className="hint">Dock</span>
+        {barItems.map((item) => (
+          <Fragment key={item.owner}>
+            <span>{item.label}</span>
+            <input type="checkbox" aria-label={`${item.label} in the top bar`} checked={strip.includes(item.owner)}
+              disabled={busy} onChange={(e) => toggle('strip', item.owner, e.target.checked)} />
+            <input type="checkbox" aria-label={`${item.label} in the dock`} checked={!muted.includes(item.owner)}
+              disabled={busy} onChange={(e) => toggle('dock', item.owner, e.target.checked)} />
+          </Fragment>
+        ))}
+      </div>
+      <div className="bar-clock">
+        <span>Date and time</span>
+        <select className="input" aria-label="Date" value={clock.date} onChange={(e) => change({ date: e.target.value })}>{options(DATES, clock.time)}</select>
+        <select className="input" aria-label="Time" value={clock.time} onChange={(e) => change({ time: e.target.value })}>{options(TIMES, clock.date)}</select>
+        <select className="input" aria-label="Region" value={clock.zone} onChange={(e) => change({ zone: e.target.value })}>
+          <option value="">This PC's region</option>
+          {zones.map((z) => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}
+        </select>
+        <BarClock settings={clock} className="hint" />
+      </div>
+      {hidden.length > 0 && (
+        <div className="section-hidden-icons">
+          <div className="hint">Hidden in the dock. Right-click an icon in the dock to hide one, Show gives it back.</div>
+          {hidden.map((h) => (
+            <div key={h.key} className="flex gap-8 items-center">
+              <span>{h.label}</span>
+              <button className="btn btn-sm" onClick={() => toggleIcon(h.key, true)} disabled={busy}>Show</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// Every section in one list. Panel shows it in the sidebar.
+function SectionsSection({ hiddenNav, toggleNavShown }) {
   const rows = [homeLink, ...navGroups.flatMap((g) => g.links)]
 
   return (
@@ -241,7 +297,6 @@ function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarN
       <div className="section-cards">
         {rows.map((link) => {
           const Icon = link.icon
-          const owner = dockOwner[link.to]
           return (
             <div key={link.to} className="section-card">
               <div className="section-card-icon">{Icon && <Icon />}</div>
@@ -256,33 +311,12 @@ function SectionsSection({ hiddenNav, toggleNavShown, topbarMuted, toggleTopbarN
                   />
                   Panel
                 </label>
-                <label className="flex gap-6 items-center">
-                  <input
-                    type="checkbox"
-                    checked={!!owner && !topbarMuted.includes(owner)}
-                    disabled={!owner || loading || topbarBusy}
-                    onChange={(e) => toggleTopbarNotify(owner, e.target.checked)}
-                  />
-                  Dock
-                </label>
               </div>
               </div>
             </div>
           )
         })}
       </div>
-
-      {topbarHidden.length > 0 && (
-        <div className="section-hidden-icons">
-          <div className="hint">Hidden in the dock. Right-click an icon in the dock to hide one, Show gives it back.</div>
-          {topbarHidden.map((h) => (
-            <div key={h.key} className="flex gap-8 items-center">
-              <span>{h.label}</span>
-              <button className="btn btn-sm" onClick={() => toggleTopbarIcon(h.key, true)} disabled={topbarBusy}>Show</button>
-            </div>
-          ))}
-        </div>
-      )}
     </section>
   )
 }
@@ -294,6 +328,7 @@ export default function Settings() {
   const [startup, setStartup] = useState(false)
   const [startupBusy, setStartupBusy] = useState(false)
   const [topbarMuted, setTopbarMuted] = useState([])
+  const [topbarStrip, setTopbarStrip] = useState([])
   const [topbarHidden, setTopbarHidden] = useState([]) // icons hidden on their own, by key
   const topbarBusyRef = useRef(false)
   const [topbarBusy, setTopbarBusy] = useState(false)
@@ -302,7 +337,7 @@ export default function Settings() {
   useEffect(() => {
     Promise.all([
       startupApi.getStartup().then((r) => setStartup(r.enabled)).catch(() => {}),
-      smokeApi.getTopbarNotify().then((r) => { setTopbarMuted(r.muted); setTopbarHidden(r.hidden ?? []) }).catch(() => {}),
+      smokeApi.getTopbarNotify().then((r) => { setTopbarMuted(r.muted); setTopbarStrip(r.strip ?? []); setTopbarHidden(r.hidden ?? []) }).catch(() => {}),
     ]).finally(() => setLoading(false))
   }, [])
 
@@ -322,17 +357,21 @@ export default function Settings() {
     }
   }
 
-  async function toggleTopbarNotify(owner, enabled) {
+  // Shows or hides one item in the top bar ('strip') or the dock.
+  async function toggleBarItem(place, owner, enabled) {
     if (topbarBusyRef.current) return
     topbarBusyRef.current = true
     setTopbarBusy(true)
-    const before = topbarMuted
-    setTopbarMuted(enabled ? before.filter((o) => o !== owner) : [...before, owner])
+    // The dock stores what is off, the top bar what is on.
+    const inStrip = place === 'strip'
+    const [before, setList] = inStrip ? [topbarStrip, setTopbarStrip] : [topbarMuted, setTopbarMuted]
+    setList(enabled === inStrip ? [...before, owner] : before.filter((o) => o !== owner))
     try {
-      const r = await smokeApi.setTopbarNotify(owner, enabled)
-      setTopbarMuted(r.muted)
+      if (inStrip) setList((await smokeApi.setTopbarStrip(owner, enabled)).strip)
+      else setList((await smokeApi.setTopbarNotify(owner, enabled)).muted)
+      notifyTopbarChanged()
     } catch (e) {
-      setTopbarMuted(before)
+      setList(before)
       toast(e.message, 'error')
     } finally {
       topbarBusyRef.current = false
@@ -385,16 +424,16 @@ export default function Settings() {
             </div>
           </section>
 
-          <SectionsSection
-            hiddenNav={hiddenNav}
-            toggleNavShown={toggleNavShown}
-            topbarMuted={topbarMuted}
-            toggleTopbarNotify={toggleTopbarNotify}
-            topbarHidden={topbarHidden}
-            toggleTopbarIcon={toggleTopbarIcon}
-            topbarBusy={topbarBusy}
-            loading={loading}
+          <BarsSection
+            strip={topbarStrip}
+            muted={topbarMuted}
+            toggle={toggleBarItem}
+            hidden={topbarHidden}
+            toggleIcon={toggleTopbarIcon}
+            busy={topbarBusy || loading}
           />
+
+          <SectionsSection hiddenNav={hiddenNav} toggleNavShown={toggleNavShown} />
 
         </>
       )}

@@ -42,6 +42,8 @@ const Usage = lazy(() => import('./pages/Usage.jsx'))
 const Snippets = lazy(() => import('./pages/Snippets.jsx'))
 const BankCards = lazy(() => import('./pages/BankCards.jsx'))
 const ClipboardPage = lazy(() => import('./pages/Clipboard.jsx'))
+const Downloads = lazy(() => import('./pages/Downloads.jsx'))
+const Bearings = lazy(() => import('./pages/Bearings.jsx'))
 const Tools = lazy(() => import('./pages/Tools.jsx'))
 const Vault = lazy(() => import('./pages/Vault.jsx'))
 const GitLab = lazy(() => import('./pages/GitLab.jsx'))
@@ -135,6 +137,8 @@ initStore().then(() => ReactDOM.createRoot(document.getElementById('root')).rend
             <Route path="cards" element={<BankCards />} />
             <Route path="clipboard" element={<ClipboardPage />} />
             <Route path="tools" element={<Tools />} />
+            <Route path="downloads" element={<Downloads />} />
+            <Route path="bearings" element={<Bearings />} />
             <Route path="vault" element={<Vault />} />
             <Route path="gitlab" element={<GitLab />} />
             <Route path="notifications" element={<Notifications />} />

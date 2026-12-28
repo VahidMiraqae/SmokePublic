@@ -17,8 +17,7 @@ namespace Smoke.Hoster.Services
 
         public void Save(AppSettings settings)
         {
-            System.IO.Directory.CreateDirectory(Directory_);
-            File.WriteAllText(FilePath, JsonConvert.SerializeObject(settings, Formatting.Indented));
+            Smoke.Data.JsonFile.WriteAtomic(FilePath, JsonConvert.SerializeObject(settings, Formatting.Indented));
         }
     }
 }

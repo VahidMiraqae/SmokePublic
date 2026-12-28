@@ -51,6 +51,8 @@ public sealed class PeerMessagingTests : IAsyncLifetime
     {
         await _serverA.DisposeAsync();
         await _serverB.DisposeAsync();
+        _storeA.Dispose();
+        _storeB.Dispose();
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
         catch (IOException) { }
     }

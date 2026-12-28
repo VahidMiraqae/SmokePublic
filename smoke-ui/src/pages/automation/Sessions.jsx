@@ -32,10 +32,15 @@ function durationOf(start, end) {
   return Number.isNaN(ms) || ms < 0 ? null : formatDuration(ms / 1000)
 }
 
-function listParams(page, result, q) {
+// A text search looks at the last days only, because it reads every task's whole output; with "all" it starts at the
+// first run there can be.
+const FIRST_RUN = '1970-01-01T00:00:00Z'
+
+function listParams(page, result, q, searchAll) {
   const params = { pageSize: PAGE_SIZE, page }
   if (result) params.result = result
   if (q) params.q = q
+  if (q && searchAll) params.from = FIRST_RUN
   return params
 }
 
@@ -43,6 +48,8 @@ export default function Sessions() {
   const [sessions, setSessions] = useState([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const [searchAll, setSearchAll] = useState(false)
+  const [searchedFrom, setSearchedFrom] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(null)
@@ -71,10 +78,11 @@ export default function Sessions() {
     ;(async () => {
       try {
         setError(null)
-        const data = await managerApi.getSessions(listParams(1, resultFilter, debouncedSearch))
+        const data = await managerApi.getSessions(listParams(1, resultFilter, debouncedSearch, searchAll))
         if (guard.isStale(token)) return
         setSessions(data.items || [])
         setTotal(data.totalCount ?? 0)
+        setSearchedFrom(data.searchedFrom ?? null)
         setPage(1)
       } catch (e) {
         if (guard.isStale(token)) return
@@ -83,14 +91,14 @@ export default function Sessions() {
         if (!guard.isStale(token)) setLoading(false)
       }
     })()
-  }, [resultFilter, debouncedSearch, guard])
+  }, [resultFilter, debouncedSearch, searchAll, guard])
 
   async function loadMore() {
     const next = page + 1
     const token = guard.next()
     setLoadingMore(true)
     try {
-      const data = await managerApi.getSessions(listParams(next, resultFilter, debouncedSearch))
+      const data = await managerApi.getSessions(listParams(next, resultFilter, debouncedSearch, searchAll))
       if (guard.isStale(token)) return
       setSessions((prev) => [...prev, ...(data.items || [])])
       setTotal(data.totalCount ?? total)
@@ -175,7 +183,7 @@ export default function Sessions() {
         <input
           placeholder="Search output…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setSearchAll(false) }}
           style={{ maxWidth: 260 }}
         />
         <div className="flex gap-8" style={{ marginLeft: 'auto' }}>
@@ -188,6 +196,12 @@ export default function Sessions() {
         </div>
       </div>
 
+      {searchedFrom && !error && (
+        <div className="flex gap-8 items-center text-secondary" style={{ marginBottom: 8 }}>
+          Searched the runs since {fmtDateTime(searchedFrom)}.
+          <button className="btn btn-ghost btn-sm" onClick={() => setSearchAll(true)}>Search all runs</button>
+        </div>
+      )}
       <ErrorText message={error} />
       {!error && sessions.length === 0 && (
         <p className="text-secondary">

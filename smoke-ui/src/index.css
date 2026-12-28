@@ -110,6 +110,10 @@ body {
 /* Where the pinned shortcuts sit. Chosen on the Shortcuts page (smoke.topbar.align). */
 .topbar-center { justify-content: center; }
 .topbar-right { justify-content: flex-end; }
+/* The items turned on for the top bar in Settings, and the date and time, always at the right end. */
+.topbar-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.topbar-indicator { border: none; background: none; padding: 0 3px; height: 22px; display: inline-flex; align-items: center; cursor: pointer; font-size: 12px; font-weight: 600; }
+.topbar-clock { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: pre; padding: 0 4px; }
 
 .sidebar {
   width: 200px;
@@ -254,6 +258,11 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .section-card-name { font-weight: 500; color: var(--text); text-decoration: none; }
 .section-card-toggles { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); }
 .section-card-toggles label { display: flex; align-items: center; gap: 4px; }
+/* What the top bar and the dock show (Settings). */
+.bar-items { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; align-items: center; gap: 6px 8px; max-width: 420px; font-size: 13px; }
+.bar-items > :not(:nth-child(3n + 1)) { justify-self: center; }
+.bar-clock { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.bar-clock .input { width: auto; max-width: 220px; }
 /* Icons the user hid from the dock one at a time, listed under the section cards so they can be shown again. */
 .section-hidden-icons { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 /* Bringing stored items in from another workspace (Settings > Workspaces). */

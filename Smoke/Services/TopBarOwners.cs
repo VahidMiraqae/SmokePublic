@@ -15,7 +15,10 @@ public static class TopBarOwners
     private const string StoreKey = "smoke.topbar.owners";
 
     // Names used inside Smoke itself. HTTP callers cannot register them.
-    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) { "prayer", "message", "app", "turns" };
+    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) 
+    {
+        "prayer", "message", "app", "turns", "usage", "gitlab", "clock", "automation", "sync", "backup", "todos", "messages",
+    };
     private static readonly Regex NameRule = new("^[a-z0-9][a-z0-9-]{1,31}$", RegexOptions.CultureInvariant);
 
     public static bool IsValidName(string? name) => name is not null && NameRule.IsMatch(name);

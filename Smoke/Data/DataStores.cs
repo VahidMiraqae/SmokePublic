@@ -19,7 +19,21 @@ internal static class AppDir
 /// </summary>
 public static class KvStore
 {
-    private static readonly Smoke.Storage.IKvStore Store = Smoke.Storage.KvStores.Open(AppDir.Root);
+    // Opened on first use, for the workspace in use then: switching a workspace restarts Smoke.
+    private static readonly Lazy<Smoke.Storage.IKvStore> Live = new(() => OpenFor(AppDir.Root));
+
+    private static Smoke.Storage.IKvStore Store => DataWorkspaces.TestScope?.Store ?? Live.Value;
+
+    /// <summary>
+    /// Opens the store of a workspace the way the app opens the one in use: with the documents that used to be files in
+    /// its root brought in first, because the trash, the notification history and the vault are read straight from here.
+    /// </summary>
+    internal static Smoke.Storage.IKvStore OpenFor(string root)
+    {
+        var store = Smoke.Storage.KvStores.Open(root);
+        Smoke.Storage.RootDocuments.ImportAll(store, root);
+        return store;
+    }
 
     /// <summary>
     /// The store behind this facade, for the few documents that keep their own shape in memory (the top bar's place on
@@ -64,36 +78,33 @@ public sealed class NotificationEntry
 public static class NotificationLog
 {
     private const int Max = 300;
-    private static readonly string FilePath = Path.Combine(AppDir.Root, "notifications.json");
-    private static readonly object Lock = new();
-    private static List<NotificationEntry>? _items;
+    private static readonly StoredList<NotificationEntry> Stored = new(Smoke.Storage.RootDocuments.NotificationsKey);
 
-    private static List<NotificationEntry> Items()
+    public static void Add(string title, string body) => Stored.Change(items =>
     {
-        if (_items != null) return _items;
-        _items = JsonFile.LoadOrDefault(FilePath, () => new List<NotificationEntry>());
-        return _items;
-    }
+        items.Insert(0, new NotificationEntry { Title = title, Body = body.Length > 2000 ? body[..2000] : body });
+        if (items.Count > Max) items.RemoveRange(Max, items.Count - Max);
+    });
 
-    private static void Save()
+    /// <summary>Adds the entries of a backup file that are not here already, in their place by time. Returns how many of them are kept.</summary>
+    public static int Merge(IEnumerable<NotificationEntry> entries)
     {
-        JsonFile.WriteAtomic(FilePath, JsonSerializer.Serialize(_items));
-    }
-
-    public static void Add(string title, string body)
-    {
-        lock (Lock)
+        var added = 0;
+        Stored.Change(items =>
         {
-            var items = Items();
-            items.Insert(0, new NotificationEntry { Title = title, Body = body.Length > 2000 ? body[..2000] : body });
-            if (items.Count > Max) items.RemoveRange(Max, items.Count - Max);
-            Save();
-        }
+            var have = items.Select(n => n.Id).ToHashSet();
+            var fresh = entries.Where(n => !string.IsNullOrEmpty(n.Id) && have.Add(n.Id)).ToList();
+            var all = items.Concat(fresh).OrderByDescending(n => n.TimeUtc).Take(Max).ToList();
+            added = all.Count(fresh.Contains);
+            items.Clear();
+            items.AddRange(all);
+        });
+        return added;
     }
 
-    public static List<NotificationEntry> All() { lock (Lock) return Items().ToList(); }
-    public static void Remove(string id) { lock (Lock) { Items().RemoveAll(n => n.Id == id); Save(); } }
-    public static void Clear() { lock (Lock) { Items().Clear(); Save(); } }
+    public static List<NotificationEntry> All() => Stored.Read();
+    public static void Remove(string id) => Stored.Change(items => items.RemoveAll(n => n.Id == id));
+    public static void Clear() => Stored.Change(items => items.Clear());
 }
 
 public sealed class VaultEntry
@@ -110,39 +121,10 @@ public sealed class VaultEntry
 /// <summary>Named secrets encrypted at rest with DPAPI. The list never includes secret values.</summary>
 public static class VaultStore
 {
-    private static readonly string FilePath = Path.Combine(AppDir.Root, "vault.json");
     private static readonly object Lock = new();
-    private static List<VaultEntry>? _items;
+    private static readonly StoredList<VaultEntry> Stored = new(Smoke.Storage.RootDocuments.VaultKey);
 
-    private static List<VaultEntry> Items()
-    {
-        if (_items != null) return _items;
-        _items = JsonFile.LoadOrDefault(FilePath, () => new List<VaultEntry>());
-        return _items;
-    }
-
-    private static void Save()
-    {
-        JsonFile.WriteAtomic(FilePath, JsonSerializer.Serialize(_items));
-    }
-
-    /// <summary>Applies a change and saves it. If anything fails, the list goes back to its previous state, so memory never disagrees with the file.</summary>
-    private static void Change(Action apply)
-    {
-        var before = Items().Select(Clone).ToList();
-        try
-        {
-            apply();
-            Save();
-        }
-        catch
-        {
-            var items = Items();
-            items.Clear();
-            items.AddRange(before);
-            throw;
-        }
-    }
+    private static List<VaultEntry> Items() => Stored.Read();
 
     private static VaultEntry Clone(VaultEntry e) =>
         new() { Id = e.Id, Name = e.Name, Username = e.Username, Url = e.Url, Notes = e.Notes, Protected = e.Protected };
@@ -163,13 +145,13 @@ public static class VaultStore
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.");
         lock (Lock)
         {
-            Change(() =>
+            Stored.Change(items =>
             {
-                var item = id == null ? null : Items().FirstOrDefault(i => i.Id == id);
+                var item = id == null ? null : items.FirstOrDefault(i => i.Id == id);
                 if (item == null)
                 {
                     item = new VaultEntry { Id = Guid.NewGuid().ToString("N") };
-                    Items().Add(item);
+                    items.Add(item);
                 }
                 item.Name = name.Trim(); item.Username = username; item.Url = url; item.Notes = notes;
                 if (!string.IsNullOrEmpty(secret)) item.Protected = Protect(secret);
@@ -207,7 +189,7 @@ public static class VaultStore
             var item = Items().FirstOrDefault(i => i.Id == id);
             if (item == null) return;
             var entry = TrashStore.Add("secret", item.Name, Clone(item));
-            try { Change(() => Items().RemoveAll(i => i.Id == id)); }
+            try { Stored.Change(items => items.RemoveAll(i => i.Id == id)); }
             catch { TrashStore.Remove(entry.Id); throw; }
         }
     }
@@ -218,7 +200,7 @@ public static class VaultStore
         lock (Lock)
         {
             if (Items().Any(i => i.Id == entry.Id)) return;
-            Change(() => Items().Add(entry));
+            Stored.Change(items => items.Add(entry));
         }
     }
 
@@ -256,13 +238,9 @@ public static class ClipboardHistory
     private const uint CfUnicodeText = 13;
     // Largest allocation a copy of MaxLen characters can need (with NUL and some allocator padding). Larger ones are dropped unread.
     private const int OversizeBytes = (ClipboardRules.MaxLen + 1) * 2 + 64;
-    // Compact the log after this many appended records (it is also compacted on load when it has grown well past the live history).
-    private const int CompactEvery = 1000;
-    private static readonly string FilePath = Path.Combine(AppDir.Root, "clipboard.log");
-    private static readonly string LegacyPath = Path.Combine(AppDir.Root, "clipboard.json");
     private static readonly object Lock = new();
+    private static ClipboardTable? _table;
     private static ClipboardState? _state;
-    private static int _appended;
     private static System.Windows.Interop.HwndSource? _listener;
 
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
@@ -295,21 +273,13 @@ public static class ClipboardHistory
     public static bool Paused
     {
         get { lock (Lock) return State().Paused; }
-        set { lock (Lock) { State().Paused = value; Persist(() => ClipboardRules.AppendPaused(FilePath, value)); } }
+        set { lock (Lock) { Table().SetPaused(value); State().Paused = value; } }
     }
 
-    // Throws if the file cannot be read right now. Nothing is saved then, so the file is not overwritten.
-    // Throws if the file cannot be read right now. Nothing is saved then, so the file is not overwritten.
-    private static ClipboardState State() => _state ??= ClipboardRules.Load(FilePath, LegacyPath);
+    private static ClipboardTable Table() => _table ??= new ClipboardTable(AppDir.Root);
 
-    // Appends one record to the log (called under Lock, after the in-memory change).
-    private static void Persist(Action append)
-    {
-        append();
-        if (++_appended < CompactEvery) return;
-        _appended = 0;
-        ClipboardRules.Compact(FilePath, State());
-    }
+    // Throws an IOException if the database cannot be read right now; the next call tries again.
+    private static ClipboardState State() => _state ??= Table().Load();
 
     /// <summary>Call on the UI thread. Listens for clipboard changes on a hidden message-only window (HWND_MESSAGE).</summary>
     public static void Start()
@@ -317,14 +287,14 @@ public static class ClipboardHistory
         _listener = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("SmokeClipboardListener") { ParentWindow = new IntPtr(-3) });
         _listener.AddHook(OnListenerMessage);
         AddClipboardFormatListener(_listener.Handle);
-        try { Expire(); } catch (IOException) { } // file busy: the next copy expires it
+        try { Expire(); } catch (IOException) { } // database busy: the next copy expires it
     }
 
     private static IntPtr OnListenerMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != WmClipboardUpdate) return IntPtr.Zero;
         handled = true;
-        try { Expire(); Capture(); } catch (IOException) { } // file busy: the next copy saves it
+        try { Expire(); Capture(); } catch (IOException) { } // database busy: the next copy saves it
         return IntPtr.Zero;
     }
 
@@ -342,15 +312,17 @@ public static class ClipboardHistory
         if (string.IsNullOrWhiteSpace(text) || text.Length > ClipboardRules.MaxLen) return;
         lock (Lock)
         {
-            var entry = ClipboardRules.Add(State().Items, text, DateTime.UtcNow);
-            Persist(() => ClipboardRules.AppendTop(FilePath, entry));
+            var items = State().Items;
+            var before = items.Select(i => i.Id).ToList();
+            var entry = ClipboardRules.Add(items, text, DateTime.UtcNow);
+            Table().Save(entry, before.Except(items.Select(i => i.Id)));
         }
     }
 
     private static async void RetryCapture(int attempt)
     {
         await System.Threading.Tasks.Task.Delay(50);
-        try { Capture(attempt); } catch (IOException) { } // file busy: the next copy saves it
+        try { Capture(attempt); } catch (IOException) { } // database busy: the next copy saves it
     }
 
     /// <summary>
@@ -392,13 +364,13 @@ public static class ClipboardHistory
         finally { GlobalUnlock(ptr); }
     }
 
-    // Removes unpinned entries that are too old. Logs a removal for each one.
+    // Removes unpinned entries that are too old.
     private static void Expire()
     {
         lock (Lock)
         {
-            foreach (var id in ClipboardRules.RemoveExpired(State().Items, DateTime.UtcNow))
-                Persist(() => ClipboardRules.AppendDelete(FilePath, id));
+            var now = DateTime.UtcNow;
+            if (ClipboardRules.RemoveExpired(State().Items, now).Count > 0) Table().RemoveOlderThan(now - ClipboardRules.MaxAge);
         }
     }
 
@@ -408,7 +380,7 @@ public static class ClipboardHistory
     {
         lock (Lock)
         {
-            if (State().Items.RemoveAll(i => i.Id == id) > 0) Persist(() => ClipboardRules.AppendDelete(FilePath, id));
+            if (State().Items.RemoveAll(i => i.Id == id) > 0) Table().Remove([id]);
         }
     }
 
@@ -419,7 +391,7 @@ public static class ClipboardHistory
             var i = State().Items.FirstOrDefault(x => x.Id == id);
             if (i == null) return;
             i.Pinned = !i.Pinned;
-            Persist(() => ClipboardRules.AppendPin(FilePath, id, i.Pinned));
+            Table().Save(i);
         }
     }
 
@@ -429,7 +401,7 @@ public static class ClipboardHistory
         {
             var ids = State().Items.Where(i => !i.Pinned).Select(i => i.Id).ToList();
             State().Items.RemoveAll(i => !i.Pinned);
-            foreach (var id in ids) Persist(() => ClipboardRules.AppendDelete(FilePath, id));
+            Table().Remove(ids);
         }
     }
 

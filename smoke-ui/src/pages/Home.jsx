@@ -1,5 +1,5 @@
 import PageShell from '../components/PageShell.jsx'
-import { UsageWidget, TimeWidget, TodosWidget, SnippetsWidget } from '../components/HomeWidgets.jsx'
+import { UsageWidget, TimeWidget, TodosWidget, SnippetsWidget, ClocksWidget, NotesWidget } from '../components/HomeWidgets.jsx'
 
 export default function Home() {
   return (
@@ -9,6 +9,8 @@ export default function Home() {
         <TimeWidget />
         <TodosWidget />
         <SnippetsWidget />
+        <NotesWidget />
+        <ClocksWidget />
       </div>
     </PageShell>
   )

@@ -1258,8 +1258,9 @@ public class GitManager
 
                 LoadBranches();
                 OperationState = Repo.GetOperationState();
-                Stashes = GitStash.Parse(Repo.GetStashList());
-                Tags = GitTag.Parse(Repo.GetTags());
+                var (tags, hasStashes) = Repo.GetTagsAndStashPresence();
+                Tags = GitTag.Parse(tags);
+                Stashes = hasStashes ? GitStash.Parse(Repo.GetStashList()) : new List<GitStash>();
                 _conflictedFiles = Repo.GetConflictedFiles();
             }
         }

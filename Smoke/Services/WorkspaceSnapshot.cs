@@ -6,8 +6,9 @@ using Smoke.Storage;
 namespace Smoke.Services;
 
 /// <summary>
-/// Copies the active workspace to <c>%LocalAppData%\Smoke\backups\&lt;workspace&gt;</c> once a day: the JSON files as
-/// they are, and every SQLite database as a consistent <c>VACUUM INTO</c> copy.
+/// Copies every workspace to <c>%LocalAppData%\Smoke\backups\&lt;workspace&gt;</c> once a day: the JSON files as they
+/// are, and every SQLite database as a consistent <c>VACUUM INTO</c> copy. A workspace that is not in use is copied only
+/// when something in it changed since its last copy.
 ///
 /// Everything in Smoke exists once - one JSON file, one SQLite file, one folder of files - and only the sections the
 /// user connects to GitHub have a second copy anywhere. Hoster apps, Jira settings, automation history, netdata
@@ -44,43 +45,76 @@ public sealed class WorkspaceSnapshot : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (Due(Folder())) Take(stoppingToken);
+            foreach (var id in Workspaces())
+                if (Due(id)) Take(id, stoppingToken);
             try { await Task.Delay(CheckEvery, stoppingToken); } catch (OperationCanceledException) { return; }
         }
     }
 
-    private static string Folder() =>
-        Snapshot.FolderFor(DataWorkspaces.LocalBasePath, DataWorkspaces.ActiveId);
+    /// <summary>
+    /// The workspaces to copy, the one in use first. The Default one is always among them, even after the user deleted
+    /// it: its root also holds what belongs to the PC - the list of workspaces and the sync passphrase.
+    /// </summary>
+    internal static List<string> Workspaces() =>
+        new[] { DataWorkspaces.ActiveId, DataWorkspaces.DefaultId }.Concat(DataWorkspaces.All().Select(w => w.Id)).Distinct().ToList();
 
-    /// <summary>True when the last completed snapshot is older than a day, or there never was one.</summary>
-    private static bool Due(string folder)
+    private static string FolderOf(string id) => Snapshot.FolderFor(DataWorkspaces.LocalBasePath, id);
+
+    /// <summary>The workspaces whose newest attempt made no copy, by name, with the reason.</summary>
+    internal static List<(string Workspace, string Reason)> Failures()
     {
-        var last = Snapshot.LastRunUtc(folder);
-        return last is null || DateTime.UtcNow - last.Value >= TimeSpan.FromHours(20);
+        var names = DataWorkspaces.All().ToDictionary(w => w.Id, w => w.Name);
+        var failures = new List<(string, string)>();
+        foreach (var id in Workspaces())
+            if (Snapshot.LastFailure(FolderOf(id)) is { } failure)
+                failures.Add((names.GetValueOrDefault(id, id),
+                    failure.TryGetProperty("reason", out var reason) ? reason.GetString() ?? string.Empty : string.Empty));
+        return failures;
     }
 
-    private static void Take(CancellationToken cancel)
+    /// <summary>
+    /// True when the last completed snapshot is older than a day, or there never was one. A workspace that is not in use
+    /// also has to hold something newer than its last copy: seven identical copies would push out the ones worth having.
+    /// </summary>
+    internal static bool Due(string id)
+    {
+        var folder = FolderOf(id);
+        var last = Snapshot.LastRunUtc(folder);
+        if (last is null) return true;
+        if (DateTime.UtcNow - last.Value < TimeSpan.FromHours(20)) return false;
+        if (id == DataWorkspaces.ActiveId) return true;
+        // Measured from when the copy was started: what was written while it ran may not be in it.
+        return Snapshot.Copies(folder) is not [var newest, ..]
+            || Snapshot.ChangedSince(newest.TakenAt, Roots(id).Select(r => r.Dir), LeftOut(id), CacheFolders);
+    }
+
+    private static (string Label, string Dir)[] Roots(string id) =>
+        [("local", DataWorkspaces.LocalRootFor(id)), ("roaming", DataWorkspaces.RoamingRootFor(id))];
+
+    // The default workspace's folder holds every other workspace, and all of them sit inside the shared backups folder;
+    // neither belongs in a copy of one workspace.
+    private static List<string> LeftOut(string id)
+    {
+        var skip = new List<string> { Path.Combine(DataWorkspaces.LocalBasePath, "backups") };
+        if (id == DataWorkspaces.DefaultId) skip.Add(Path.Combine(DataWorkspaces.LocalBasePath, "workspaces"));
+        return skip;
+    }
+
+    internal static void Take(string id, CancellationToken cancel)
     {
         // Outside the try: an attempt that failed still has to be recorded where the copies live.
-        var folder = Folder();
+        var folder = FolderOf(id);
         string? completed = null; // set once a copy exists, so a later slip in this method is not reported as one
         try
         {
             if (!EnoughSpace(folder)) return;
 
-            // The default workspace's folder holds every other workspace, and all of them sit inside the shared
-            // backups folder; neither belongs in a copy of one workspace.
-            var local = DataWorkspaces.LocalRoot;
-            var skip = new List<string> { Path.Combine(DataWorkspaces.LocalBasePath, "backups") };
-            if (string.Equals(local, DataWorkspaces.LocalBasePath, StringComparison.OrdinalIgnoreCase))
-                skip.Add(Path.Combine(DataWorkspaces.LocalBasePath, "workspaces"));
-
-            var result = Snapshot.Take(folder, new[] { ("local", local), ("roaming", DataWorkspaces.RoamingRoot) },
-                Keep, skip, CacheFolders, cancel);
+            var skip = LeftOut(id);
+            var result = Snapshot.Take(folder, Roots(id), Keep, skip, CacheFolders, cancel);
             completed = result.Folder;
 
             // A database that has lost pages is worth saying out loud; the app otherwise keeps writing into it.
-            var damaged = Snapshot.UnreadableDatabases(local, skip, CacheFolders).ToList();
+            var damaged = Snapshot.UnreadableDatabases(DataWorkspaces.LocalRootFor(id), skip, CacheFolders).ToList();
             if (damaged.Count > 0) ErrorLog.Write("WorkspaceSnapshot", "databases that do not pass quick_check: " + string.Join("; ", damaged));
 
             if (result.UnreadableDatabases.Count > 0)

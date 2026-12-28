@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using Smoke.Data;
+using Smoke.Storage;
 
 namespace Smoke.Peers;
 
@@ -42,7 +44,7 @@ internal sealed class MessageDocument
     public List<StoredMessage> Messages { get; set; } = new();
 }
 
-/// <summary>One line of messages.log: a message (added or replaced), the peer whose incoming messages were marked read, or a deleted message id.</summary>
+/// <summary>One line of the messages.log older versions kept: a message (added or replaced), the peer whose incoming messages were marked read, or a deleted message id.</summary>
 internal sealed class MessageLogRecord
 {
     public StoredMessage? Message { get; set; }
@@ -52,102 +54,144 @@ internal sealed class MessageLogRecord
 }
 
 /// <summary>
-/// Message history in %LocalAppData%\Smoke\Peers\messages.log: one JSON record per line, appended as messages change.
-/// The log is read into memory on start and compacted when it is damaged or past <see cref="JsonLog.CompactThresholdBytes"/>.
-/// The oldest messages are dropped past <see cref="MaxMessages"/>. An existing messages.json is migrated once.
+/// The message history of a workspace: one row per message in the workspace database, in the order they were stored. The
+/// oldest messages are dropped past <see cref="MaxMessages"/>. Attachments stay files, in the store's files folder. The
+/// messages.log (or messages.json before it) of an earlier version is read once and then renamed to .imported.
 /// </summary>
-public sealed class MessageStore
+public sealed class MessageStore : IDisposable
 {
     public const int MaxMessages = 5000;
 
-    private static readonly JsonSerializerOptions RecordOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private const string Schema = """
+        CREATE TABLE IF NOT EXISTS peer_messages (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            peer_id TEXT NOT NULL,
+            peer_name TEXT NOT NULL,
+            outgoing INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            utc TEXT NOT NULL,
+            status TEXT NOT NULL,
+            error TEXT,
+            read INTEGER NOT NULL,
+            seen INTEGER NOT NULL,
+            attachment_name TEXT,
+            attachment_size INTEGER,
+            edited INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_peer_messages_peer ON peer_messages (peer_id, seq);
+        """;
 
-    private readonly string _path;
-    private readonly string _legacyPath;
+    private const string Columns =
+        "id, peer_id, peer_name, outgoing, text, utc, status, error, read, seen, attachment_name, attachment_size, edited";
+
+    /// <summary>The name the old log is remembered under once it has been read; see <see cref="RootDocuments.Handled"/>.</summary>
+    private const string ImportName = "peers.messages.log";
+
     private readonly string _filesDir;
+    private readonly SqliteConnection _db;
     private readonly object _lock = new();
-    private readonly List<StoredMessage> _messages = new();
-    private long _logBytes;
 
-    /// <param name="root">Folder for messages.log. Defaults to %LocalAppData%\Smoke\Peers.</param>
-    public MessageStore(string? root = null)
+    /// <param name="root">Folder for the attachments, and for the log of earlier versions. Defaults to the Peers folder of the workspace in use.</param>
+    /// <param name="workspaceRoot">Folder holding the workspace database. Defaults to the workspace in use, or to <paramref name="root"/> when that is given.</param>
+    public MessageStore(string? root = null, string? workspaceRoot = null)
     {
-        var dir = root ?? Path.Combine(AppDir.Root, "Peers");
-        _path = Path.Combine(dir, "messages.log");
-        _legacyPath = Path.Combine(dir, "messages.json");
+        var workspace = workspaceRoot ?? root ?? AppDir.Root;
+        var dir = root ?? Path.Combine(workspace, "Peers");
         _filesDir = Path.Combine(dir, "files");
-        Load();
+        _db = WorkspaceTables.Open(KvSqliteStore.DatabaseFor(workspace), Schema, out var stored);
+        try { Import(dir, workspace, stored); }
+        catch { _db.Dispose(); throw; }
     }
 
-    private void Load()
+    public void Dispose()
     {
-        if (!File.Exists(_path) && File.Exists(_legacyPath))
-        {
-            // One-time migration from the whole-file messages.json. The log is written first; the old file is kept as .migrated.
-            var legacy = JsonFile.LoadOrDefault(_legacyPath, () => new MessageDocument());
-            foreach (var m in legacy.Messages) Upsert(m);
-            Compact();
-            if (File.Exists(_legacyPath)) File.Move(_legacyPath, _legacyPath + ".migrated", overwrite: true);
-            return;
-        }
+        lock (_lock) _db.Dispose();
+    }
 
-        var lines = JsonLog.ReadLines(_path, out var endsClean);
-        var skipped = false;
-        foreach (var line in lines)
-        {
-            try
-            {
-                var record = JsonSerializer.Deserialize<MessageLogRecord>(line);
-                if (record?.Message is { } m) Upsert(m);
-                else if (record?.Read is { } peerId) MarkReadInMemory(peerId);
-                else if (record?.Seen is { } seenPeerId) MarkSeenInMemory(seenPeerId);
-                else if (record?.Deleted is { } deletedId) _messages.RemoveAll(m => m.Id == deletedId);
-            }
-            catch (JsonException)
-            {
-                skipped = true;
-            }
-        }
+    private void Import(string dir, string workspace, bool stored) => Reach(() =>
+    {
+        var files = new[] { Path.Combine(dir, "messages.log"), Path.Combine(dir, "messages.json") }.Where(File.Exists).ToList();
+        if (files.Count == 0) return 0;
 
-        _logBytes = JsonLog.Size(_path);
-        // Rewrites the log when a line was cut short or unreadable, or when it has grown large.
-        if (skipped || !endsClean || _logBytes > JsonLog.CompactThresholdBytes) Compact();
+        // Remembered before the file is renamed: one that is held open now must not bring deleted messages back later.
+        if (!RootDocuments.Handled(workspace, ImportName))
+        {
+            using (var transaction = _db.BeginTransaction())
+            {
+                foreach (var message in ReadOld(files[0])) Insert(message);
+                Trim();
+                transaction.Commit();
+            }
+            if (stored) RootDocuments.Mark(workspace, ImportName);
+        }
+        if (!stored) return 0; // only in memory this time: the old file is still the history
+        foreach (var file in files)
+            try { File.Move(file, file + ".imported", overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // renamed at a later start
+        return files.Count;
+    });
+
+    /// <summary>The messages an older version saved. A log line that cannot be read is skipped.</summary>
+    private static List<StoredMessage> ReadOld(string path)
+    {
+        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            return JsonFile.LoadOrDefault(path, () => new MessageDocument()).Messages;
+
+        var messages = new List<StoredMessage>();
+        foreach (var line in JsonLog.ReadLines(path, out _))
+        {
+            MessageLogRecord? record;
+            try { record = JsonSerializer.Deserialize<MessageLogRecord>(line); }
+            catch (JsonException) { continue; }
+
+            if (record?.Message is { } message)
+            {
+                var index = messages.FindIndex(m => m.Id == message.Id);
+                if (index >= 0) messages[index] = message;
+                else messages.Add(message);
+            }
+            else if (record?.Read is { } readPeer)
+                Replace(m => m.PeerId == readPeer, m => m with { Read = true });
+            else if (record?.Seen is { } seenPeer)
+                Replace(m => m.PeerId == seenPeer && m.Outgoing && m.Status == MessageStatus.Sent, m => m with { Seen = true });
+            else if (record?.Deleted is { } deleted)
+                messages.RemoveAll(m => m.Id == deleted);
+        }
+        return messages;
+
+        void Replace(Predicate<StoredMessage> which, Func<StoredMessage, StoredMessage> change)
+        {
+            for (var i = 0; i < messages.Count; i++)
+                if (which(messages[i])) messages[i] = change(messages[i]);
+        }
     }
 
     /// <summary>Stores a message. A message with an id already stored is ignored, so a retried delivery does not duplicate it.</summary>
-    public void Add(StoredMessage message)
+    public void Add(StoredMessage message) => Reach(() =>
     {
-        lock (_lock)
-        {
-            if (_messages.Any(m => m.Id == message.Id)) return;
-            Upsert(message);
-            AppendRecord(new MessageLogRecord { Message = message });
-        }
-    }
+        using var transaction = _db.BeginTransaction();
+        if (Insert(message) > 0) Trim();
+        transaction.Commit();
+        return 0;
+    });
 
     /// <summary>Replaces the stored message with the same id, for example to record its delivery status.</summary>
-    public void Update(StoredMessage message)
-    {
-        lock (_lock)
-        {
-            var index = _messages.FindIndex(m => m.Id == message.Id);
-            if (index < 0) return;
-            _messages[index] = message;
-            AppendRecord(new MessageLogRecord { Message = message });
-        }
-    }
+    public void Update(StoredMessage message) => Reach(() => _db.Run(
+        """
+        UPDATE peer_messages SET peer_id = $p1, peer_name = $p2, outgoing = $p3, text = $p4, utc = $p5, status = $p6,
+            error = $p7, read = $p8, seen = $p9, attachment_name = $p10, attachment_size = $p11, edited = $p12
+        WHERE id = $p0
+        """, Values(message)));
 
     /// <summary>Deletes a message and its attachment file. Unknown ids are ignored.</summary>
-    public void Remove(string messageId)
+    public void Remove(string messageId) => Reach(() =>
     {
-        lock (_lock)
-        {
-            if (_messages.RemoveAll(m => m.Id == messageId) == 0) return;
-            var path = AttachmentPath(messageId);
-            if (path is not null) File.Delete(path);
-            AppendRecord(new MessageLogRecord { Deleted = messageId });
-        }
-    }
+        // The file first, as before: when it cannot be deleted the message stays, and the user can try again.
+        if (Find(messageId) is null) return 0;
+        if (AttachmentPath(messageId) is { } path) File.Delete(path);
+        return _db.Run("DELETE FROM peer_messages WHERE id = $p0", messageId);
+    });
 
     /// <summary>Writes an attachment's bytes, named by its message id.</summary>
     public void SaveAttachment(string messageId, byte[] data)
@@ -156,10 +200,8 @@ public sealed class MessageStore
         File.WriteAllBytes(Path.Combine(_filesDir, messageId), data);
     }
 
-    public StoredMessage? Find(string messageId)
-    {
-        lock (_lock) return _messages.FirstOrDefault(m => m.Id == messageId);
-    }
+    public StoredMessage? Find(string messageId) =>
+        Reach(() => Read($"SELECT {Columns} FROM peer_messages WHERE id = $p0", messageId).FirstOrDefault());
 
     /// <summary>The attachment file of a message, or null when there is none.</summary>
     public string? AttachmentPath(string messageId)
@@ -169,97 +211,75 @@ public sealed class MessageStore
         return File.Exists(path) ? path : null;
     }
 
-    public IReadOnlyList<StoredMessage> Thread(string peerId)
-    {
-        lock (_lock) return _messages.Where(m => m.PeerId == peerId).ToList();
-    }
+    public IReadOnlyList<StoredMessage> Thread(string peerId) =>
+        Reach(() => Read($"SELECT {Columns} FROM peer_messages WHERE peer_id = $p0 ORDER BY seq", peerId));
 
     /// <summary>One entry per peer, most recent conversation first.</summary>
-    public IReadOnlyList<MessageThread> Threads()
+    public IReadOnlyList<MessageThread> Threads() => Reach(() =>
     {
-        lock (_lock)
-        {
-            return _messages
-                .GroupBy(m => m.PeerId)
-                .Select(g =>
-                {
-                    var last = g.Last();
-                    return new MessageThread(g.Key, last.PeerName, last.Text, last.Utc, g.Count(m => !m.Outgoing && !m.Read));
-                })
-                .OrderByDescending(t => t.LastUtc)
-                .ToList();
-        }
-    }
+        using var command = _db.Command("""
+            SELECT m.peer_id, m.peer_name, m.text, m.utc, t.unread
+            FROM (SELECT max(seq) AS last, sum(outgoing = 0 AND read = 0) AS unread FROM peer_messages GROUP BY peer_id) t
+            JOIN peer_messages m ON m.seq = t.last
+            """);
+        using var reader = command.ExecuteReader();
+        var threads = new List<MessageThread>();
+        while (reader.Read())
+            threads.Add(new MessageThread(reader.GetString(0), reader.GetString(1), reader.GetString(2), Moment(reader.GetString(3)), reader.GetInt32(4)));
+        return threads.OrderByDescending(t => t.LastUtc).ToList();
+    });
 
     /// <summary>Marks the incoming messages of a peer as read. Returns true when any changed.</summary>
-    public bool MarkRead(string peerId)
-    {
-        lock (_lock)
-        {
-            if (!MarkReadInMemory(peerId)) return false;
-            AppendRecord(new MessageLogRecord { Read = peerId });
-            return true;
-        }
-    }
+    public bool MarkRead(string peerId) =>
+        Reach(() => _db.Run("UPDATE peer_messages SET read = 1 WHERE peer_id = $p0 AND read = 0", peerId)) > 0;
 
     /// <summary>Marks the delivered outgoing messages to a peer as seen by that peer. Returns true when any changed.</summary>
-    public bool MarkSeen(string peerId)
+    public bool MarkSeen(string peerId) => Reach(() => _db.Run(
+        "UPDATE peer_messages SET seen = 1 WHERE peer_id = $p0 AND outgoing = 1 AND seen = 0 AND status = $p1", peerId, MessageStatus.Sent)) > 0;
+
+    private int Insert(StoredMessage message) => _db.Run(
+        $"INSERT OR IGNORE INTO peer_messages ({Columns}) VALUES ($p0, $p1, $p2, $p3, $p4, $p5, $p6, $p7, $p8, $p9, $p10, $p11, $p12)", Values(message));
+
+    // Drops the oldest messages past the cap.
+    private void Trim() => _db.Run(
+        "DELETE FROM peer_messages WHERE seq <= (SELECT seq FROM peer_messages ORDER BY seq DESC LIMIT 1 OFFSET $p0)", MaxMessages);
+
+    // In the order of Columns.
+    private static object?[] Values(StoredMessage m) =>
+    [
+        m.Id, m.PeerId, m.PeerName, m.Outgoing, m.Text, m.Utc.ToString("O", CultureInfo.InvariantCulture), m.Status, m.Error,
+        m.Read, m.Seen, m.AttachmentName, m.AttachmentSize, m.Edited,
+    ];
+
+    private List<StoredMessage> Read(string sql, params object?[] values)
     {
-        lock (_lock)
-        {
-            if (!MarkSeenInMemory(peerId)) return false;
-            AppendRecord(new MessageLogRecord { Seen = peerId });
-            return true;
-        }
+        using var command = _db.Command(sql, values);
+        using var reader = command.ExecuteReader();
+        var found = new List<StoredMessage>();
+        while (reader.Read())
+            found.Add(new StoredMessage
+            {
+                Id = reader.GetString(0),
+                PeerId = reader.GetString(1),
+                PeerName = reader.GetString(2),
+                Outgoing = reader.GetBoolean(3),
+                Text = reader.GetString(4),
+                Utc = Moment(reader.GetString(5)),
+                Status = reader.GetString(6),
+                Error = reader.IsDBNull(7) ? null : reader.GetString(7),
+                Read = reader.GetBoolean(8),
+                Seen = reader.GetBoolean(9),
+                AttachmentName = reader.IsDBNull(10) ? null : reader.GetString(10),
+                AttachmentSize = reader.IsDBNull(11) ? null : reader.GetInt64(11),
+                Edited = reader.GetBoolean(12),
+            });
+        return found;
     }
 
-    /// <summary>Adds a message (dropping the oldest past the cap) or replaces the one with the same id. Used by Add and on load.</summary>
-    private void Upsert(StoredMessage message)
-    {
-        var index = _messages.FindIndex(m => m.Id == message.Id);
-        if (index >= 0)
-        {
-            _messages[index] = message;
-            return;
-        }
-        _messages.Add(message);
-        if (_messages.Count > MaxMessages)
-            _messages.RemoveRange(0, _messages.Count - MaxMessages);
-    }
+    private static DateTime Moment(string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
-    private bool MarkReadInMemory(string peerId)
+    private T Reach<T>(Func<T> action)
     {
-        var changed = false;
-        for (var i = 0; i < _messages.Count; i++)
-        {
-            var m = _messages[i];
-            if (m.PeerId != peerId || m.Read) continue;
-            _messages[i] = m with { Read = true };
-            changed = true;
-        }
-        return changed;
+        lock (_lock) return WorkspaceTables.Reach("The message history", action);
     }
-
-    private bool MarkSeenInMemory(string peerId)
-    {
-        var changed = false;
-        for (var i = 0; i < _messages.Count; i++)
-        {
-            var m = _messages[i];
-            if (m.PeerId != peerId || !m.Outgoing || m.Seen || m.Status != MessageStatus.Sent) continue;
-            _messages[i] = m with { Seen = true };
-            changed = true;
-        }
-        return changed;
-    }
-
-    private void AppendRecord(MessageLogRecord record)
-    {
-        _logBytes = JsonLog.Append(_path, JsonSerializer.Serialize(record, RecordOptions));
-        if (_logBytes > JsonLog.CompactThresholdBytes) Compact();
-    }
-
-    /// <summary>Rewrites the log with one record per stored message, in order.</summary>
-    private void Compact() =>
-        _logBytes = JsonLog.Rewrite(_path, _messages.Select(m => JsonSerializer.Serialize(new MessageLogRecord { Message = m }, RecordOptions)));
 }

@@ -229,6 +229,25 @@ public class JiraApiCaller
         return await ReadAsync<WorklogResponse>(res);
     }
 
+    /// <summary>One issue by its key, whoever it is assigned to. Null when it does not exist or this user may not see it.</summary>
+    public async Task<JiraIssue?> GetIssueAsync(string issueKey, params string[] fields)
+    {
+        using var res = await SendAsync(HttpMethod.Get, $"{BaseUrl}/rest/api/2/issue/{Uri.EscapeDataString(issueKey)}?fields={string.Join(",", fields)}");
+        if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized) AuthRejected = true;
+        if (!res.IsSuccessStatusCode) return null;
+        return (await res.Content.ReadAsStringAsync()).FromJson<JiraIssue>(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new CustomDateTimeConverter() } });
+    }
+
+    /// <summary>Adds a comment to an issue; returns why Jira refused it, or null when it was added.</summary>
+    public async Task<string?> AddCommentAsync(string issueKey, string text)
+    {
+        using var res = await SendAsync(HttpMethod.Post, $"{BaseUrl}/rest/api/2/issue/{Uri.EscapeDataString(issueKey)}/comment",
+            new StringContent(JsonSerializer.Serialize(new { body = text }), Encoding.UTF8, MediaTypeNames.Application.Json));
+        // A 403 here means "no permission to comment", not a lost session, so it must not end the login.
+        if (res.StatusCode == System.Net.HttpStatusCode.Forbidden) return "Jira does not let this user comment on the ticket.";
+        var answer = await ReadAsync<JiraResponseBase>(res);
+        return answer.IsOk ? null : answer.ErrorText();
+    }
 
     /// <summary>
     /// Worklogs for an issue that started at or after <paramref name="since"/>.

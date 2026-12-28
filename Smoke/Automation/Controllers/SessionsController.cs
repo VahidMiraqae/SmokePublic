@@ -14,6 +14,9 @@ public class SessionsController : ControllerBase
     private readonly SessionRepository _sessionRepo;
     private const int ExportBatchSize = 500;
 
+    /// <summary>How far back a text search looks when the caller names no start: it reads the full output of every task in range.</summary>
+    internal const int SearchDays = 7;
+
     /// <summary>
     /// Initializes the sessions controller.
     /// </summary>
@@ -29,7 +32,7 @@ public class SessionsController : ControllerBase
     /// <param name="from">Optional: ISO 8601 start date-time filter.</param>
     /// <param name="to">Optional: ISO 8601 end date-time filter.</param>
     /// <param name="result">Optional: filter by result (Success, Failure, Interrupted).</param>
-    /// <param name="q">Optional: full-text search in task stdout/stderr.</param>
+    /// <param name="q">Optional: text to find in task stdout/stderr. Without <paramref name="from"/> only the last <see cref="SearchDays"/> days are searched, and the answer says since when.</param>
     /// <param name="page">1-based page number (default 1).</param>
     /// <param name="pageSize">Items per page (default 20, max 100).</param>
     [HttpGet]
@@ -40,8 +43,11 @@ public class SessionsController : ControllerBase
             return BadRequest(new { error = new { code = "ERR_INVALID_DATE", message = "from and to must be ISO 8601 date-times." } });
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
+        DateTime? searchedFrom = null;
+        if (!string.IsNullOrEmpty(q) && fromDate is null)
+            fromDate = searchedFrom = (toDate ?? DateTime.UtcNow).AddDays(-SearchDays);
         var sessions = _sessionRepo.GetSessions(jobId, fromDate, toDate, result, q, page, pageSize, out var total);
-        return Ok(new { items = sessions, totalCount = total, page, pageSize });
+        return Ok(new { items = sessions, totalCount = total, page, pageSize, searchedFrom });
     }
 
     /// <summary>

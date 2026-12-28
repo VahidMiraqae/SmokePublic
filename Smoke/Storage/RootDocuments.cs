@@ -18,6 +18,12 @@ internal static class RootDocuments
     public const string JsonLinksKey = "smoke.json.links";
     public const string JsonPinsKey = "smoke.json.pins";
     public const string TopBarKey = "smoke.topbar";
+    public const string TrashKey = "smoke.trash";
+    public const string NotificationsKey = "smoke.notifications";
+    public const string VaultKey = "smoke.vault";
+
+    /// <summary>The downloads list. It never was a file; it is here because it is private like the ones above.</summary>
+    public const string DownloadsKey = "smoke.downloads";
 
     /// <summary>Each old file and the key its text was copied into, in the order they are imported.</summary>
     public static readonly (string File, string Key)[] Legacy =
@@ -30,6 +36,9 @@ internal static class RootDocuments
         ("json-links.json", JsonLinksKey),
         ("json-pins.json", JsonPinsKey),
         ("topbar.json", TopBarKey),
+        ("trash.json", TrashKey),
+        ("notifications.json", NotificationsKey),
+        ("vault.json", VaultKey),
     ];
 
     /// <summary>
@@ -63,6 +72,18 @@ internal static class RootDocuments
     /// <summary>The keys a page already reads by name (<c>/api/notes</c>, <c>/api/shortcuts</c>) rather than as stored data.</summary>
     public static bool Owned(string key) =>
         key is NotesKey or NotesDeletedKey or ShortcutsKey or ShortcutsFoldersKey or ShortcutsDeletedKey;
+
+    /// <summary>
+    /// The keys that are only ever reached through their own page's endpoints. The trash and the vault hold deleted and
+    /// live secrets - encrypted, but their names, usernames and addresses are not - and a download's address can carry an access token, so they are never handed out or
+    /// written as plain stored data, never put in an export file and never sent to GitHub. A key is compared the way the
+    /// stores name it and without case, because the file store's keys are file names.
+    /// </summary>
+    public static bool Private(string key)
+    {
+        try { key = KvKeys.Normalize(key); } catch (ArgumentException) { return false; } // no store holds such a key
+        return new[] { TrashKey, NotificationsKey, VaultKey, DownloadsKey }.Contains(key, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// A key that only makes sense beside its parent document: the deletions and the folder names behind the notes and

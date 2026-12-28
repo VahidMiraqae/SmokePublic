@@ -57,11 +57,13 @@ public static class TopBarStore
     private const string MessageOwner = "message";
     private const string MutedKey = "smoke.topbar.muted";
     private const string HiddenKey = "smoke.topbar.hidden";
+    private const string StripKey = "smoke.topbar.strip";
     private const string MessagePrefix = "msg:";
 
     private static readonly object Gate = new();
     private static readonly List<TopBarIndicator> Items = new();
     private static HashSet<string>? _muted;
+    private static HashSet<string>? _strip;
     private static Dictionary<string, HiddenIcon>? _hidden;
     private static readonly JsonSerializerOptions HiddenJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -140,6 +142,32 @@ public static class TopBarStore
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Owners the user also shows in the top bar, the strip inside the Smoke window. Off until turned on, and apart from
+    /// the dock: muting an owner or hiding an icon there changes nothing here.
+    /// </summary>
+    public static IReadOnlyList<string> StripOwners()
+    {
+        lock (Gate) return Strip().OrderBy(o => o, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Live indicators of the owners shown in the strip.</summary>
+    public static IReadOnlyList<TopBarIndicator> StripSnapshot()
+    {
+        var now = DateTime.Now;
+        lock (Gate) return Items.Where(i => Live(i, now) && Strip().Contains(i.Owner)).ToList();
+    }
+
+    public static void SetStrip(string owner, bool shown)
+    {
+        lock (Gate)
+        {
+            var set = Strip();
+            if (shown ? !set.Add(owner) : !set.Remove(owner)) return;
+            KvStore.Put(StripKey, JsonSerializer.SerializeToElement(set.OrderBy(o => o, StringComparer.Ordinal).ToList()));
+        }
+    }
+
     // Called under Gate. Loads the saved list once.
     private static Dictionary<string, HiddenIcon> Hidden()
     {
@@ -167,12 +195,15 @@ public static class TopBarStore
         KvStore.Put(HiddenKey, JsonSerializer.SerializeToElement(
             map.Values.OrderBy(h => h.Key, StringComparer.Ordinal).ToList(), HiddenJson));
 
-    // Called under Gate. Loads the saved list once.
-    private static HashSet<string> Muted()
+    // Called under Gate. Each loads its saved list once.
+    private static HashSet<string> Muted() => _muted ??= LoadOwners(MutedKey);
+
+    private static HashSet<string> Strip() => _strip ??= LoadOwners(StripKey);
+
+    private static HashSet<string> LoadOwners(string key)
     {
-        if (_muted is not null) return _muted;
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var (value, _) = KvStore.Get(MutedKey);
+        var (value, _) = KvStore.Get(key);
         if (value.ValueKind == JsonValueKind.Array)
         {
             foreach (var e in value.EnumerateArray())
@@ -180,7 +211,6 @@ public static class TopBarStore
                 if (e.ValueKind == JsonValueKind.String) set.Add(e.GetString()!);
             }
         }
-        _muted = set;
         return set;
     }
 

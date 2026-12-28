@@ -443,11 +443,22 @@ public class GitRepo
         return Cmd.RunWithRetry(GIT, $"--no-pager branch {a} {vv}", Directory, 2, false);
     }
 
-    /// <summary>One cheap process: a folder is a repo when rev-parse finds a git dir. A timeout is
+    /// <summary>Folders git itself has already accepted as a repository in this run.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Accepted = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A folder is a repo when rev-parse finds a git dir. Git is asked once per folder: after it said yes, the
+    /// folder stays a repo for as long as its own .git is there, so a refresh does not start a process to hear the same
+    /// answer. A folder below the top of a repo has no .git of its own and is asked about every time. A timeout is
     /// not evidence that the folder is not a repo, so it is treated as "still a repo", as before.</summary>
     private bool IsGitRepo()
     {
+        var gitDir = Path.Combine(Directory, ".git");
+        // A linked worktree or a submodule has a .git file naming the real folder.
+        var present = Path.Combine(gitDir, "HEAD").FileExist() || gitDir.FileExist();
+        if (present && Accepted.ContainsKey(Directory)) return true;
+
         var result = Cmd.Run(GIT, "rev-parse --git-dir", Directory);
+        if (present && result.Succeeded) Accepted[Directory] = true;
         return result.Succeeded || result.TimedOut;
     }
 
@@ -934,7 +945,7 @@ public class GitRepo
     /// <summary>
     /// One record per tag, newest first, same 0x1F/0x1E delimiter convention as GetLog and
     /// GetStashList -- but unlike --pretty=format (the commit-log engine those two use), the
-    /// ref-format engine behind `tag -l --format` does not interpret the textual "%x1f" escape:
+    /// ref-format engine behind `for-each-ref --format` does not interpret the textual "%x1f" escape:
     /// confirmed empirically against this git version, it comes back as the four literal
     /// characters, unprocessed. So the actual control-character bytes are embedded directly in the
     /// format string here instead of relying on git to convert a text escape.
@@ -944,15 +955,22 @@ public class GitRepo
     /// (which has no separate tag object to peel), so GitTag.Parse prefers it when present and
     /// falls back to %(objectname) otherwise, giving a consistent "commit this tag points to"
     /// regardless of which kind it is.
+    /// The same read also covers refs/stash, so the second value says whether there is any stash: only then does the
+    /// caller need a `git stash list`. When the read fails it is true, because nothing is known.
     /// </summary>
-    public string GetTags()
+    public (string Tags, bool HasStashes) GetTagsAndStashPresence()
     {
+        const string stashRef = "refs/stash";
         var fs = (char)0x1F;
         var rs = (char)0x1E;
         var result = Cmd.Run(GIT,
-            $@"tag -l --sort=-creatordate --format=""%(refname:short){fs}%(objectname){fs}%(*objectname){fs}%(creatordate:iso-strict){fs}%(contents:subject){rs}""",
+            $@"for-each-ref --sort=-creatordate --format=""%(refname:short){fs}%(objectname){fs}%(*objectname){fs}%(creatordate:iso-strict){fs}%(contents:subject){fs}%(refname){rs}"" refs/tags {stashRef}",
             Directory);
-        return result.Output;
+        if (!result.Succeeded) return (string.Empty, true);
+
+        var records = (result.Output ?? string.Empty).Split(rs);
+        var tags = records.Where(r => !r.EndsWith(fs + stashRef, StringComparison.Ordinal)).ToList();
+        return (string.Join(rs, tags), tags.Count < records.Length);
     }
 
     public CommandResult DeleteTag(string name) => Cmd.Run(GIT, $"tag -d {name}", Directory);

@@ -20,10 +20,11 @@ export default function Backup() {
   const [accounts, setAccounts] = useState(null)
   const [copies, setCopies] = useState(null)
   const [copyFailure, setCopyFailure] = useState(null)
+  const [copiedWorkspace, setCopiedWorkspace] = useState('')
 
   useEffect(() => {
     dataApi.snapshots()
-      .then(r => { setCopies(r.copies || []); setCopyFailure(r.failure || null) })
+      .then(r => { setCopies(r.copies || []); setCopyFailure(r.failure || null); setCopiedWorkspace(r.workspace || '') })
       .catch(() => setCopies([]))
   }, [])
 
@@ -119,7 +120,7 @@ export default function Backup() {
     setBusy(true)
     try {
       const r = await dataApi.importBackup(JSON.parse(await f.text()))
-      toast(`Imported ${r.keys} data sets, ${r.notes} notes, ${r.shortcuts} shortcuts. Reloading…`, 'success')
+      toast(`Imported ${r.keys} data sets, ${r.notes} notes, ${r.shortcuts} shortcuts, ${r.trash} trash items, ${r.notifications} notifications. Reloading…`, 'success')
       setTimeout(() => window.location.reload(), 1200)
     } catch (err) {
       toast(`Import failed: ${err.message}`, 'error')
@@ -137,19 +138,28 @@ export default function Backup() {
   }
 
   return (
-    <PageShell title="Backup" subtitle="Export or restore notes, shortcuts, todos, timers, clocks, stopwatches and saved HTTP requests in one file.">
+    <PageShell title="Backup" subtitle="Export this workspace's settings and lists to a file, restore a nightly copy, or sync with GitHub.">
       <div className="flex gap-8">
-        <button className="btn btn-primary" onClick={() => window.open(absoluteUrl(backends.smoke, '/api/backup/export'))}><Download /> Export everything</button>
+        <button className="btn btn-primary" onClick={() => window.open(absoluteUrl(backends.smoke, '/api/backup/export'))}><Download /> Export to a file</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => input.current.click()}><Upload /> Import backup</button>
         <input ref={input} type="file" accept="application/json,.json" hidden onChange={onFile} />
       </div>
       <p className="text-secondary" style={{ marginTop: 12 }}>
-        Import replaces todos, timers, clocks, stopwatches and saved requests with the file’s copy, and adds notes and shortcuts that are not already here. The vault is not included in backups.
+        The file holds the notes, shortcuts, todos, timers, clocks, stopwatches, saved requests, page settings, trash and notification history of this workspace. It is not encrypted, and it includes bank cards and saved SMTP passwords.
+      </p>
+      <p className="text-secondary" style={{ marginTop: 8 }}>
+        Not in the file: the vault and deleted secrets, clipboard history, LAN messages, the downloads list, network usage, automation jobs and their history, and Hoster apps. The nightly copies below hold those.
+      </p>
+      <p className="text-secondary" style={{ marginTop: 8 }}>
+        Import replaces todos, timers, clocks, stopwatches, saved requests and settings with the file’s copy, updates the notes and shortcuts it contains, and adds trash and notifications that are not already here.
       </p>
 
       {copies && (
         <div className="section">
           <div className="section-title">Copies on this PC</div>
+          <p className="text-secondary" style={{ marginBottom: 8 }}>
+            These are copies of the workspace in use{copiedWorkspace && <> (<strong>{copiedWorkspace}</strong>)</>}. Smoke copies every workspace on this PC separately; switch to another one to see or restore its copies.
+          </p>
           {copyFailure && (copies.length === 0 || new Date(copyFailure.failedAtUtc) > new Date(copies[0].takenAtUtc)) && (
             <p className="text-secondary" style={{ marginBottom: 8 }}>
               The last attempt made no copy ({when(copyFailure.failedAtUtc)}): {copyFailure.reason}.
@@ -161,7 +171,7 @@ export default function Backup() {
           ) : (
             <>
               <p className="text-secondary" style={{ marginBottom: 8 }}>
-                Smoke keeps recent copies of this workspace here, including its databases. The newest was taken {when(copies[0].takenAtUtc)}.
+                The copies include the databases. The newest was taken {when(copies[0].takenAtUtc)}.
               </p>
               <div className="check-list">
                 {copies.map(c => (

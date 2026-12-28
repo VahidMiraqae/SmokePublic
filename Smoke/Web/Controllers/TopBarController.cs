@@ -217,7 +217,7 @@ public class TopBarController : ControllerBase
 
     // Owners (sections) whose indicators are hidden from the top bar, and the single icons the user hid by right-clicking them.
     [HttpGet("/api/topbar/notify")]
-    public IActionResult GetNotify() => Ok(new { muted = TopBarStore.MutedOwners(), hidden = TopBarStore.HiddenIcons() });
+    public IActionResult GetNotify() => Ok(new { muted = TopBarStore.MutedOwners(), strip = TopBarStore.StripOwners(), hidden = TopBarStore.HiddenIcons() });
 
     // Turns one owner's top bar indicators on or off. Enabled = true shows them.
     [HttpPut("/api/topbar/notify/{owner}")]
@@ -229,6 +229,31 @@ public class TopBarController : ControllerBase
         }
         TopBarStore.SetMuted(owner, !request.Enabled);
         return Ok(new { ok = true, muted = TopBarStore.MutedOwners() });
+    }
+
+    // What the strip inside the Smoke window shows: the owners turned on for it, and their indicators.
+    [HttpGet("/api/topbar/strip")]
+    public IActionResult GetStrip() => Ok(new
+    {
+        owners = TopBarStore.StripOwners(),
+        // Shape and severity by name: that is what the page draws from, in the dock too.
+        items = TopBarStore.StripSnapshot().Select(i => new
+        {
+            i.Key, i.Label, i.Detail, i.Route, i.Icon, i.IconStroke, i.Tint, i.Progress, i.Value, i.Badge,
+            shape = i.Shape.ToString(), severity = i.Severity.ToString(),
+        }),
+    });
+
+    // Shows or hides one owner's indicators in the strip inside the Smoke window. The dock has its own switch (notify).
+    [HttpPut("/api/topbar/strip/{owner}")]
+    public IActionResult SetStrip(string owner, [FromBody] TopBarNotifyRequest request)
+    {
+        if (!TopBarOwners.IsValidName(owner))
+        {
+            return BadRequest(new { ok = false, error = "Unknown owner name." });
+        }
+        TopBarStore.SetStrip(owner, request.Enabled);
+        return Ok(new { ok = true, strip = TopBarStore.StripOwners() });
     }
 
     // Turns one top bar icon on or off, by its key. Hiding it normally happens by right-clicking the icon itself;

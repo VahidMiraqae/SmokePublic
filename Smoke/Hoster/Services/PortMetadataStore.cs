@@ -54,8 +54,7 @@ namespace Smoke.Hoster.Services
 
         private static void SaveUnlocked(List<PortMetadata> list)
         {
-            System.IO.Directory.CreateDirectory(Directory_);
-            File.WriteAllText(FilePath, JsonConvert.SerializeObject(list, Formatting.Indented));
+            Smoke.Data.JsonFile.WriteAtomic(FilePath, JsonConvert.SerializeObject(list, Formatting.Indented));
         }
     }
 }

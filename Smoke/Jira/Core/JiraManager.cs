@@ -189,6 +189,16 @@ public class JiraManager : IDisposable
 
     public bool IsLoggedIn => _caller?.IsOk ?? false;
 
+    public string? Host => _settings.Host;
+
+    /// <summary>One issue by its key, in the search or not. Null when Jira does not show it.</summary>
+    public async Task<JiraIssue?> GetIssueAsync(string key, params string[] fields) =>
+        _caller is { IsOk: true } caller ? await caller.GetIssueAsync(key, fields) : null;
+
+    /// <summary>Adds a comment to an issue; returns why it was not added, or null when it was.</summary>
+    public async Task<string?> AddCommentAsync(string key, string text) =>
+        _caller is { IsOk: true } caller ? await caller.AddCommentAsync(key, text) : "Log in on the Jira page first.";
+
     // --- Auth ---
 
     /// <summary>Tries the saved credentials; safe to call on startup.</summary>
