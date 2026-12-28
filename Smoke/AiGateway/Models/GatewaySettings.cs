@@ -16,7 +16,8 @@ public sealed class GatewaySettings
     /// <summary>The account the key files in %USERPROFILE%\.ssh normally belong to.</summary>
     public const string DefaultUser = "aiadmin";
 
-    public string Host { get; set; } = "192.168.1.31";
+    // Empty until it is typed: the page asks for the server and keeps its save button disabled until then.
+    public string Host { get; set; } = "";
     public int Port { get; set; } = 22;
 
     /// <summary>
@@ -39,7 +40,7 @@ public sealed class GatewaySettings
     public string VaultEntry { get; set; } = DefaultVaultEntry;
 
     /// <summary>Command that prints one snapshot JSON, run through the shell on the server.</summary>
-    public string Script { get; set; } = "python3 /opt/ai/strata/ai-who-snap.py";
+    public string Script { get; set; } = "python3 /opt/ai-gateway/snapshot.py";
 
     /// <summary>How often the AI gateway page refreshes itself, in seconds. 0 turns auto-refresh off.</summary>
     public int IntervalSeconds { get; set; } = 10;
