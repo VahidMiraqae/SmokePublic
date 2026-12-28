@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Plus, Copy, Eye, EyeOff, KeyRound, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Copy, Eye, EyeOff, KeyRound } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import PagePending from '../components/PagePending.jsx'
 import Dialog from '../components/Dialog.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Field from '../components/Field.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
 import SearchField from '../components/SearchField.jsx'
 import { vaultApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
@@ -45,24 +46,22 @@ export default function Vault() {
   const add = <button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add secret</button>
   return (
     <PageShell title="Vault" subtitle="Passwords and tokens, encrypted on this PC with your Windows account."
+      nav={items.length > 0 && <SearchField value={q} onChange={setQ} label="Search secrets" />}
       actions={items.length > 0 && add}>
-      {items.length > 0 && <div className="toolbar"><SearchField value={q} onChange={setQ} label="Search secrets" /></div>}
-      <div className="card-grid">
+      <div className="tiles">
         {visible.map((i) => {
           const open = shown[i.id] !== undefined
           return (
-            <div key={i.id} className="card">
+            <div key={i.id} data-item className="list-row stacks">
               <div className="row-text">
                 <div className="list-title">{i.name}</div>
                 <div className="list-sub">{[i.username, i.url].filter(Boolean).join(' · ')}</div>
               </div>
-              {open && <code className="secret-value">{shown[i.id] || '(empty)'}</code>}
-              <div className="card-actions">
-                <button className="btn btn-secondary btn-sm" onClick={() => copy(i)} disabled={busy}><Copy /> Copy</button>
-                <button className="btn btn-ghost btn-sm btn-icon" title={open ? 'Hide' : 'Show'} aria-label={open ? `Hide ${i.name}` : `Show ${i.name}`} aria-pressed={open} onClick={() => reveal(i.id)}>{open ? <EyeOff /> : <Eye />}</button>
-                <button className="btn btn-ghost btn-sm btn-icon" title="Edit" aria-label={`Edit ${i.name}`} onClick={() => { setEditId(i.id); setForm({ ...empty, name: i.name, username: i.username, url: i.url, notes: i.notes }) }}><Pencil /></button>
-                <button className="btn btn-ghost btn-sm btn-icon btn-danger" title="Move to trash" aria-label={`Move ${i.name} to the trash`} onClick={() => remove(i)} disabled={busy}><Trash2 /></button>
-              </div>
+              <button className="btn btn-ghost btn-sm btn-icon" title={open ? 'Hide' : 'Show'} aria-label={open ? `Hide ${i.name}` : `Show ${i.name}`} aria-pressed={open} onClick={() => reveal(i.id)}>{open ? <EyeOff /> : <Eye />}</button>
+              <button className="btn btn-ghost btn-sm btn-icon" title="Copy" aria-label={`Copy ${i.name}`} onClick={() => copy(i)} disabled={busy}><Copy /></button>
+              <ItemMenu item={{ kind: 'vault', id: i.id, title: i.name }} deleteLabel="Move to trash" onDelete={() => remove(i)}
+                extra={[{ label: 'Edit', onClick: () => { setEditId(i.id); setForm({ ...empty, name: i.name, username: i.username, url: i.url, notes: i.notes }) } }]} />
+              {open && <code className="secret-value row-full">{shown[i.id] || '(empty)'}</code>}
             </div>
           )
         })}

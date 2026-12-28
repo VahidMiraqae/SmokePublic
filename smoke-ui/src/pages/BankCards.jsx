@@ -69,14 +69,15 @@ export default function BankCards() {
   const add = <button className="btn btn-primary" onClick={() => setForm(empty)}><Plus /> Add card</button>
 
   return (
-      <PageShell width={{ storageKey: 'pages.width.bankCards', defaultWidth: 860 }} title="Bank cards" subtitle="Your cards. Reveal a number, or copy the number or CVV2 with one click."
-        actions={list.length > 0 && add}>
-      {list.length > 0 && <div className="toolbar"><SearchField value={q} onChange={setQ} label="Search cards" /></div>}
+    <PageShell title="Bank cards" subtitle="Card details are stored on this PC without encryption, in the workspace database. Keep PINs and passwords in the Vault."
+      status={list.length > 0 && <span title="Card details are stored on this PC without encryption, in the workspace database.">Not encrypted</span>}
+      nav={list.length > 0 && <SearchField value={q} onChange={setQ} label="Search cards" />}
+      actions={list.length > 0 && add}>
       <div className="card-grid">
         {shown.map((c) => {
           const show = revealed.has(c.id)
           return (
-            <div key={c.id} className="card bank-card">
+            <div key={c.id} data-item className="card bank-card">
               <div className="flex-between gap-8">
                 <div className="row-text"><div className="list-title">{c.name}</div></div>
                 <div className="flex gap-4 items-center">
@@ -129,6 +130,6 @@ export default function BankCards() {
           <Field label="CVV2"><input inputMode="numeric" maxLength={4} autoComplete="off" spellCheck={false} {...f('cvv2')} /></Field>
         </Dialog>
       )}
-      </PageShell>
+    </PageShell>
   )
 }

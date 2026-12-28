@@ -1,6 +1,8 @@
+// Both renderers in lib/markdown.js are covered here: renderMarkdown (HTML for the
+// preview pane) and parseMarkdown / parseInline (plain data for agent messages).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, parseInline, parseMarkdown } from './markdown.js';
 
 test('escapes html and renders headings', () => {
   const html = renderMarkdown('# Title\n<script>alert(1)</script>');
@@ -116,3 +118,40 @@ test('handles empty and null input', () => {
   assert.equal(renderMarkdown(null), '');
   assert.equal(renderMarkdown(undefined), '');
 });
+
+test('splits a message into blocks', () => {
+  const blocks = parseMarkdown('# Done\nFirst line\nsecond line\n\n- one\n  - two\n1. three\n\n```sql\nselect 1\n\n-- # not a heading\n```\n> quoted')
+  assert.deepEqual(blocks.map((b) => b.type), ['heading', 'paragraph', 'list', 'code', 'quote'])
+  assert.equal(blocks[1].text, 'First line\nsecond line')
+  assert.deepEqual(blocks[2].items.map((i) => [i.depth, i.marker, i.text]), [[0, '•', 'one'], [1, '•', 'two'], [0, '1.', 'three']])
+  assert.equal(blocks[3].text, 'select 1\n\n-- # not a heading')
+})
+
+test('reads a table and leaves a lone pipe alone', () => {
+  const [table] = parseMarkdown('| File | State |\n|---|---|\n| a.cs | new |\n| b \\| c | gone |')
+  assert.deepEqual(table, { type: 'table', head: ['File', 'State'], rows: [['a.cs', 'new'], ['b | c', 'gone']] })
+  assert.equal(parseMarkdown('a | b\nplain')[0].type, 'paragraph')
+})
+
+test('an unfinished code block takes the rest and ends', () => {
+  assert.deepEqual(parseMarkdown('```\nx'), [{ type: 'code', text: 'x' }])
+  assert.deepEqual(parseMarkdown(''), [])
+  assert.deepEqual(parseMarkdown(undefined), [])
+})
+
+test('italic text is read, stars that are not markup stay', () => {
+  assert.deepEqual(parseInline('1. *`a: true` skips it.* Then'), [
+    { type: 'text', text: '1. ' }, { type: 'italic', text: '`a: true` skips it.' }, { type: 'text', text: ' Then' }])
+  for (const plain of ['2 * 3 * 4', 'sp/*.PRC and *.VIW', 'a*b*c', 'SELECT * FROM t, u.*']) {
+    assert.deepEqual(parseInline(plain), [{ type: 'text', text: plain }])
+  }
+  assert.deepEqual(parseInline('**bold** *it*').map((p) => p.type), ['bold', 'text', 'italic'])
+})
+
+test('only web addresses become links', () => {
+  assert.deepEqual(parseInline('see [MR](https://x.y/1) or `a**b` **bold** https://x.y/2.'), [
+    { type: 'text', text: 'see ' }, { type: 'link', text: 'MR', href: 'https://x.y/1' }, { type: 'text', text: ' or ' },
+    { type: 'code', text: 'a**b' }, { type: 'text', text: ' ' }, { type: 'bold', text: 'bold' }, { type: 'text', text: ' ' },
+    { type: 'link', text: 'https://x.y/2', href: 'https://x.y/2' }, { type: 'text', text: '.' }])
+  assert.ok(parseInline('[x](javascript:alert(1)) <img src=x>').every((p) => p.type === 'text'))
+})

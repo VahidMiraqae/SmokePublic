@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Send, RefreshCw, Check, CheckCheck, Clock, AlertCircle, GripVertical, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
+import { Send, RefreshCw, Check, CheckCheck, Clock, AlertCircle, ArrowLeft, MessageSquare, Paperclip, X, Pencil, Trash2, History } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
-import ListRow from '../components/ListRow.jsx'
+import EmptyState from '../components/EmptyState.jsx'
 import Loading from '../components/Loading.jsx'
 import ErrorText from '../components/ErrorText.jsx'
 import { useToast } from '../components/Toast.jsx'
@@ -9,6 +9,8 @@ import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
 import { messagingApi } from '../api.js'
 import { askConfirm } from '../lib/confirm.js'
+import { clickable } from '../lib/clickable.js'
+import { usePrompt } from '../components/PromptDialog.jsx'
 
 // Plain text messages between Smoke instances on the same network. Peers find each other by UDP
 // announce; messages travel over the peer listener on port 5255. Only text for now.
@@ -18,7 +20,7 @@ const STATUS_ICON = {
   sending: { Icon: Clock, label: 'Sending' },
   sent: { Icon: Check, label: 'Sent' },
   seen: { Icon: CheckCheck, label: 'Seen', color: 'var(--accent)' },
-  failed: { Icon: AlertCircle, label: 'Not delivered', color: 'var(--danger, #dc2626)' },
+  failed: { Icon: AlertCircle, label: 'Not delivered', color: 'var(--danger)' },
 }
 
 // True when a poll returned the same messages in the same order, so the previous array can be kept.
@@ -84,9 +86,6 @@ function timeLabel(v) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-const PAGE_WIDTH_KEY = 'messaging.pageWidth'
-const clampPageWidth = (w) => Math.min(1600, Math.max(480, w))
-
 export default function Messaging() {
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
@@ -97,13 +96,11 @@ export default function Messaging() {
   const [threadLoading, setThreadLoading] = useState(false)
   const [draft, setDraft] = useState('')
   const [loadError, setLoadError] = useState(null)
-  const [renaming, setRenaming] = useState(null)
+  const prompt = usePrompt()
   const [file, setFile] = useState(null)
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(null) // { id, text } of the bubble being edited
   const fileInputRef = useRef(null)
-  const [pageWidth, setPageWidth] = useState(() => clampPageWidth(Number(localStorage.getItem(PAGE_WIDTH_KEY)) || 1100))
-  const resizeRef = useRef(null)
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -224,9 +221,9 @@ export default function Messaging() {
     }).then(() => Promise.all([loadThread(selected), loadThreads()])).catch(() => {})
   }
 
-  const saveName = () => {
-    const name = renaming?.trim()
-    setRenaming(null)
+  // The other machines show this name; it is up to 40 characters long.
+  const rename = async () => {
+    const name = (await prompt('Name', 'Your name for others', { action: 'Rename', initial: state.self.name }))?.trim().slice(0, 40)
     if (!name || name === state?.self.name) return
     run(() => messagingApi.rename(name), { onSuccess: setState })
   }
@@ -239,238 +236,158 @@ export default function Messaging() {
       .map((t) => ({ ...t, online: false })),
   ]
 
-  return (
-    <div className="messaging-page" style={{ position: 'relative', width: `min(${pageWidth}px, 100%)`, maxWidth: '100%' }}>
-      <PageShell
-        title="Messages"
-        subtitle="Messages to other Smoke instances on this network."
-        status={state ? `You are "${state.self.name}"` : undefined}
-        fill
-        actions={
-          <button className="btn ghost" onClick={() => { loadState(); loadThreads() }} title="Refresh">
-            <RefreshCw size={14} />
-          </button>
-        }
-      >
-
-      <div
-        title="Drag to resize"
-        onPointerDown={(e) => { resizeRef.current = { x: e.clientX, w: pageWidth }; e.currentTarget.setPointerCapture(e.pointerId) }}
-        onPointerMove={(e) => { const r = resizeRef.current; if (r) setPageWidth(clampPageWidth(r.w + e.clientX - r.x)) }}
-        onPointerUp={() => { if (!resizeRef.current) return; resizeRef.current = null; localStorage.setItem(PAGE_WIDTH_KEY, String(pageWidth)) }}
-        onPointerCancel={() => { resizeRef.current = null }}
-        style={{ position: 'absolute', right: -10, top: '50%', transform: 'translateY(-50%)', cursor: 'col-resize', color: 'var(--muted, #888)', touchAction: 'none', display: 'flex', alignItems: 'center', padding: 2 }}
-      >
-        <GripVertical size={16} />
+  const peopleList = (
+    <nav className="chat-people" aria-label="People">
+      <div className="chat-people-list">
+        {people.length === 0 && <div className="chat-none">No one else is here yet. Start Smoke on another computer in this network.</div>}
+        {people.map((p) => (
+          <div key={p.peerId} className={`line clickable${selected === p.peerId ? ' selected' : ''}${p.online ? '' : ' offline'}`}
+            aria-current={selected === p.peerId || undefined} {...clickable(() => setSelected(p.peerId))}>
+            <span className="chat-dot" title={p.online ? 'Online' : 'Offline'} />
+            <div className="row-text"><div>{p.peerName}</div></div>
+            {p.unread ? <span className="count-badge">{p.unread}</span> : null}
+          </div>
+        ))}
       </div>
+      <button className="chat-me" onClick={rename} title="Change your name">
+        <span className="row-text"><span className="block">You are <strong>{state?.self.name}</strong></span></span><Pencil />
+      </button>
+    </nav>
+  )
 
-      <ErrorText>{loadError}</ErrorText>
+  const separator = (label, small) => <div className={`chat-sep${small ? ' small' : ''}`}><span>{label}</span></div>
 
-      {!state && !loadError && <Loading />}
+  const bubble = (m) => {
+    const status = m.outgoing ? (m.seen && m.status === 'sent' ? STATUS_ICON.seen : STATUS_ICON[m.status]) : null
+    return (
+      <div className={`chat-message${m.outgoing ? ' mine' : ''}`}>
+        <div className="chat-bubble" title={m.error || undefined}>
+          {m.attachmentName && (isImageName(m.attachmentName) ? (
+            <a href={messagingApi.fileUrl(m.id)} target="_blank" rel="noreferrer">
+              <img src={messagingApi.fileUrl(m.id)} alt={m.attachmentName} />
+            </a>
+          ) : (
+            <a className="chat-file" href={messagingApi.fileUrl(m.id)} download={m.attachmentName}>
+              <Paperclip /><span>{m.attachmentName}</span><small>{formatSize(m.attachmentSize)}</small>
+            </a>
+          ))}
+          {editing?.id === m.id ? (
+            <div className="chat-edit">
+              <textarea
+                autoFocus
+                aria-label="Message"
+                value={editing.text}
+                onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() }
+                  if (e.key === 'Escape') setEditing(null)
+                }}
+                rows={2}
+                maxLength={4000}
+              />
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setEditing(null)} title="Cancel (Esc)" aria-label="Cancel edit"><X /></button>
+              <button className="btn btn-primary btn-icon btn-sm" onClick={saveEdit} disabled={busy || (!editing.text.trim() && !m.attachmentName)} title="Save (Enter)" aria-label="Save edit"><Check /></button>
+            </div>
+          ) : m.text && <div>{m.text}</div>}
+        </div>
+        <div className="chat-meta">
+          <span className="chat-tools">
+            {m.outgoing && m.status !== 'sending' && editing?.id !== m.id && (
+              <button onClick={() => setEditing({ id: m.id, text: m.text })} title="Edit message" aria-label="Edit message"><Pencil /></button>
+            )}
+            {m.status !== 'sending' && (
+              <button onClick={() => deleteMessage(m)} disabled={busy} title="Delete message" aria-label="Delete message"><Trash2 /></button>
+            )}
+          </span>
+          <span>{timeLabel(m.utc)}</span>
+          {m.edited && <span title="Edited"><History aria-label="Edited" /></span>}
+          {status && <span title={status.label} style={{ color: status.color }}><status.Icon aria-label={status.label} /></span>}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <PageShell
+      title="Messages"
+      subtitle="Messages and files to other Smoke computers in this network."
+      fill
+      actions={
+        <button className="btn btn-ghost btn-icon" onClick={() => { loadState(); loadThreads() }} title="Refresh" aria-label="Refresh"><RefreshCw /></button>
+      }
+    >
+      <ErrorText message={loadError} className="mb-8" />
+      {!state && !loadError && <Loading label="messages" />}
 
       {state && (
-        <div className="messaging" style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 12, flex: 1, minHeight: 0 }}>
-          <div className="list" style={{ overflowY: 'auto' }}>
-            <div className="subtitle" style={{ padding: '4px 8px' }}>
-              {renaming !== null ? (
-                <input
-                  autoFocus
-                  value={renaming}
-                  maxLength={40}
-                  onChange={(e) => setRenaming(e.target.value)}
-                  onBlur={saveName}
-                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(null) }}
-                  style={{ width: '100%' }}
-                />
-              ) : (
-                <button className="btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setRenaming(state.self.name)}>
-                  Your name: {state.self.name}
-                </button>
+        <div className="chat-frame">
+          <div className={`chat${selected ? ' open' : ''}`}>
+            {peopleList}
+            <section className="chat-thread">
+              {!selected && <EmptyState icon={MessageSquare} title="Choose a person" />}
+              {selected && (
+                <>
+                  <header className="chat-head">
+                    <button className="btn btn-ghost btn-icon btn-sm chat-back" onClick={() => setSelected(null)} title="People" aria-label="People"><ArrowLeft /></button>
+                    <strong>{selectedName}</strong>
+                    {!selectedPeer && <span className="text-warning">Offline, messages cannot be sent</span>}
+                    {selectedPeer && (state.typing ?? []).includes(selected) && <span className="text-secondary">typing…</span>}
+                  </header>
+
+                  <div className="chat-messages">
+                    {threadLoading && <Loading label="messages" />}
+                    {messages.map((m, i) => {
+                      const showDay = i === 0 || dayKey(messages[i - 1].utc) !== dayKey(m.utc)
+                      const showHour = !showDay && hourKey(messages[i - 1].utc) !== hourKey(m.utc)
+                      return (
+                        <Fragment key={m.id}>
+                          {showDay && separator(dayLabel(m.utc))}
+                          {showHour && separator(hourLabel(m.utc), true)}
+                          {bubble(m)}
+                        </Fragment>
+                      )
+                    })}
+                    <div ref={bottomRef} />
+                  </div>
+
+                  <div {...dropProps} className={`chat-compose${dragging ? ' dragging' : ''}`}>
+                    {file && (
+                      <div className="chat-attached">
+                        <Paperclip /><span>{file.name}</span><small>{formatSize(file.size)}</small>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setFile(null)} title="Remove attachment" aria-label="Remove attachment"><X /></button>
+                      </div>
+                    )}
+                    <input ref={fileInputRef} type="file" onChange={pickFile} hidden />
+                    <button className="btn btn-ghost btn-icon btn-sm" onClick={() => fileInputRef.current?.click()} disabled={!selectedPeer || busy}
+                      title="Attach a file (up to 10 MB)" aria-label="Attach a file"><Paperclip /></button>
+                    <textarea
+                      ref={inputRef}
+                      value={draft}
+                      onChange={(e) => { setDraft(e.target.value); signalTyping() }}
+                      onKeyDown={onKey}
+                      onPaste={(e) => {
+                        // A pasted file or image (e.g. a screenshot) becomes the attachment; plain text pastes as usual.
+                        const pasted = e.clipboardData?.files?.[0]
+                        if (!pasted) return
+                        e.preventDefault()
+                        attachFile(pasted)
+                      }}
+                      rows={1}
+                      maxLength={4000}
+                      placeholder="Message"
+                      aria-label="Message"
+                      title="Enter sends, Shift+Enter starts a new line"
+                      disabled={!selectedPeer}
+                    />
+                    <button className="btn btn-primary btn-icon btn-sm" onClick={send} disabled={busy || (!draft.trim() && !file) || !selectedPeer}
+                      title="Send (Enter)" aria-label="Send"><Send /></button>
+                  </div>
+                </>
               )}
-            </div>
-
-            {people.length === 0 && (
-              <div className="subtitle" style={{ padding: '8px' }}>
-                No one else is on the network yet. Start Smoke on another machine on the same LAN.
-              </div>
-            )}
-
-            {people.map((p) => (
-              <ListRow
-                key={p.peerId}
-                selected={selected === p.peerId}
-                inactive={!p.online}
-                onClick={() => setSelected(p.peerId)}
-                leading={
-                  <span>
-                    <span title={p.online ? 'Online' : 'Offline'} style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, marginRight: 8, background: p.online ? 'var(--success, #16a34a)' : 'var(--border-strong)' }} />
-                    {p.peerName}
-                  </span>
-                }
-                trailing={p.unread ? <span className="badge">{p.unread}</span> : null}
-              />
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
-            {!selected && <div className="subtitle">Choose a person to start a conversation.</div>}
-
-            {selected && (
-              <>
-                <div style={{ fontWeight: 500, marginBottom: 8 }}>
-                  {selectedName}
-                  {!selectedPeer && <span className="subtitle"> · offline, messages cannot be sent</span>}
-                  {selectedPeer && (state?.typing ?? []).includes(selected) && <span className="subtitle"> · typing…</span>}
-                </div>
-
-                {threadLoading && <Loading label="messages" />}
-                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 4 }}>
-                  {messages.map((m, i) => {
-                    const showDay = i === 0 || dayKey(messages[i - 1].utc) !== dayKey(m.utc)
-                    const showHour = !showDay && hourKey(messages[i - 1].utc) !== hourKey(m.utc)
-                    const status = m.outgoing ? (m.seen && m.status === 'sent' ? STATUS_ICON.seen : STATUS_ICON[m.status]) : null
-                    return (
-                      <Fragment key={m.id}>
-                        {showDay && (
-                          <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0', fontSize: 12 }}>
-                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                            <span>{dayLabel(m.utc)}</span>
-                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                          </div>
-                        )}
-                        {showHour && (
-                          <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0', fontSize: 11, opacity: 0.7 }}>
-                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                            <span>{hourLabel(m.utc)}</span>
-                            <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                          </div>
-                        )}
-                        <div style={{ alignSelf: m.outgoing ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', flexDirection: 'column', alignItems: m.outgoing ? 'flex-end' : 'flex-start', gap: 2 }}>
-                          <div
-                            style={{
-                              padding: '6px 10px',
-                              borderRadius: 8,
-                              background: m.outgoing ? 'var(--accent-soft)' : 'var(--surface)',
-                              border: '1px solid var(--border)',
-                              whiteSpace: 'pre-wrap',
-                              wordBreak: 'break-word',
-                              minWidth: 0,
-                            }}
-                            title={m.error || undefined}
-                          >
-                            {m.attachmentName && (isImageName(m.attachmentName) ? (
-                              <a href={messagingApi.fileUrl(m.id)} target="_blank" rel="noreferrer" style={{ display: 'block' }}>
-                                <img src={messagingApi.fileUrl(m.id)} alt={m.attachmentName} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 6 }} />
-                              </a>
-                            ) : (
-                              <a href={messagingApi.fileUrl(m.id)} download={m.attachmentName} style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'inherit' }}>
-                                <Paperclip size={14} />
-                                <span>{m.attachmentName}</span>
-                                <span className="subtitle" style={{ fontSize: 11 }}>{formatSize(m.attachmentSize)}</span>
-                              </a>
-                            ))}
-                            {editing?.id === m.id ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 240 }}>
-                                <textarea
-                                  autoFocus
-                                  value={editing.text}
-                                  onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() }
-                                    if (e.key === 'Escape') setEditing(null)
-                                  }}
-                                  rows={2}
-                                  maxLength={4000}
-                                  style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', font: 'inherit', lineHeight: '20px', padding: '4px 6px', background: 'transparent', color: 'inherit', border: '1px solid var(--border)', borderRadius: 6 }}
-                                />
-                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
-                                  <button className="btn ghost btn-icon btn-sm" onClick={() => setEditing(null)} title="Cancel (Esc)" aria-label="Cancel edit"><X size={12} /></button>
-                                  <button className="btn primary btn-icon btn-sm" onClick={saveEdit} disabled={busy || !editing.text.trim() && !m.attachmentName} title="Save (Enter)" aria-label="Save edit"><Check size={12} /></button>
-                                </div>
-                              </div>
-                            ) : (
-                              m.text && <div style={{ marginTop: m.attachmentName ? 6 : 0 }}>{m.text}</div>
-                            )}
-                          </div>
-                          <div className="subtitle" style={{ fontSize: 10, opacity: 0.45, display: 'flex', alignItems: 'center', gap: 3, paddingRight: 2 }}>
-                            <span>{timeLabel(m.utc)}</span>
-                            {m.edited && (
-                              <span title="Edited" style={{ display: 'inline-flex' }}>
-                                <History size={11} />
-                              </span>
-                            )}
-                            {status && (
-                              <span title={status.label} style={{ display: 'inline-flex', color: status.color }}>
-                                <status.Icon size={12} />
-                              </span>
-                            )}
-                            {m.outgoing && m.status !== 'sending' && editing?.id !== m.id && (
-                              <button onClick={() => setEditing({ id: m.id, text: m.text })} title="Edit message" aria-label="Edit message"
-                                      style={{ display: 'inline-flex', background: 'none', border: 'none', padding: 2, color: 'inherit', cursor: 'pointer' }}>
-                                <Pencil size={11} />
-                              </button>
-                            )}
-                            {m.status !== 'sending' && (
-                              <button onClick={() => deleteMessage(m)} disabled={busy} title="Delete message" aria-label="Delete message"
-                                      style={{ display: 'inline-flex', background: 'none', border: 'none', padding: 2, color: 'inherit', cursor: 'pointer' }}>
-                                <Trash2 size={11} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </Fragment>
-                    )
-                  })}
-                  <div ref={bottomRef} />
-                </div>
-
-                <div {...dropProps} style={{ position: 'relative', marginTop: 8, border: `1px solid ${dragging ? 'var(--accent)' : 'var(--border)'}`, borderRadius: 8, background: 'var(--surface)' }}>
-                  {file && (
-                    <div className="subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px 0', fontSize: 12 }}>
-                      <Paperclip size={13} />
-                      <span>{file.name}</span>
-                      <span>{formatSize(file.size)}</span>
-                      <button className="btn ghost btn-icon btn-sm" onClick={() => setFile(null)} title="Remove attachment" aria-label="Remove attachment">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  )}
-                  <input ref={fileInputRef} type="file" onChange={pickFile} style={{ display: 'none' }} />
-                  <button className="btn ghost btn-icon btn-sm" onClick={() => fileInputRef.current?.click()} disabled={!selectedPeer || busy}
-                          title="Attach a file (up to 10 MB)" aria-label="Attach a file"
-                          style={{ position: 'absolute', left: 8, bottom: 8 }}>
-                    <Paperclip />
-                  </button>
-                  <textarea
-                    ref={inputRef}
-                    value={draft}
-                    onChange={(e) => { setDraft(e.target.value); signalTyping() }}
-                    onKeyDown={onKey}
-                    onPaste={(e) => {
-                      // A pasted file or image (e.g. a screenshot) becomes the attachment; plain text pastes as usual.
-                      const pasted = e.clipboardData?.files?.[0]
-                      if (!pasted) return
-                      e.preventDefault()
-                      attachFile(pasted)
-                    }}
-                    rows={2}
-                    maxLength={4000}
-                    placeholder="Type a message. Enter sends, Shift+Enter starts a new line."
-                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', border: 'none', outline: 'none', background: 'transparent', padding: '10px 44px 10px 44px', font: 'inherit', lineHeight: '20px', color: 'inherit' }}
-                    disabled={!selectedPeer}
-                  />
-                  <button className="btn primary btn-icon btn-sm" onClick={send} disabled={busy || (!draft.trim() && !file) || !selectedPeer}
-                          title="Send (Enter)" aria-label="Send"
-                          style={{ position: 'absolute', right: 8, bottom: 8 }}>
-                    <Send />
-                  </button>
-                </div>
-              </>
-            )}
+            </section>
           </div>
         </div>
       )}
-      </PageShell>
-    </div>
+    </PageShell>
   )
 }

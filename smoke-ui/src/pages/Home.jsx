@@ -4,12 +4,12 @@ import { UsageWidget, TimeWidget, TodosWidget, SnippetsWidget, ClocksWidget, Not
 export default function Home() {
   return (
     <PageShell title="Home">
-      <div className="card-grid">
-        <UsageWidget />
+      <div className="panels">
         <TimeWidget />
+        <UsageWidget />
         <TodosWidget />
-        <SnippetsWidget />
         <NotesWidget />
+        <SnippetsWidget />
         <ClocksWidget />
       </div>
     </PageShell>

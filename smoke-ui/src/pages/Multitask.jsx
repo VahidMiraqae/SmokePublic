@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Square, Columns2, Columns3, LayoutGrid, Plus } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ExternalLink, Square, Columns2, Columns3, LayoutGrid, Plus } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
+import Segmented from '../components/Segmented.jsx'
+import { usePrompt } from '../components/PromptDialog.jsx'
 import { navLinks } from '../sections.js'
 import { useLanNav, isShown } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
@@ -91,6 +94,13 @@ export default function Multitask() {
     update((w) => ({ panes: w.panes.map((p, i) => (i === index ? to : p)) }))
   }
 
+  const prompt = usePrompt()
+  async function rename() {
+    const { id, name } = current
+    const next = (await prompt('Name', 'Rename multitask', { action: 'Rename', initial: name }))?.trim()
+    if (next) setStore((s) => ({ ...s, items: s.items.map((w) => (w.id === id ? { ...w, name: next } : w)) }))
+  }
+
   function addWorkspace() {
     setStore((s) => {
       const seq = Number.isFinite(s.seq) ? s.seq : 0
@@ -118,42 +128,24 @@ export default function Multitask() {
     <div className="workspace">
       <PageShell
         title="Multitask"
+        subtitle="Up to four sections side by side. Each set keeps its own sections and layout."
         fill
+        sections={store.items.map((w) => ({ key: w.id, label: w.name }))}
+        activeSection={current.id}
+        onSectionChange={(id) => setStore((s) => ({ ...s, active: id }))}
         actions={
           <>
-            <select
-              value={current.id}
-              onChange={(e) => setStore((s) => ({ ...s, active: e.target.value }))}
-              aria-label="Multitask"
-            >
-              {store.items.map((w) => (
-                <option key={w.id} value={w.id}>{w.name}</option>
-              ))}
-            </select>
-            <button className="btn btn-ghost btn-icon btn-sm" onClick={addWorkspace} title="New multitask" aria-label="New multitask">
+            <Segmented label="Layout" value={current.layout} onChange={(id) => update(() => ({ layout: id }))}
+              options={LAYOUTS.map((l) => ({ value: l.id, label: l.label, icon: l.icon }))} />
+            <button className="btn btn-ghost btn-icon" onClick={addWorkspace} title="New multitask" aria-label="New multitask">
               <Plus />
             </button>
             {/* The kebab is on the layout the page is showing: copy it or move it to another workspace, or delete it. */}
             {/* The last view can neither be taken out nor moved out: the kebab keeps only the copy. */}
             <ItemMenu item={{ kind: 'multitask', id: current.id, title: current.name }}
+              kebabClassName="" extra={[{ label: 'Rename', onClick: rename }]}
               onDelete={store.items.length > 1 ? () => removeWorkspace(current.id) : undefined}
               canMove={store.items.length > 1} />
-            <div className="segmented">
-              {LAYOUTS.map((l) => {
-                const Icon = l.icon
-                return (
-                  <button
-                    key={l.id}
-                    className={`segmented-item${current.layout === l.id ? ' active' : ''}`}
-                    onClick={() => update(() => ({ layout: l.id }))}
-                    title={l.label}
-                    aria-label={l.label}
-                  >
-                    <Icon />
-                  </button>
-                )
-              })}
-            </div>
           </>
         }
       >
@@ -172,6 +164,7 @@ export default function Multitask() {
                   <option key={l.to} value={l.to}>{l.label}</option>
                 ))}
               </select>
+              <Link className="btn btn-ghost btn-icon btn-sm" to={to} title="Open alone" aria-label="Open alone"><ExternalLink /></Link>
             </div>
             <iframe title={`Pane ${i + 1}`} src={`${to}?pane=${current.id}-${i}`} />
           </section>

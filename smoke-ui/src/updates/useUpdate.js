@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { backends, request } from '../api.js'
+import { updatesEnabled } from './feature.js'
 import './update.css'
 
 // Update status for the whole app. The Settings link in Layout and the Settings section read the
-// same value, so it is loaded once and shared. Smoke (private) has a stub at this path; the export
-// replaces the stub with this file (public-export.txt, [overlay]).
+// same value, so it is loaded once and shared. A build that is updated by hand keeps this off; see feature.js.
 
 let current = null
 let started = false
@@ -56,6 +56,8 @@ export function watchForRestart(version, onStalled) {
 export function useUpdate() {
   const [update, setUpdate] = useState(current)
   useEffect(() => {
+    // Off in a build that is updated by hand: nothing is asked and the Settings section stays empty.
+    if (!updatesEnabled) return
     listeners.add(setUpdate)
     if (!started) {
       started = true

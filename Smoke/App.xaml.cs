@@ -22,8 +22,16 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
 
         // Nothing may open the workspace database before the pending restore below has run, so this start logs its
-        // failures to the file until the restore is over.
+        // failures to the file until the restore is over. Even a handover to an elevated process can log one.
         Smoke.Services.ErrorLog.PreferFile();
+
+        // Smoke runs with administrator rights: a start without them hands over to an elevated process and this
+        // one exits (AdminMode.SmokeOnly.cs; SmokePublic has no implementation of that hook).
+        if (AdminMode.Start(e.Args))
+        {
+            Shutdown();
+            return;
+        }
 
         ProtocolRegistration.Register();
 
@@ -54,7 +62,7 @@ public partial class App : System.Windows.Application
         // A restore the Backup page armed, before any store, WebView2 or Automation code has the data folders open - it
         // replaces the workspace's files and databases, so it is only possible while nothing holds them. It also runs
         // before any name migration or the web host, which would otherwise have moved or opened those folders already.
-        // It has to come after the mutex is taken: RestartSmoke starts the new process while this one is still alive,
+        // It has to come after the handover above: RestartSmoke starts the new process while this one is still alive,
         // so until this process owns the mutex the old one still has the databases open and the renames a restore makes
         // would fail with a sharing violation.
         ApplyPendingRestore();

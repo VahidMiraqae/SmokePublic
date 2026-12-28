@@ -54,11 +54,10 @@ export default function Snippets() {
 
   return (
     <PageShell title="Snippets" subtitle="Reusable commands and text. Click one to copy it."
-      width={{ storageKey: 'pages.width.snippets', defaultWidth: 860 }} actions={list.length > 0 && add}>
-      {list.length > 0 && <div className="toolbar"><SearchField value={q} onChange={setQ} label="Search snippets" /></div>}
-      <div className="list">
+      nav={list.length > 0 && <SearchField value={q} onChange={setQ} label="Search snippets" />} actions={list.length > 0 && add}>
+      <div className="tiles">
         {shown.map((s) => (
-          <div key={s.id} className="list-row clickable" title="Copy" {...clickable(() => copy(s))}>
+          <div key={s.id} className="list-row clickable" data-item title={s.text} {...clickable(() => copy(s))}>
             <div className="row-text">
               <div><span className="list-title">{s.name}</span> {s.tags && <span className="list-sub">{s.tags}</span>}</div>
               <div className="list-sub mono">{s.text}</div>

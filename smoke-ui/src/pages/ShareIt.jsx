@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Download, Share2, Trash2, X } from 'lucide-react'
+import { Check, Download, Trash2, X } from 'lucide-react'
 import { shareItApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
@@ -7,7 +7,9 @@ import { usePollWhenVisible } from '../lib/usePolling.js'
 import { fmtDateTime } from '../lib/dateFmt.js'
 import { SHARE_MODES } from '../lib/itemActions.js'
 import PageShell from '../components/PageShell.jsx'
-import Loading from '../components/Loading.jsx'
+import PagePending from '../components/PagePending.jsx'
+import Panel from '../components/Panel.jsx'
+import Segmented from '../components/Segmented.jsx'
 import ErrorText from '../components/ErrorText.jsx'
 
 // An offer waits this long for an answer before Smoke drops it (ShareItStore.PendingOfferLifetime).
@@ -104,6 +106,9 @@ function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
         </span>
         <span className="shareit-tag">{MODE_LABEL[offer.mode] || MODE_LABEL.editable}</span>
         <span className="shareit-tag">{OFFER_STATE[offer.decision] || offer.decision}</span>
+        {offer.decision !== 'pending' && (
+          <button className="btn btn-ghost btn-icon btn-sm" title="Remove from this list" aria-label="Remove from this list" disabled={busy} onClick={() => onForget(offer.id)}><Trash2 /></button>
+        )}
       </div>
 
       <div className="shareit-offer-meta">
@@ -114,7 +119,7 @@ function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
       </div>
       {offer.error && <ErrorText message={offer.error} />}
 
-      <div className="shareit-offer-actions">
+      {(offer.decision === 'pending' || offer.canInstall) && <div className="shareit-offer-actions">
         {offer.decision === 'pending' && (
           <>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onAnswer(offer.id, true)}>
@@ -130,15 +135,14 @@ function Offer({ offer, now, busy, onAnswer, onInstall, onForget }) {
             <Download /> Run {offer.fileName}
           </button>
         )}
-        {offer.decision !== 'pending' && (
-          <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => onForget(offer.id)}>
-            <Trash2 /> Remove
-          </button>
-        )}
-      </div>
+      </div>}
     </div>
   )
 }
+
+// What the other machine may do with the copy can be changed after the share was sent: a copy it has already agreed to is
+// changed there, and one still waiting takes it when it is agreed. A file has no such state, so its share has none.
+const canSetMode = (s) => s.module !== 'installers' && (s.status === 'waiting' || s.status === 'accepted')
 
 // This page is the record of sharing: what this machine offered, with the mode it chose, and what was offered here.
 // Offering something is not done from here - it starts from the item's own menu on the page that holds it.
@@ -174,14 +178,7 @@ export default function ShareIt() {
       onSuccess: (r) => { if (r) { toast(done(r)); load() } },
     })
 
-  if (!state) {
-    return (
-      <PageShell title="ShareIt" width={{ storageKey: 'pages.width.shareit', defaultWidth: 780 }}>
-        {!error && <Loading label="ShareIt" />}
-        <ErrorText message={error} prefix="ShareIt is not available: " />
-      </PageShell>
-    )
-  }
+  if (!state) return <PagePending title="ShareIt" label="ShareIt" error={error} onRetry={load} />
 
   const modules = state.modules ?? []
   const incoming = state.incoming ?? []
@@ -191,23 +188,20 @@ export default function ShareIt() {
   const proposals = state.proposals ?? []
   const sentProposals = state.sentProposals ?? []
 
+  const waiting = proposals.filter((p) => p.state === 'pending').length
+  const count = (n) => n > 0 && <span className="count-badge">{n}</span>
+
   return (
     <PageShell
       title="ShareIt"
-      subtitle="What you have shared, and what other members have offered you. To share something, open it on its own page - a note or a shortcut - and choose Share from its menu."
-      width={{ storageKey: 'pages.width.shareit', defaultWidth: 780 }}
+      subtitle="What members in this network offered you, and what you offered them. To share something, choose Share in the menu of a note or a shortcut. Nothing is added to a computer before its owner agrees."
     >
-      <ErrorText message={error} className="shareit-error" />
+      <ErrorText message={error} prefix="Not up to date: " className="mb-8" />
 
-      <section className="section">
-        <h2 className="section-title">
-          Asking you
-          {open.length > 0 && <span className="shareit-count">{open.length}</span>}
-        </h2>
-        {incoming.length === 0 ? (
-          <p className="text-secondary">No one is sharing anything with you.</p>
-        ) : (
-          <div className="shareit-list">
+      <div className="board wide">
+        <div className="stack">
+          <Panel title={<>Offered to you{count(open.length)}</>}>
+            {incoming.length === 0 && <div className="text-secondary">Nothing yet.</div>}
             {[...open, ...decided].map((o) => (
               <Offer
                 key={o.id}
@@ -226,65 +220,41 @@ export default function ShareIt() {
                 onForget={(id) => act(() => shareItApi.forget(id), () => 'Removed.')}
               />
             ))}
-          </div>
-        )}
-      </section>
+          </Panel>
 
-      {proposals.length > 0 && (
-        <section className="section">
-          <h2 className="section-title">
-            Changes to your items
-            {proposals.some((p) => p.state === 'pending') && <span className="shareit-count">{proposals.filter((p) => p.state === 'pending').length}</span>}
-          </h2>
-          <div className="shareit-list">
-            {proposals.map((p) => (
-              <Proposal
-                key={p.id}
-                proposal={p}
-                owner
-                busy={busy}
-                onDecide={(id, approve) =>
-                  act(
-                    () => shareItApi.decide(id, approve),
-                    (r) => (approve ? 'Change kept, and sent to every copy.' : 'Change undone on that machine.'),
-                  )
-                }
-              />
-            ))}
-          </div>
-        </section>
-      )}
+          {proposals.length > 0 && (
+            <Panel title={<>Changes to your items{count(waiting)}</>}
+              info="Someone changed a copy you shared. Keeping the change sends it to every copy; undoing it sends their copy back.">
+              {proposals.map((p) => (
+                <Proposal
+                  key={p.id}
+                  proposal={p}
+                  owner
+                  busy={busy}
+                  onDecide={(id, approve) =>
+                    act(
+                      () => shareItApi.decide(id, approve),
+                      () => (approve ? 'Change kept, and sent to every copy.' : 'Change undone on that machine.'),
+                    )
+                  }
+                />
+              ))}
+            </Panel>
+          )}
+        </div>
 
-      {sentProposals.length > 0 && (
-        <section className="section">
-          <h2 className="section-title">Changes you made</h2>
-          <div className="shareit-list">
-            {sentProposals.map((p) => <Proposal key={p.id} proposal={p} owner={false} busy={busy} onDecide={() => {}} />)}
-          </div>
-        </section>
-      )}
-
-      <section className="section">
-        <h2 className="section-title">You offered</h2>
-        {outgoing.length === 0 ? (
-          <p className="text-secondary">You have not shared anything yet. Open a note or a shortcut and choose Share from its menu.</p>
-        ) : (
-          <div className="shareit-list">
+        <div className="stack">
+          <Panel title="You offered">
+            {outgoing.length === 0 && <div className="text-secondary">Nothing yet.</div>}
             {outgoing.map((s) => (
               <div key={s.id} className="shareit-offer">
                 <div className="shareit-offer-head">
                   <span className="shareit-offer-who">{s.peerName}</span>
-                  <span className="text-secondary">
-                    {s.moduleTitle.toLowerCase()}: <strong>{s.title}</strong>
-                  </span>
-                  <span className="shareit-tag">
-                    {s.status === 'accepted'
-                      ? (s.mode === 'readonly' ? 'They can only read it' : 'They can change it')
-                      : (MODE_LABEL[s.mode] || MODE_LABEL.editable)}
-                  </span>
-                  <span className={`shareit-tag${s.status === 'failed' ? ' error' : ''}`}>
-                    {SENT_STATE[s.status] || s.status}
-                  </span>
+                  <span className="text-secondary">{s.moduleTitle.toLowerCase()}: <strong>{s.title}</strong></span>
+                  {!canSetMode(s) && <span className="shareit-tag">{MODE_LABEL[s.mode] || MODE_LABEL.editable}</span>}
+                  <span className={`shareit-tag${s.status === 'failed' ? ' error' : ''}`}>{SENT_STATE[s.status] || s.status}</span>
+                  <button className="btn btn-ghost btn-icon btn-sm" title="Remove from this list" aria-label="Remove from this list" disabled={busy}
+                    onClick={() => act(() => shareItApi.forget(s.id), () => 'Removed.')}><Trash2 /></button>
                 </div>
                 <div className="shareit-offer-meta">
                   {s.detail || s.moduleTitle}
@@ -292,38 +262,28 @@ export default function ShareIt() {
                   {s.answeredUtc && ` · answered ${fmtDateTime(s.answeredUtc)}`}
                 </div>
                 {s.error && <ErrorText message={s.error} />}
-                <div className="shareit-offer-actions">
-                  {/* What the other machine may do with the copy can be changed after the share was sent: a copy it has
-                      already agreed to is changed there, and one still waiting takes it when it is agreed. A file has
-                      no such state, so its share has nothing to toggle. */}
-                  {s.module !== 'installers' && (s.status === 'waiting' || s.status === 'accepted') && (
-                    <span className="shareit-mode">
-                      <span className="shareit-mode-label">Their copy is</span>
-                      {SHARE_MODES.map((m) => (
-                        <button
-                          key={m.id}
-                          className={`btn btn-sm${s.mode === m.id ? ' btn-primary' : ' btn-ghost'}`}
-                          disabled={busy || s.mode === m.id}
-                          onClick={() => act(() => shareItApi.setMode(s.id, m.id), () => (s.status === 'accepted' ? `Their copy is ${m.label.toLowerCase()} now.` : `The offer is ${m.label.toLowerCase()} now.`))}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </span>
-                  )}
-                  <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => act(() => shareItApi.forget(s.id), () => 'Removed.')}>
-                    <Trash2 /> Remove
-                  </button>
-                </div>
+                {canSetMode(s) && (
+                  <div className="shareit-offer-actions">
+                    <span className="list-sub">Their copy is</span>
+                    <Segmented label="Their copy is" value={s.mode} options={SHARE_MODES.map((m) => ({ value: m.id, label: m.label }))}
+                      onChange={(mode) => {
+                        if (busy || mode === s.mode) return
+                        const word = MODE_LABEL[mode].toLowerCase()
+                        act(() => shareItApi.setMode(s.id, mode), () => (s.status === 'accepted' ? `Their copy is ${word} now.` : `The offer is ${word} now.`))
+                      }} />
+                  </div>
+                )}
               </div>
             ))}
-          </div>
-        )}
-      </section>
+          </Panel>
 
-      <p className="text-secondary shareit-note">
-        <Share2 /> Offers only reach members on this network, and nothing is added to a PC before its owner agrees.
-      </p>
+          {sentProposals.length > 0 && (
+            <Panel title="Changes you made" info="Changes to copies others shared with you. Their owner decides whether to keep them.">
+              {sentProposals.map((p) => <Proposal key={p.id} proposal={p} owner={false} busy={busy} onDecide={() => {}} />)}
+            </Panel>
+          )}
+        </div>
+      </div>
     </PageShell>
   )
 }

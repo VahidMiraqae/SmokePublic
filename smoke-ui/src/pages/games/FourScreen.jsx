@@ -68,7 +68,7 @@ export function FourScreen({ game, myName, play, controls }) {
         </div>
       </div>
 
-      <GameSide headline={headline(game)} game={game} controls={controls}>
+      <GameSide headline={headline(game)} warn={game.connectionLost} controls={controls}>
         {latest !== undefined && !over && <p className="gm-hint">Last disc: column {latest + 1}.</p>}
       </GameSide>
     </div>
