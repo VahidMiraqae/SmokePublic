@@ -88,7 +88,7 @@ public sealed class DataSync
         ["smoke.clocks.tab"] = ("Clocks page tab", "The tab you last opened on the Clocks page."),
         ["smoke.http.saved"] = ("Saved HTTP requests", "Requests you saved on the HTTP page."),
         ["smoke.snippets"] = ("Snippets", "Saved text snippets."),
-        ["smoke.bearings.shortlist"] = ("Bearing shortlist", "The bearings you kept on the Bearings page, with their notes."),
+
         ["smoke.topbar.shortcuts"] = ("Top bar shortcuts", "Shortcuts pinned to the top bar."),
         ["smoke.topbar.align"] = ("Top bar shortcut position", "Whether pinned shortcuts sit at the left, centre or right of the top bar."),
         ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
