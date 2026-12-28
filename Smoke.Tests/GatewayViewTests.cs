@@ -99,6 +99,31 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void The_cap_refuses_the_third_card_when_two_sockets_are_already_busy()
+    {
+        // Three slots claim Anna, and she holds two sockets: the two strongest claims stay,
+        // the third card is refused with the plural count.
+        var s = Snap(new LiveDto
+        {
+            Running = 3,
+            Slots = new List<SlotDto>
+            {
+                Busy(0, "decoding", 40, prompt: 100, elapsed: 1),
+                Busy(1, "decoding", 30, prompt: 100, elapsed: 6),
+                Busy(2, "decoding", 20, prompt: 100, elapsed: 11),
+            },
+        }, Done("192.168.1.41", "14:04:59"), Done("192.168.1.41", "14:04:54"), Done("192.168.1.41", "14:04:49"));
+        s.Conns = new List<string> { "2 192.168.1.41" };
+
+        var view = Build(s);
+
+        Assert.Equal("confident", view.Slots[0].Attrib!.Level);
+        Assert.Equal("confident", view.Slots[1].Attrib!.Level);
+        Assert.Equal("not", view.Slots[2].Attrib!.Level);
+        Assert.Contains("2 open sockets", view.Slots[2].Attrib!.Note);
+    }
+
+    [Fact]
     public void A_client_that_has_gone_away_loses_its_name_and_cannot_inherit_its_cache()
     {
         var builder = new GatewayViewBuilder();
@@ -112,10 +137,13 @@ public sealed class GatewayViewTests
         }, Done("192.168.1.41", "14:04:54")), cfg);
         builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
 
-        // Anna closes her laptop: no socket open. Her name must not stay on the idle card.
+        // Anna closes her laptop: no socket open. Her name must not stay on the idle card, and the
+        // memory that would write it back into owners.json is dropped with it.
         var gone = Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } });
         gone.Conns = new List<string>();
-        Assert.Null(builder.Build(gone, cfg).Slots[0].Attrib);
+        var goneView = builder.Build(gone, cfg);
+        Assert.Null(goneView.Slots[0].Attrib);
+        Assert.Empty(builder.Owners);
 
         // And a new request that fits her old cache must not inherit her name either: with only
         // Omid connected, the slot can only be named from evidence about Omid.
@@ -126,6 +154,34 @@ public sealed class GatewayViewTests
         });
         next.Conns = new List<string> { "1 192.168.1.42" };
         Assert.NotEqual("Anna", builder.Build(next, cfg).Slots[0].Attrib!.Name);
+    }
+
+    [Fact]
+    public void Pruning_drops_only_the_client_that_left()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // Both clients have a turn running: Anna on slot 0, Omid on slot 1.
+        var first = Snap(new LiveDto
+        {
+            Running = 2,
+            Slots = new List<SlotDto>
+            {
+                Busy(0, "decoding", 40, prompt: 100, elapsed: 5),
+                Busy(1, "decoding", 30, prompt: 100, elapsed: 10),
+            },
+        }, Done("192.168.1.41", "14:04:54"), Done("192.168.1.42", "14:04:49"));
+        first.Conns = new List<string> { "1 192.168.1.41", "1 192.168.1.42" };
+        builder.Build(first, cfg);
+
+        // Only Omid stays connected: Anna's memory goes with her socket, Omid's stays on his card.
+        var s = Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000), Idle(1, 5000) } });
+        s.Conns = new List<string> { "1 192.168.1.42" };
+        var view = builder.Build(s, cfg);
+
+        Assert.Null(view.Slots[0].Attrib);
+        Assert.Equal("Omid", view.Slots[1].Attrib!.Name);
     }
 
     [Fact]

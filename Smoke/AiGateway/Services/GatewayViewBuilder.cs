@@ -93,7 +93,9 @@ public sealed class GatewayViewBuilder
     {
         // A client with no socket open cannot be running anywhere: every name remembered for one of
         // its slots is stale, so it goes. Otherwise an idle card keeps showing a ghost, and the cache
-        // rule hands that name to whatever new request lands on the slot.
+        // rule hands that name to whatever new request lands on the slot. The connection list is
+        // trusted as it comes: a snapshot that reports zero connections wipes the memory, and it
+        // re-accumulates as soon as busy slots are attributed again.
         foreach (var slotNo in _owners.Keys.ToList())
             if (attributor.SocketsFor(_owners[slotNo].Name) == 0)
                 _owners.Remove(slotNo);
@@ -260,7 +262,8 @@ public sealed class GatewayViewBuilder
             }
 
             // While every socket of this client is busy with an active claim, its remembered name must
-            // not also sit on the idle cards; the memory itself is kept for later.
+            // not also sit on the idle cards; the memory itself is kept for later. Counting claims
+            // counts slots: every slot contributes at most one claim for a client.
             if (memory.Count > 0 && active.Count >= sockets)
                 foreach (var c in memory)
                     slots[c.Index] = slots[c.Index] with { Attrib = null };
