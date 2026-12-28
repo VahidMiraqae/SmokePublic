@@ -101,7 +101,7 @@ public sealed class GatewayViewTests
     [Fact]
     public void The_cap_refuses_the_third_card_when_two_sockets_are_already_busy()
     {
-        // Three slots claim Anna, and she holds two sockets: the two strongest claims stay,
+        // Three slots claim alpha, and she holds two sockets: the two strongest claims stay,
         // the third card is refused with the plural count.
         var s = Snap(new LiveDto
         {
@@ -112,8 +112,8 @@ public sealed class GatewayViewTests
                 Busy(1, "decoding", 30, prompt: 100, elapsed: 6),
                 Busy(2, "decoding", 20, prompt: 100, elapsed: 11),
             },
-        }, Done("192.168.1.41", "14:04:59"), Done("192.168.1.41", "14:04:54"), Done("192.168.1.41", "14:04:49"));
-        s.Conns = new List<string> { "2 192.168.1.41" };
+        }, Done("192.0.2.41", "14:04:59"), Done("192.0.2.41", "14:04:54"), Done("192.0.2.41", "14:04:49"));
+        s.Conns = new List<string> { "2 192.0.2.41" };
 
         var view = Build(s);
 
@@ -129,15 +129,15 @@ public sealed class GatewayViewTests
         var builder = new GatewayViewBuilder();
         var cfg = new GatewaySettings();
 
-        // Anna's turn on slot 0, then the slot goes idle still holding her cache.
+        // alpha's turn on slot 0, then the slot goes idle still holding her cache.
         builder.Build(Snap(new LiveDto
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 5) },
-        }, Done("192.168.1.41", "14:04:54")), cfg);
+        }, Done("192.0.2.41", "14:04:54")), cfg);
         builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
 
-        // Anna closes her laptop: no socket open. Her name must not stay on the idle card, and the
+        // alpha closes her laptop: no socket open. Her name must not stay on the idle card, and the
         // memory that would write it back into owners.json is dropped with it.
         var gone = Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } });
         gone.Conns = new List<string>();
@@ -146,14 +146,14 @@ public sealed class GatewayViewTests
         Assert.Empty(builder.Owners);
 
         // And a new request that fits her old cache must not inherit her name either: with only
-        // Omid connected, the slot can only be named from evidence about Omid.
+        // beta connected, the slot can only be named from evidence about beta.
         var next = Snap(new LiveDto
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 4000, elapsed: 2) },
         });
-        next.Conns = new List<string> { "1 192.168.1.42" };
-        Assert.NotEqual("Anna", builder.Build(next, cfg).Slots[0].Attrib!.Name);
+        next.Conns = new List<string> { "1 192.0.2.42" };
+        Assert.NotEqual("alpha", builder.Build(next, cfg).Slots[0].Attrib!.Name);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class GatewayViewTests
         var builder = new GatewayViewBuilder();
         var cfg = new GatewaySettings();
 
-        // Both clients have a turn running: Anna on slot 0, Omid on slot 1.
+        // Both clients have a turn running: alpha on slot 0, beta on slot 1.
         var first = Snap(new LiveDto
         {
             Running = 2,
@@ -171,17 +171,17 @@ public sealed class GatewayViewTests
                 Busy(0, "decoding", 40, prompt: 100, elapsed: 5),
                 Busy(1, "decoding", 30, prompt: 100, elapsed: 10),
             },
-        }, Done("192.168.1.41", "14:04:54"), Done("192.168.1.42", "14:04:49"));
-        first.Conns = new List<string> { "1 192.168.1.41", "1 192.168.1.42" };
+        }, Done("192.0.2.41", "14:04:54"), Done("192.0.2.42", "14:04:49"));
+        first.Conns = new List<string> { "1 192.0.2.41", "1 192.0.2.42" };
         builder.Build(first, cfg);
 
-        // Only Omid stays connected: Anna's memory goes with her socket, Omid's stays on his card.
+        // Only beta stays connected: alpha's memory goes with her socket, beta's stays on his card.
         var s = Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000), Idle(1, 5000) } });
-        s.Conns = new List<string> { "1 192.168.1.42" };
+        s.Conns = new List<string> { "1 192.0.2.42" };
         var view = builder.Build(s, cfg);
 
         Assert.Null(view.Slots[0].Attrib);
-        Assert.Equal("Omid", view.Slots[1].Attrib!.Name);
+        Assert.Equal("beta", view.Slots[1].Attrib!.Name);
     }
 
     [Fact]
@@ -190,12 +190,12 @@ public sealed class GatewayViewTests
         var builder = new GatewayViewBuilder();
         var cfg = new GatewaySettings();
 
-        // Anna's turn on slot 1, and the slot is remembered by her while it sits idle.
+        // alpha's turn on slot 1, and the slot is remembered by her while it sits idle.
         builder.Build(Snap(new LiveDto
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(1, "decoding", 40, prompt: 100, elapsed: 5) },
-        }, Done("192.168.1.41", "14:04:54")), cfg);
+        }, Done("192.0.2.41", "14:04:54")), cfg);
         builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(1, 5000) } }), cfg);
 
         // Her new turn now runs on slot 0, and she still holds a single socket: one card, one name.
@@ -203,10 +203,10 @@ public sealed class GatewayViewTests
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 1), Idle(1, 5000) },
-        }, Done("192.168.1.41", "14:04:54")), cfg);
+        }, Done("192.0.2.41", "14:04:54")), cfg);
 
         Assert.Equal("confident", view.Slots[0].Attrib!.Level);
-        Assert.Equal("Anna", view.Slots[0].Attrib!.Name);
+        Assert.Equal("alpha", view.Slots[0].Attrib!.Name);
         Assert.Null(view.Slots[1].Attrib);   // the memory steps aside for the live claim
     }
 
@@ -220,21 +220,21 @@ public sealed class GatewayViewTests
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(1, "decoding", 40, prompt: 100, elapsed: 5) },
-        }, Done("192.168.1.41", "14:04:54")), cfg);
+        }, Done("192.0.2.41", "14:04:54")), cfg);
         builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(1, 5000) } }), cfg);
 
-        // Anna now holds two sockets: one runs on slot 0, and the memory on slot 1 still stands.
+        // alpha now holds two sockets: one runs on slot 0, and the memory on slot 1 still stands.
         var s = Snap(new LiveDto
         {
             Running = 1,
             Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 1), Idle(1, 5000) },
-        }, Done("192.168.1.41", "14:04:54"));
-        s.Conns = new List<string> { "2 192.168.1.41" };
+        }, Done("192.0.2.41", "14:04:54"));
+        s.Conns = new List<string> { "2 192.0.2.41" };
 
         var view = builder.Build(s, cfg);
 
-        Assert.Equal("Anna", view.Slots[0].Attrib!.Name);
-        Assert.Equal("Anna", view.Slots[1].Attrib!.Name);   // the free socket keeps the memory alive
+        Assert.Equal("alpha", view.Slots[0].Attrib!.Name);
+        Assert.Equal("alpha", view.Slots[1].Attrib!.Name);   // the free socket keeps the memory alive
     }
 
     [Fact]
