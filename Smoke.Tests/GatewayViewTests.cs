@@ -5,8 +5,9 @@ using Xunit;
 namespace Smoke.Tests;
 
 /// <summary>
-/// Building the page from one snapshot: the counts shown as-is, and the two rules that can take a
-/// name away or move one to another slot (the socket limit, and the cache a slot keeps).
+/// Building the page from one snapshot: the counts shown as-is, and the rules that can take a
+/// name away or move one to another slot (the socket limit, the remembered idle name, and the
+/// cache a slot keeps).
 /// </summary>
 public sealed class GatewayViewTests
 {
@@ -95,6 +96,89 @@ public sealed class GatewayViewTests
         Assert.Equal("not", view.Slots[1].Attrib!.Level);
         Assert.Equal("not", view.Slots[2].Attrib!.Level);
         Assert.Contains("1 open socket", view.Slots[1].Attrib!.Note);
+    }
+
+    [Fact]
+    public void A_client_that_has_gone_away_loses_its_name_and_cannot_inherit_its_cache()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // Anna's turn on slot 0, then the slot goes idle still holding her cache.
+        builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } }), cfg);
+
+        // Anna closes her laptop: no socket open. Her name must not stay on the idle card.
+        var gone = Snap(new LiveDto { Slots = new List<SlotDto> { Idle(0, 5000) } });
+        gone.Conns = new List<string>();
+        Assert.Null(builder.Build(gone, cfg).Slots[0].Attrib);
+
+        // And a new request that fits her old cache must not inherit her name either: with only
+        // Omid connected, the slot can only be named from evidence about Omid.
+        var next = Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 4000, elapsed: 2) },
+        });
+        next.Conns = new List<string> { "1 192.168.1.42" };
+        Assert.NotEqual("Anna", builder.Build(next, cfg).Slots[0].Attrib!.Name);
+    }
+
+    [Fact]
+    public void A_busy_slot_keeps_the_name_when_one_socket_cannot_cover_the_memory_too()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        // Anna's turn on slot 1, and the slot is remembered by her while it sits idle.
+        builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(1, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(1, 5000) } }), cfg);
+
+        // Her new turn now runs on slot 0, and she still holds a single socket: one card, one name.
+        var view = builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 1), Idle(1, 5000) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+
+        Assert.Equal("confident", view.Slots[0].Attrib!.Level);
+        Assert.Equal("Anna", view.Slots[0].Attrib!.Name);
+        Assert.Null(view.Slots[1].Attrib);   // the memory steps aside for the live claim
+    }
+
+    [Fact]
+    public void A_remembered_name_survives_while_a_socket_of_its_client_is_still_free()
+    {
+        var builder = new GatewayViewBuilder();
+        var cfg = new GatewaySettings();
+
+        builder.Build(Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(1, "decoding", 40, prompt: 100, elapsed: 5) },
+        }, Done("192.168.1.41", "14:04:54")), cfg);
+        builder.Build(Snap(new LiveDto { Slots = new List<SlotDto> { Idle(1, 5000) } }), cfg);
+
+        // Anna now holds two sockets: one runs on slot 0, and the memory on slot 1 still stands.
+        var s = Snap(new LiveDto
+        {
+            Running = 1,
+            Slots = new List<SlotDto> { Busy(0, "decoding", 40, prompt: 100, elapsed: 1), Idle(1, 5000) },
+        }, Done("192.168.1.41", "14:04:54"));
+        s.Conns = new List<string> { "2 192.168.1.41" };
+
+        var view = builder.Build(s, cfg);
+
+        Assert.Equal("Anna", view.Slots[0].Attrib!.Name);
+        Assert.Equal("Anna", view.Slots[1].Attrib!.Name);   // the free socket keeps the memory alive
     }
 
     [Fact]

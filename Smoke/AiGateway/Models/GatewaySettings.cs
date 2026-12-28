@@ -86,6 +86,7 @@ public sealed class GatewaySettings
 /// <summary>
 /// Who last used a slot. Kept between refreshes so an idle slot still shows the client
 /// that is most likely to come back to it, and so a slot that starts again right after
-/// its own cache is recognised as the same conversation.
+/// its own cache is recognised as the same conversation. A client with no socket open
+/// cannot be running anywhere, so the builder drops the memory at the next read.
 /// </summary>
 public sealed record SlotOwner(int Slot, string Name, GuessLevel Level, DateTime At);
