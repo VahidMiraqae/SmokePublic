@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download as DownloadIcon, FolderOpen, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Download as DownloadIcon, FolderOpen, Pause, Play, Plus, RotateCcw, X } from 'lucide-react'
 import PageShell from '../components/PageShell.jsx'
 import PagePending from '../components/PagePending.jsx'
-import ListRow from '../components/ListRow.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import ErrorText from '../components/ErrorText.jsx'
 import Dialog from '../components/Dialog.jsx'
@@ -80,44 +79,44 @@ export default function Downloads() {
     return [STATE[d.state], ...parts].filter(Boolean).join(' · ')
   }
 
+  const working = data.items.filter((d) => d.state === 'Downloading')
+  const total = working.reduce((sum, d) => sum + (speed[d.id] ?? 0), 0)
   const newButton = <button className="btn btn-primary" onClick={() => setForm({ urls: '', folder: data.folder, fileName: '' })}><Plus /> New download</button>
 
   return (
     <PageShell
       title="Downloads"
       subtitle="Three files at a time, each over several connections when the server allows it. Closing Smoke keeps what is there; it goes on at the next start."
-      actions={<>
+      status={working.length > 0 && `${working.length} active${total > 0 ? ` · ${bytes(Math.round(total))}/s` : ''}`}
+      actions={data.items.length > 0 && <>
+        {data.items.some((d) => d.state === 'Completed') && (
+          <button className="btn btn-secondary" title="Takes the finished ones off the list; the files stay" disabled={busy}
+            onClick={() => run(async () => { await downloadsApi.clearCompleted(); await load() })}>Clear finished</button>
+        )}
         {newButton}
-        <button className="btn btn-secondary" disabled={busy || !data.items.some((d) => d.state === 'Completed')}
-          onClick={() => run(async () => { await downloadsApi.clearCompleted(); await load() })}>Clear finished</button>
       </>}
     >
-      <ErrorText message={error} prefix="Not up to date: " />
-      <div className="list">
+      <ErrorText message={error} prefix="Not up to date: " className="mb-16" onRetry={load} />
+      <div className="tiles">
         {data.items.map((d) => {
           const pct = percent(d)
+          const done = d.state === 'Completed'
           return (
-            <ListRow key={d.id} actionsAlways
-              leading={
-                <div className="flex-1" style={{ minWidth: 0 }}>
-                  <div className="row-text" title={d.url}><div>{d.fileName}</div></div>
-                  {d.state !== 'Completed' && pct !== null && (
-                    <div className="upload-bar" style={{ margin: '6px 0' }} role="progressbar" aria-label={d.fileName} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                      <div style={{ width: `${pct}%` }} />
-                    </div>
-                  )}
-                  <div className="list-sub" style={{ fontVariantNumeric: 'tabular-nums' }}>{status(d)}</div>
-                  <ErrorText message={d.error} />
-                </div>
-              }
-              actions={<>
-                {(d.state === 'Downloading' || d.state === 'Queued') && icon(d, 'Pause', Pause, () => pause(d))}
-                {d.state === 'Paused' && icon(d, 'Resume', Play, () => act('resume', d))}
-                {d.state === 'Failed' && icon(d, 'Try again', RotateCcw, () => act('resume', d))}
-                {icon(d, 'Show in folder', FolderOpen, () => act('reveal', d))}
-                {icon(d, d.state === 'Completed' ? 'Remove from list' : 'Remove', Trash2, () => remove(d), d.state !== 'Completed')}
-              </>}
-            />
+            <div key={d.id} className="list-row stacks">
+              <div className="row-text" title={d.url}>
+                <div className="list-title">{d.fileName}</div>
+                <div className={`list-sub nums${d.state === 'Failed' ? ' text-danger' : ''}`}>{status(d)}</div>
+              </div>
+              {(d.state === 'Downloading' || d.state === 'Queued') && icon(d, 'Pause', Pause, () => pause(d))}
+              {d.state === 'Paused' && icon(d, 'Resume', Play, () => act('resume', d))}
+              {d.state === 'Failed' && icon(d, 'Try again', RotateCcw, () => act('resume', d))}
+              {icon(d, 'Show in folder', FolderOpen, () => act('reveal', d))}
+              {icon(d, done ? 'Remove from list' : 'Remove', X, () => remove(d), !done)}
+              {!done && pct !== null && (
+                <div className="upload-bar row-full" role="progressbar" aria-label={d.fileName} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div style={{ width: `${pct}%` }} /></div>
+              )}
+              <ErrorText message={d.error} className="row-full" />
+            </div>
           )
         })}
       </div>
@@ -129,14 +128,14 @@ export default function Downloads() {
           <button className="btn btn-primary" disabled={busy || urlCount === 0 || !form.folder.trim()} onClick={add}>{urlCount > 1 ? `Download ${urlCount} files` : 'Download'}</button>
         </>}>
           <Field label="Address" hint="One per line for several files.">
-            <textarea className="input" rows={3} spellCheck={false} data-autofocus placeholder="https://" value={form.urls} onChange={(e) => setForm({ ...form, urls: e.target.value })} />
+            <textarea rows={3} spellCheck={false} data-autofocus placeholder="https://" value={form.urls} onChange={(e) => setForm({ ...form, urls: e.target.value })} />
           </Field>
           <Field label="Save in">
             <DirectoryPicker value={form.folder} onChange={(folder) => setForm((f) => ({ ...f, folder }))} />
           </Field>
           {urlCount <= 1 && (
             <Field label="File name" hint="Leave empty to use the name the server gives.">
-              <input className="input" value={form.fileName} onChange={(e) => setForm({ ...form, fileName: e.target.value })} />
+              <input value={form.fileName} onChange={(e) => setForm({ ...form, fileName: e.target.value })} />
             </Field>
           )}
         </Dialog>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ChevronLeft } from 'lucide-react'
 import ResizablePage from './ResizablePage.jsx'
 import Info from './Info.jsx'
 
@@ -9,9 +10,10 @@ import Info from './Info.jsx'
 // `sections` ([{ key, label }]) is optional; `activeSection` and `onSectionChange` control it.
 // `nav` is a switch the page draws itself (the open repositories in Git); it takes the free room of the row.
 // `actions` is the top-level menu for the current section; pass a different one per section.
+// `onBack` puts a way back to the list in front of the title, on a page about one item of it.
 // `width` is 'full' (fills the window) or { storageKey, defaultWidth } (the user resizes it with the grip).
 // The content goes in `children`. `fill` makes the content take the rest of the window height (for pages with their own scrolling panes).
-export default function PageShell({ title, subtitle, status, nav, sections, activeSection, onSectionChange, actions, width = 'full', fill = false, children }) {
+export default function PageShell({ title, subtitle, status, nav, sections, activeSection, onSectionChange, actions, width = 'full', fill = false, onBack, children }) {
   // The window title names the page, so a browser tab or the taskbar says which one is open.
   useEffect(() => {
     if (typeof title !== 'string') return
@@ -22,6 +24,7 @@ export default function PageShell({ title, subtitle, status, nav, sections, acti
     <div className={`page-shell${fill ? ' fill' : ''}`}>
       <header className="page-shell-header">
         <div className="page-shell-title">
+          {onBack && <button className="btn btn-ghost btn-sm btn-icon" onClick={onBack} title="Back" aria-label="Back"><ChevronLeft /></button>}
           <h1>{title}</h1>
           <Info>{subtitle}</Info>
           {status && <div className="page-shell-status" title={typeof status === 'string' ? status : undefined}>{status}</div>}

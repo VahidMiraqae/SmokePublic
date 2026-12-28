@@ -1,11 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Image as ImageIcon, Pin, PinOff, Plus, StickyNote, Trash2, X, Download, Upload } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Image as ImageIcon, MoreVertical, Pin, PinOff, Plus, StickyNote, Trash2, X, Download, Upload } from 'lucide-react'
 import { notesApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import PageShell from '../components/PageShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
+import MenuPopup, { useMenu } from '../components/MenuPopup.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Loading from '../components/Loading.jsx'
 import PagePending from '../components/PagePending.jsx'
@@ -128,6 +130,16 @@ export default function Notes() {
   const [full, setFull] = useState(null) // the opened note, with images
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
+  const menu = useMenu()
+
+  // Home leads here with the note to open, or 'new'. The address is cleaned, so going back does not open it again.
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('open')
+  useEffect(() => {
+    if (!asked) return
+    setEditing(asked)
+    setParams((p) => { p.delete('open'); return p }, { replace: true })
+  }, [asked, setParams])
 
   // The list has no images; the editor loads the note in full when it opens.
   useEffect(() => {
@@ -213,17 +225,23 @@ export default function Notes() {
   const add = <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New note</button>
 
   return (
-      <PageShell title="Notes" width={{ storageKey: 'pages.width.notes', defaultWidth: 860 }}
+      <PageShell title="Notes"
+        nav={notes.length > 0 && <SearchField value={query} onChange={setQuery} label="Search notes" />}
         actions={<>
           <input ref={importRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importNotes(f) }} />
-          <button className="btn btn-ghost btn-icon" title="Import notes" aria-label="Import notes" disabled={busy}
-            onClick={() => importRef.current.click()}><Upload /></button>
-          <button className="btn btn-ghost btn-icon" title="Export notes" aria-label="Export notes" disabled={busy || !notes.length}
-            onClick={exportNotes}><Download /></button>
           {notes.length > 0 && add}
+          <button ref={menu.anchorRef} className="btn btn-ghost btn-icon" title="More" aria-label="More" aria-expanded={!!menu.at}
+            onClick={menu.toggle}><MoreVertical /></button>
+          {menu.at && (
+            <MenuPopup at={menu.at} onClose={menu.close}>
+              <button role="menuitem" className="menu-item" disabled={busy}
+                onClick={() => { menu.close(); importRef.current.click() }}><Upload /> Import notes</button>
+              <button role="menuitem" className="menu-item" disabled={busy || !notes.length}
+                onClick={() => { menu.close(); exportNotes() }}><Download /> Export notes</button>
+            </MenuPopup>
+          )}
         </>}>
-      {notes.length > 0 && <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search notes" /></div>}
       {editing && (
         <Dialog className="dialog-note" title={editing === 'new' ? 'New note' : (full?.readOnly ? 'Note (read-only)' : 'Edit note')} guard={() => changed.current} onClose={() => setEditing(null)}>
           {editing === 'new' || full?.id === editing
@@ -242,7 +260,7 @@ export default function Notes() {
         : (
           <div className="note-grid">
             {shown.map((n) => (
-              <div key={n.id} className="note-card" {...clickable(() => setEditing(n.id))}>
+              <div key={n.id} className={`note-card${n.title || n.pinned || n.readOnly || n.sharedFrom || n.imageCount ? '' : ' untitled'}`} data-item {...clickable(() => setEditing(n.id))}>
                 <div className="note-card-head">
                   {n.pinned && <Pin aria-label="Pinned" />}
                   {n.readOnly && <span className="shared-tag" title="Another machine shared this read-only">read-only</span>}

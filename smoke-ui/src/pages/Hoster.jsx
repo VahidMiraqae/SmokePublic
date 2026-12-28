@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Rocket, Package, RotateCw, ExternalLink, Play, Square, Plus, Trash2, Settings, Terminal, Folder } from 'lucide-react'
+import { Rocket, RotateCw, ExternalLink, Play, Square, Plus, Settings, Server } from 'lucide-react'
 import { hosterApi, hosterStreamPath } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useThrottledLog } from '../lib/useThrottledLog.js'
@@ -8,10 +8,16 @@ import Dialog from '../components/Dialog.jsx'
 import HostDialog from '../components/HostDialog.jsx'
 import PageShell from '../components/PageShell.jsx'
 import StatusDot from '../components/StatusDot.jsx'
-import ListRow from '../components/ListRow.jsx'
-import ActionButtons from '../components/ActionButtons.jsx'
+import ItemMenu from '../components/ItemMenu.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import ErrorText from '../components/ErrorText.jsx'
+import Field from '../components/Field.jsx'
 import Loading from '../components/Loading.jsx'
 import PagePending from '../components/PagePending.jsx'
+import { askConfirm } from '../lib/confirm.js'
+import { clickable } from '../lib/clickable.js'
+
+const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
 function dash(v) {
   return v && String(v).trim() ? v : '—'
@@ -28,7 +34,7 @@ const HosterConsole = forwardRef(function HosterConsole(_props, ref) {
     if (taRef.current) taRef.current.scrollTop = taRef.current.scrollHeight
   }, [text])
 
-  return <textarea ref={taRef} className="console" readOnly value={text} wrap="off" />
+  return <textarea ref={taRef} className="console" readOnly value={text} wrap="off" aria-label="Console" />
 })
 
 export default function Hoster() {
@@ -39,7 +45,6 @@ export default function Hoster() {
   const [busy, setBusy] = useState(false) // hosts-folder change: blocks the whole page
   const [busyPorts, setBusyPorts] = useState({}) // port -> true while an operation on that host runs
   const [creating, setCreating] = useState(false)
-  const [deletePort, setDeletePort] = useState(null) // port awaiting delete confirmation
   const [logLoading, setLogLoading] = useState(false)
   const [dialog, setDialog] = useState(null) // null | { mode: 'new' } | { mode: 'edit', host }
   const [hostsFolderOpen, setHostsFolderOpen] = useState(false)
@@ -71,7 +76,7 @@ export default function Hoster() {
     setLogLoading(true)
     hosterApi.getLog(selectedPort)
       .then((d) => { if (active) consoleRef.current?.replace(d.log || '') })
-      .catch(() => {})
+      .catch((e) => { if (active) consoleRef.current?.replace(`Could not load the log: ${e.message}`) })
       .finally(() => { if (active) setLogLoading(false) })
     return () => { active = false }
   }, [selectedPort])
@@ -151,18 +156,17 @@ export default function Hoster() {
     } catch { /* status already set */ }
   }
 
-  const handlePublish = (port) => run(port, `Publish (port ${port})`, () => hosterApi.publish(port))
-  const handlePublishStart = (port) => run(port, `Publish & Start (port ${port})`, () => hosterApi.start(port, { publish: true }))
-  const handleStart = (port) => run(port, `Start (port ${port})`, () => hosterApi.start(port))
-  const handleRestart = (port) => run(port, `Restart (port ${port})`, () => hosterApi.start(port))
-  const handleStop = (port) => run(port, `Stop (port ${port})`, () => hosterApi.stop(port))
+  // The failure is already shown on the row and as a message.
+  const act = (port, action, fn) => run(port, action, fn).catch(() => {})
+  const handlePublish = (port) => act(port, 'Publish', () => hosterApi.publish(port))
+  const handlePublishStart = (port) => act(port, 'Publish and start', () => hosterApi.start(port, { publish: true }))
+  const handleStart = (port) => act(port, 'Start', () => hosterApi.start(port))
+  const handleRestart = (port) => act(port, 'Restart', () => hosterApi.start(port))
+  const handleStop = (port) => act(port, 'Stop', () => hosterApi.stop(port))
 
-  async function confirmDelete() {
-    const port = deletePort
-    setDeletePort(null)
-    try {
-      await run(port, `Delete port ${port}`, () => hosterApi.deletePort(port))
-    } catch { /* status already set */ }
+  async function remove(port) {
+    if (!(await askConfirm(`Delete port ${port}? This stops the host and permanently deletes its folder.`, { action: 'Delete host' }))) return
+    act(port, 'Delete', () => hosterApi.deletePort(port))
   }
 
   function openHostsFolder() {
@@ -179,133 +183,119 @@ export default function Hoster() {
     } catch { /* status already set */ }
   }
 
-  function openInBrowser(port, isRunning) {
-    if (isRunning) window.open(`http://localhost:${port}`, '_blank')
-  }
-
-  // Shared button set for a host row and the matching details header.
-  function hostActions(host) {
+  // What is done all day is a button; the rest is in the menu of the host.
+  function menuFor(host) {
     const hostBusy = busy || !!busyPorts[host.port]
     return [
-      { key: 'publish-start', icon: Rocket, title: 'Publish & Start', onClick: () => handlePublishStart(host.port), disabled: hostBusy },
-      { key: 'publish', icon: Package, title: 'Publish only', onClick: () => handlePublish(host.port), disabled: hostBusy },
+      { label: 'Publish and start', onClick: () => handlePublishStart(host.port), disabled: hostBusy },
+      { label: 'Publish only', onClick: () => handlePublish(host.port), disabled: hostBusy },
       host.isRunning
-        ? { key: 'restart', icon: RotateCw, title: 'Restart', onClick: () => handleRestart(host.port), disabled: hostBusy }
-        : null,
-      host.isRunning
-        ? { key: 'stop', icon: Square, title: 'Stop', onClick: () => handleStop(host.port), disabled: hostBusy }
-        : { key: 'start', icon: Play, title: 'Start', onClick: () => handleStart(host.port), disabled: hostBusy },
-      { key: 'open', icon: ExternalLink, title: 'Open in browser', onClick: () => openInBrowser(host.port, host.isRunning), disabled: !host.isRunning },
-      { key: 'settings', icon: Settings, title: 'Settings', onClick: () => setDialog({ mode: 'edit', host }), disabled: hostBusy },
-      { key: 'delete', icon: Trash2, title: 'Delete', onClick: () => setDeletePort(host.port), disabled: hostBusy, variant: 'danger' },
-    ]
+        ? { label: 'Restart', onClick: () => handleRestart(host.port), disabled: hostBusy }
+        : { label: 'Start', onClick: () => handleStart(host.port), disabled: hostBusy },
+      host.isRunning && { label: 'Stop', onClick: () => handleStop(host.port), disabled: hostBusy },
+      host.isRunning && { label: 'Open in browser', onClick: () => openInBrowser(host.port) },
+      { label: 'Settings...', onClick: () => setDialog({ mode: 'edit', host }), disabled: hostBusy },
+      { label: 'Delete...', danger: true, onClick: () => remove(host.port), disabled: hostBusy },
+    ].filter(Boolean)
   }
 
+  const openInBrowser = (port) => window.open(`http://localhost:${port}`, '_blank')
+
   if (!state) return <PagePending title="Hoster" label="the hosts" error={loadError} onRetry={refresh} />
+
+  const running = ports.filter((p) => p.isRunning).length
+  const selectedBusy = selected && (busy || !!busyPorts[selected.port])
+  const commit = selected && (selected.gitBranch && selected.gitCommit ? `${selected.gitBranch} @ ${selected.gitCommit}` : selected.gitBranch || selected.gitCommit)
 
   return (
     <PageShell
       title="Hoster"
       subtitle="Publish and run app instances on local ports."
+      status={ports.length > 0 && `${running} of ${ports.length} running`}
       fill
       actions={
         <>
-          <button className="btn btn-secondary btn-icon" onClick={openHostsFolder} title="Hosts folder"><Settings /></button>
-          <button className="btn btn-primary btn-icon" onClick={() => setDialog({ mode: 'new' })} disabled={busy} title="Add host"><Plus /></button>
+          <button className="btn btn-ghost btn-icon" onClick={openHostsFolder} title="Hosts folder" aria-label="Hosts folder"><Settings /></button>
+          <button className="btn btn-primary" onClick={() => setDialog({ mode: 'new' })} disabled={busy}><Plus /> Add host</button>
         </>
       }
     >
-    <div className="hoster-page">
+      <ErrorText message={loadError} className="mb-8" onRetry={refresh} />
+      <ErrorText message={state.hostRootWarning} className="mb-8" />
 
-      {state.hostRootWarning && (
-        <div className="text-secondary mb-16" style={{ color: 'var(--danger)' }}>{state.hostRootWarning}</div>
-      )}
-
-      <div className="hoster-list">
-        <h2 className="pane-title">Hosts</h2>
-        <div className="host-scroll">
-          <div className="list">
-            {ports.length === 0 && (
-              <div className="list-row"><span className="text-secondary">No hosts yet. Add one to get started.</span></div>
-            )}
-            {ports.map((p) => (
-              <ListRow
-                key={p.port}
-                selected={p.port === selectedPort}
-                onClick={() => setSelectedPort(p.port)}
-                style={{ cursor: 'pointer', background: p.port === selectedPort ? 'var(--accent-soft)' : undefined }}
-                leading={
-                  <div className="flex gap-8 items-center">
-                    <StatusDot running={p.isRunning} />
-                    <span>Port {p.port}</span>
-                    <span className="text-secondary">{p.isRunning ? 'running' : 'stopped'}</span>
-                    {statusByPort[p.port] && (
-                      <span className={`row-status${statusByPort[p.port].ok ? '' : ' error'}`} title={statusByPort[p.port].text}>
-                        {statusByPort[p.port].text.split('\n')[0]}
+      {ports.length === 0 ? (
+        <EmptyState icon={Server} title="No hosts yet" action={<button className="btn btn-primary" onClick={() => setDialog({ mode: 'new' })}>Add host</button>} />
+      ) : (
+        <div className="duo-frame">
+          <div className="duo">
+            <section className="pane" aria-label="Hosts">
+              <div className="pane-scroll lines one">
+                {ports.map((p) => {
+                  const status = statusByPort[p.port]
+                  return (
+                    <div key={p.port} data-item className={`line clickable${p.port === selectedPort ? ' selected' : ''}`} {...clickable(() => setSelectedPort(p.port))}>
+                      <StatusDot running={p.isRunning} title={p.isRunning ? 'Running' : 'Stopped'} />
+                      <span className="row-text">
+                        <div>{p.port}{p.projectDirectory && <span className="muted"> · {folderName(p.projectDirectory)}</span>}</div>
+                        {status
+                          ? <div className={`row-status${status.ok ? '' : ' error'}`} title={status.text}>{status.text.split('\n')[0]}</div>
+                          : p.gitBranch && <div className="list-sub">{p.gitBranch}</div>}
                       </span>
-                    )}
-                  </div>
-                }
-                actions={<ActionButtons bare items={hostActions(p)} />}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="hoster-details">
-        <div className="flex-between mb-16">
-          <h2 className="pane-title" style={{ margin: 0 }}>
-            {selected ? `Port ${selected.port}` : 'Details'}
-          </h2>
-          {selected && <ActionButtons always items={hostActions(selected)} />}
-        </div>
-
-        {selected ? (
-          <div className="details-body">
-            {selected.warning && <div className="text-secondary mb-16" style={{ color: 'var(--danger)' }}>{selected.warning}</div>}
-            <div className="detail-grid mb-16">
-              <div className="detail-label">Project</div>
-              <div className="detail-value">{dash(selected.projectDirectory)}</div>
-              <div className="detail-label">Git</div>
-              <div className="detail-value">
-                {dash(selected.gitBranch && selected.gitCommit ? `${selected.gitBranch} @ ${selected.gitCommit}` : selected.gitBranch || selected.gitCommit)}
+                      <button className="btn btn-ghost btn-sm btn-icon" disabled={busy || !!busyPorts[p.port]} title={p.isRunning ? 'Stop' : 'Start'} aria-label={p.isRunning ? 'Stop' : 'Start'}
+                        onClick={(e) => { e.stopPropagation(); (p.isRunning ? handleStop : handleStart)(p.port) }}>
+                        {p.isRunning ? <Square /> : <Play />}
+                      </button>
+                      <ItemMenu item={{ kind: 'host', id: p.port, title: String(p.port) }} extra={menuFor(p)} />
+                    </div>
+                  )
+                })}
               </div>
-              <div className="detail-label">Address</div>
-              <div className="detail-value">{selected.isRunning ? `http://localhost:${selected.port}` : '—'}</div>
-              <div className="detail-label">Comment</div>
-              <div className="detail-value">{dash(selected.gitMessage)}</div>
-            </div>
+            </section>
 
-            <div className="flex gap-6 items-center mb-8"><Terminal className="icon-muted" /><span className="text-secondary">Console</span></div>
-            {logLoading && <Loading label="log" />}
-            <HosterConsole ref={consoleRef} />
+            <section className="pane" aria-label="Details">
+              {selected && (
+                <div className="pane-head">
+                  <StatusDot running={selected.isRunning} title={selected.isRunning ? 'Running' : 'Stopped'} />
+                  <h2>Port {selected.port}</h2>
+                  <div className="pane-end">
+                    {selected.isRunning && (
+                      <>
+                        <button className="btn btn-ghost btn-sm btn-icon" onClick={() => openInBrowser(selected.port)} title="Open in browser" aria-label="Open in browser"><ExternalLink /></button>
+                        <button className="btn btn-ghost btn-sm btn-icon" onClick={() => handleRestart(selected.port)} disabled={selectedBusy} title="Restart" aria-label="Restart"><RotateCw /></button>
+                      </>
+                    )}
+                    {selected.isRunning
+                      ? <button className="btn btn-secondary btn-sm" onClick={() => handleStop(selected.port)} disabled={selectedBusy}><Square /> Stop</button>
+                      : <button className="btn btn-secondary btn-sm" onClick={() => handleStart(selected.port)} disabled={selectedBusy}><Play /> Start</button>}
+                    <button className="btn btn-secondary btn-sm" onClick={() => handlePublishStart(selected.port)} disabled={selectedBusy} title="Publish, then start"><Rocket /> Publish</button>
+                    <ItemMenu item={{ kind: 'host', id: selected.port, title: String(selected.port) }} extra={menuFor(selected)} />
+                  </div>
+                </div>
+              )}
+              <div className="pane-body">
+                {selected && (
+                  <>
+                    <ErrorText message={selected.warning} />
+                    <dl className="facts">
+                      <div><dt>Project</dt><dd>{dash(selected.projectDirectory)}</dd></div>
+                      <div><dt>Git</dt><dd>{dash(commit)}</dd></div>
+                      {selected.gitMessage && <div><dt>Commit</dt><dd>{selected.gitMessage}</dd></div>}
+                    </dl>
+                  </>
+                )}
+                {logLoading && <Loading label="log" />}
+                <HosterConsole ref={consoleRef} />
+              </div>
+            </section>
           </div>
-        ) : (
-          <p className="text-secondary">Select a host to see its details.</p>
-        )}
-      </div>
+        </div>
+      )}
 
       {dialog?.mode === 'new' && (
         <HostDialog host={null} onSave={handleCreate} onClose={() => setDialog(null)} busy={creating} />
       )}
       {dialog?.mode === 'edit' && (
         <HostDialog host={dialog.host} onSave={handleEdit} onClose={() => setDialog(null)} busy={!!busyPorts[dialog.host.port]} />
-      )}
-
-      {deletePort != null && (
-        <Dialog
-          title={`Delete port ${deletePort}`}
-          onClose={() => setDeletePort(null)}
-          footer={
-            <>
-              <button className="btn btn-secondary" onClick={() => setDeletePort(null)}>Cancel</button>
-              <button className="btn btn-danger" onClick={confirmDelete}>Delete</button>
-            </>
-          }
-        >
-          <p className="text-secondary">This stops the host and permanently deletes its folder.</p>
-        </Dialog>
       )}
 
       {hostsFolderOpen && (
@@ -319,14 +309,11 @@ export default function Hoster() {
             </>
           }
         >
-          <div className="field">
-            <label className="flex gap-6 items-center"><Folder className="icon-muted" /> Hosts folder</label>
+          <Field label="Folder" hint="Where published hosts are stored, one subfolder per port.">
             <DirectoryPicker value={hostRootDraft} onChange={setHostRootDraft} />
-            <div className="hint">Where published hosts are stored, one subfolder per port.</div>
-          </div>
+          </Field>
         </Dialog>
       )}
-    </div>
     </PageShell>
   )
 }

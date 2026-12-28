@@ -61,7 +61,7 @@ public sealed class SectionState
 /// listed in workspaces.json, and each PC loads one of them. The token comes from the GitHub login already on
 /// this PC (Windows Credential Manager). The Vault is never synced.
 /// </summary>
-public sealed class DataSync
+public sealed partial class DataSync
 {
     public const string ConfigKey = "sync";
     private const string Api = "https://api.github.com";
@@ -88,7 +88,6 @@ public sealed class DataSync
         ["smoke.clocks.tab"] = ("Clocks page tab", "The tab you last opened on the Clocks page."),
         ["smoke.http.saved"] = ("Saved HTTP requests", "Requests you saved on the HTTP page."),
         ["smoke.snippets"] = ("Snippets", "Saved text snippets."),
-
         ["smoke.topbar.shortcuts"] = ("Top bar shortcuts", "Shortcuts pinned to the top bar."),
         ["smoke.topbar.align"] = ("Top bar shortcut position", "Whether pinned shortcuts sit at the left, centre or right of the top bar."),
         ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
@@ -113,6 +112,12 @@ public sealed class DataSync
         ["smoke.vault"] = ("Vault", "Every saved secret, still encrypted. Replaces the whole vault of the workspace it is copied into."),
         ["smoke.prayer"] = ("Prayer location (single)", "The one prayer location saved before there were several. Still used when no prayer cards are saved."),
     };
+
+    // Labels of Smoke-only sections are added in DataSync.SmokeOnly.cs. SmokePublic has no implementation, so the call
+    // is removed there.
+    static partial void AddSmokeOnlyLabels(Dictionary<string, (string Label, string Description)> labels);
+
+    static DataSync() => AddSmokeOnlyLabels(Labels);
 
     private readonly NotesStore _notes;
     private readonly ShortcutStore _shortcuts;

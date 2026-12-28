@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Search, Plus } from 'lucide-react'
+import { BellRing, Clock, Plus } from 'lucide-react'
 import { LEAD_OPTIONS, loadCards, saveCards } from '../lib/prayerWatcher.js'
 import { DAY, localDate, formatTime, fetchPrayerDays } from '../lib/prayerTimes.js'
 import { PrayerIcon } from '../lib/prayerIcons.js'
 import PageShell from '../components/PageShell.jsx'
-import ResizablePage from '../components/ResizablePage.jsx'
+import Panel from '../components/Panel.jsx'
+import Dialog from '../components/Dialog.jsx'
+import EmptyState from '../components/EmptyState.jsx'
+import ErrorText from '../components/ErrorText.jsx'
 import Loading from '../components/Loading.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
-
-const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 16, background: 'var(--surface)' }
+import { clickable } from '../lib/clickable.js'
 
 function useNow(ms = 30000) {
   const [now, setNow] = useState(Date.now())
@@ -34,7 +36,7 @@ async function searchCities(q) {
   }))
 }
 
-function LocationCard({ location, now, onChange, onRemove }) {
+function LocationPanel({ location, now, onChange, onRemove }) {
   const { city } = location
   const alerts = location.alerts || {}
   // Times come from the backend for the city's local date; refetched when that date changes.
@@ -60,77 +62,53 @@ function LocationCard({ location, now, onChange, onRemove }) {
   const leadLabel = (lead) => (lead === 0 ? 'At time' : `${lead} min before`)
 
   return (
-    <div style={card}>
-      <div className="flex gap-6 items-center" style={{ justifyContent: 'space-between' }}>
-        <span>
-          {city.name}
-          {city.region && <span className="text-secondary" style={{ fontSize: 12, marginLeft: 6 }}>{city.region}</span>}
-        </span>
+    <Panel title={city.name} actions={
+      <>
+        {city.region && <span className="list-sub">{city.region}</span>}
         {/* The page holds the cards, so a move takes the card out once the copy has landed. */}
         <ItemMenu item={{ kind: 'prayerCard', id: location.id, title: city.name }} deleteLabel="Remove" onDelete={onRemove} />
-      </div>
-
+      </>}>
       {next && (
-        <>
-          <div className="text-secondary" style={{ fontSize: 12, marginTop: 10 }}>
-            Next{nextIsTomorrow ? ' · tomorrow' : ''}
-          </div>
-          <div className="flex gap-12 items-center" style={{ marginTop: 4, justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 22, fontWeight: 600 }}>{next.name}</span>
-            <span style={{ fontSize: 22, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTime(next.at, city.tz)}</span>
-          </div>
-          <div className="text-secondary" style={{ fontSize: 12, marginTop: 4 }}>{until(next.at - now)}</div>
-        </>
+        <div className="prayer-next">
+          <span className="stat">{next.name}</span>
+          <span className="text-secondary">{until(next.at - now)}{nextIsTomorrow ? ', tomorrow' : ''}</span>
+          <span className="stat">{formatTime(next.at, city.tz)}</span>
+        </div>
       )}
-
-      {!days && <Loading label="prayer times" className="mt-8" />}
-      <div style={{ marginTop: 10 }}>
+      {!days && <Loading label="prayer times" />}
+      <div className="lines one">
         {rows.map((p) => {
           const isNext = p === next && !nextIsTomorrow
           const isPast = p.at !== null && p.at <= now
+          const on = alerts[p.key] != null
           return (
-            <div key={p.key} className="list-row"
-              style={{
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                opacity: isPast && !isNext ? 0.5 : 1,
-                fontWeight: isNext ? 600 : 400,
-                color: isNext ? 'var(--accent)' : (p.prayer ? undefined : 'var(--text-secondary)'),
-              }}>
-              <span className="flex gap-8 items-center">
-                <PrayerIcon name={p.key} />
-                <span>{p.name}</span>
-              </span>
-              <span className="flex gap-8 items-center">
-                {p.alert && (
-                  <select className="input" style={{ width: 130 }}
-                    value={alerts[p.key] == null ? 'off' : String(alerts[p.key])}
-                    onChange={(e) => setAlert(p.key, e.target.value)}>
-                    <option value="off">Off</option>
-                    {LEAD_OPTIONS.filter((x) => x !== null).map((x) => <option key={x} value={x}>{leadLabel(x)}</option>)}
-                  </select>
-                )}
-                <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: 40, textAlign: 'right' }}>{formatTime(p.at, city.tz)}</span>
-              </span>
+            <div key={p.key} className={`line prayer-row${isNext ? ' next' : ''}${isPast && !isNext ? ' past' : ''}${p.prayer ? '' : ' minor'}`}>
+              <PrayerIcon name={p.key} />
+              <div className="row-text"><div>{p.name}</div></div>
+              {p.alert && on && <BellRing className="line-icon" aria-hidden="true" />}
+              {p.alert && (
+                <select className="select-sm" aria-label={`Reminder for ${p.name}`} title="Reminder"
+                  value={on ? String(alerts[p.key]) : 'off'}
+                  onChange={(e) => setAlert(p.key, e.target.value)}>
+                  <option value="off">No reminder</option>
+                  {LEAD_OPTIONS.filter((x) => x !== null).map((x) => <option key={x} value={x}>{leadLabel(x)}</option>)}
+                </select>
+              )}
+              <span className="num prayer-time">{formatTime(p.at, city.tz)}</span>
             </div>
           )
         })}
       </div>
-    </div>
+    </Panel>
   )
 }
 
-export default function Prayer() {
-  const now = useNow()
-  const [locations, setLocations] = useState(loadCards)
-  const [adding, setAdding] = useState(false)
+// Finds a city by name and hands the picked one back.
+function AddLocationDialog({ onAdd, onClose }) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState(null)
   const [error, setError] = useState('')
   const [searching, setSearching] = useState(false)
-
-  const update = (next) => { setLocations(next); saveCards(next) }
-  const change = (id, patch) => update(locations.map((l) => (l.id === id ? { ...l, ...patch } : l)))
-  const remove = (id) => update(locations.filter((l) => l.id !== id))
 
   async function search(e) {
     e.preventDefault()
@@ -140,54 +118,52 @@ export default function Prayer() {
     try { setResults(await searchCities(q.trim())) } catch (err) { setError(err.message); setResults(null) } finally { setSearching(false) }
   }
 
-  function add(city) {
-    update([...locations, { id: Math.random().toString(36).slice(2, 10), city, alerts: {} }])
-    setAdding(false)
-    setResults(null)
-    setQ('')
-  }
-
   return (
-    <ResizablePage storageKey="pages.width.prayer" defaultWidth={640}>
-      <PageShell title="Prayer times"
-        actions={!adding ? <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus /> Add location</button> : null}>
-
-      {adding && (
-        <div style={{ marginBottom: 16 }}>
-          <form onSubmit={search} className="flex gap-6 items-center">
-            <div style={{ position: 'relative', flex: '0 1 320px' }}>
-              <Search style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', width: 14, height: 14, color: 'var(--text-secondary)' }} />
-              <input className="input w-full" placeholder="City" style={{ paddingLeft: 32 }} value={q} autoFocus
-                onChange={(e) => setQ(e.target.value)} />
+    <Dialog title="Add location" onClose={onClose}>
+      <form onSubmit={search} className="panel-form">
+        <input placeholder="City" aria-label="City" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
+        <button className="btn btn-primary" type="submit" disabled={!q.trim() || searching}>Search</button>
+      </form>
+      {searching && <Loading label="cities" className="mt-8" />}
+      <ErrorText message={error} className="mt-8" />
+      {results?.length === 0 && <p className="text-secondary mt-8">No match.</p>}
+      {results?.length > 0 && (
+        <div className="lines one mt-8">
+          {results.map((r) => (
+            <div key={`${r.lat},${r.lon}`} className="line clickable" {...clickable(() => onAdd(r))}>
+              <div className="row-text"><div>{r.name}</div><div className="list-sub">{r.region}</div></div>
             </div>
-            <button className="btn btn-primary" type="submit">Search</button>
-            <button className="btn btn-ghost" type="button" onClick={() => { setAdding(false); setResults(null); setError('') }}>Cancel</button>
-          </form>
-          {searching && <Loading label="cities" className="mt-8" />}
-          {error && <p className="text-error" style={{ marginTop: 8 }}>{error}</p>}
-          {results && results.length === 0 && <p className="text-secondary" style={{ marginTop: 8 }}>No match.</p>}
-          {results && results.length > 0 && (
-            <div className="list" style={{ marginTop: 8, maxWidth: 420 }}>
-              {results.map((r) => (
-                <button key={`${r.lat},${r.lon}`} className="list-row" style={{ textAlign: 'left' }} onClick={() => add(r)}>
-                  <span className="list-title">{r.name}</span>
-                  <span className="list-sub" style={{ marginTop: 0, marginLeft: 8 }}>{r.region}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
       )}
+    </Dialog>
+  )
+}
 
-      {locations.length === 0 && !adding && <p className="text-secondary">No locations yet.</p>}
+export default function Prayer() {
+  const now = useNow()
+  const [locations, setLocations] = useState(loadCards)
+  const [adding, setAdding] = useState(false)
 
-      <div style={{ display: 'grid', gap: 12, maxWidth: 480 }}>
+  const update = (next) => { setLocations(next); saveCards(next) }
+  const change = (id, patch) => update(locations.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+  const remove = (id) => update(locations.filter((l) => l.id !== id))
+  const add = (city) => {
+    update([...locations, { id: Math.random().toString(36).slice(2, 10), city, alerts: {} }])
+    setAdding(false)
+  }
+  const addButton = <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus /> Add location</button>
+
+  return (
+    <PageShell title="Prayer times" actions={locations.length > 0 && addButton}>
+      {locations.length === 0 && <EmptyState icon={Clock} title="No locations yet" action={addButton}>Add your city to see its times and set reminders.</EmptyState>}
+      <div className="board">
         {locations.map((l) => (
-          <LocationCard key={l.id} location={l} now={now}
+          <LocationPanel key={l.id} location={l} now={now}
             onChange={(patch) => change(l.id, patch)} onRemove={() => remove(l.id)} />
         ))}
       </div>
-      </PageShell>
-    </ResizablePage>
+      {adding && <AddLocationDialog onAdd={add} onClose={() => setAdding(false)} />}
+    </PageShell>
   )
 }

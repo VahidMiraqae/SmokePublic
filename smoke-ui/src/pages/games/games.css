@@ -8,10 +8,18 @@
   --gm-board-dark: #6d8f97;
   --gm-frame: #34525a;
   --gm-mark: #e3b341;
-  --gm-good: #16a34a;
   --gm-hit: #cf3d15;
   --gm-piece-light: #fdfcf7;
   --gm-piece-dark: #22343a;
+  --gm-n1: #1d4ed8;
+  --gm-n2: #15803d;
+  --gm-n3: #b91c1c;
+  --gm-n4: #6d28d9;
+  --gm-n5: #92400e;
+  --gm-n6: #0f766e;
+  --gm-n7: #22343a;
+  --gm-n8: #4b5563;
+  container-type: inline-size;
 }
 
 [data-theme='dark'] .gm-page {
@@ -22,42 +30,24 @@
 }
 
 .gm-page .gm-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.gm-page .gm-center { justify-content: center; }
-.gm-page .gm-hint { color: var(--text-secondary); font-size: 13px; margin: 8px 0; }
+.gm-page .gm-hint { color: var(--text-secondary); font-size: 13px; }
 .gm-page .gm-warn { color: var(--danger); }
 .gm-page .gm-empty { color: var(--text-secondary); }
 .gm-page p, .gm-page h2, .gm-page ul, .gm-page ol, .gm-page dl, .gm-page dd { margin: 0; padding: 0; }
 
-/* --- Notices: the challenge and the errors, with their buttons --- */
-.gm-page .gm-notices { display: grid; gap: 8px; margin-bottom: 16px; }
-.gm-page .gm-notice {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow-wrap: anywhere;
-}
-.gm-page .gm-notice p { flex: 1 1 14rem; }
-.gm-page .gm-notice-muted { border-left-color: var(--border-strong); color: var(--text-secondary); }
+/* --- Notices in the title row: the challenge and the errors, with their buttons. Outside .gm-page. --- */
+.gm-notices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; }
+.gm-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--control-h); padding: 2px 6px 2px 12px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-size: var(--font-sm); overflow-wrap: anywhere; }
+.gm-notice-muted { border-color: var(--border-strong); background: var(--surface); color: var(--text-secondary); }
 
-/* --- Before a game: the choices, the players --- */
-.gm-page .gm-lobby { display: grid; gap: 16px; max-width: 640px; margin: 0 auto; }
+/* --- Before a game --- */
 .gm-page .gm-setup { max-width: 440px; margin: 0 auto; }
-.gm-page .gm-lobby .card, .gm-page .gm-setup { padding: 20px; gap: 12px; }
-.gm-page .card .card-title { font-size: var(--font-lg); }
-.gm-page .card .field { margin-bottom: 0; }
-.gm-page .card .field .segmented { display: flex; }
-.gm-page .card .field .segmented-item { flex: 1; justify-content: center; }
-.gm-page .card form { display: grid; gap: 10px; justify-items: start; }
-.gm-page .card form .field { width: 100%; }
-.gm-page .card .list-row { background: var(--surface-muted); }
-.gm-page .card .empty-state { padding: 20px 16px; }
+.gm-page .field { margin-bottom: 0; }
+.gm-page .field .segmented { display: flex; }
+.gm-page .field .segmented-item { flex: 1; justify-content: center; }
+.gm-page .gm-find { display: flex; align-items: flex-end; gap: 8px; }
+.gm-page .gm-find > .field { flex: 1; }
+.gm-page .panel .empty-state { padding: 20px 16px; }
 
 .gm-page .gm-actions { display: grid; gap: 8px; }
 .gm-page .gm-offer { padding: 10px; border: 1px solid var(--gm-mark); border-radius: var(--radius); background: var(--accent-soft); }
@@ -65,13 +55,15 @@
 
 /* --- Game layout --- */
 .gm-page .gm-game { display: flex; justify-content: center; align-items: flex-start; gap: 24px; }
-.gm-page .gm-table { flex: none; width: min(calc(100vh - 12rem), 100%, 32rem); min-width: 16rem; }
-.gm-page .gm-side { display: flex; flex-direction: column; gap: 14px; width: 20rem; flex: none; }
+/* The board takes the height of the window and leaves room for the column beside it. */
+.gm-page { --gm-room: calc(100cqw - 20rem - 24px); }
+.gm-page .gm-table { flex: none; width: min(calc(100vh - 12rem), var(--gm-room), 56rem); min-width: 16rem; }
+.gm-page .gm-side { display: flex; gap: 14px; width: 20rem; flex: none; margin: 0; }
 .gm-page .gm-headline { font-size: 15px; font-weight: 600; line-height: 1.35; }
 .gm-page .gm-plate { display: flex; align-items: center; gap: 8px; min-height: 2.4rem; }
 .gm-page .gm-plate strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm-page .gm-plate.gm-to-move strong { font-weight: 700; }
-.gm-page .gm-disc { flex: none; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid var(--gm-piece-dark); background: var(--gm-piece-light); }
+.gm-page .gm-disc { flex: none; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: var(--gm-piece-light); }
 .gm-page .gm-disc.gm-black, .gm-page .gm-disc.gm-red { background: var(--gm-piece-dark); }
 .gm-page .gm-disc.gm-red { background: #c93614; border-color: #a02a0e; }
 .gm-page .gm-disc.gm-yellow { background: #f2c230; border-color: #cf9f16; }
@@ -84,20 +76,15 @@
 .gm-page .gm-move { padding: 2px 6px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .gm-page .gm-move:hover { background: var(--row-hover); }
 .gm-page .gm-current { background: var(--accent); color: #fff; }
-.gm-page .gm-steps button { flex: 1; font-size: 16px; line-height: 1.2; }
+.gm-page .gm-steps button { flex: 1; }
 
 /* --- Minesweeper --- */
-.gm-page .gm-field { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
-.gm-page .gm-mines { display: block; border-radius: var(--radius); cursor: pointer; }
-.gm-page .gm-side-narrow { width: 13rem; }
-.gm-page .gm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-variant-numeric: tabular-nums; }
-.gm-page .gm-facts dt { color: var(--text-secondary); }
-.gm-page .gm-facts dd { font-weight: 600; }
-.gm-page .gm-race-clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
-.gm-page .gm-race-clock strong { font-size: var(--font-xl); }
-.gm-page .gm-standings { list-style: none; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; font-variant-numeric: tabular-nums; }
-.gm-page .gm-standing { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 10px 14px; }
+.gm-page .gm-field { flex: none; width: min(calc((100vh - 8rem) * var(--ratio)), var(--gm-room), var(--most)); overflow-x: auto; }
+.gm-page .gm-mines { display: block; margin-left: auto; border-radius: var(--radius); cursor: pointer; }
+.gm-page .gm-standings { list-style: none; font-variant-numeric: tabular-nums; }
+.gm-page .gm-standing { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; margin: 0 -8px; padding: 10px 8px; }
 .gm-page .gm-standing + .gm-standing { border-top: 1px solid var(--border); }
+.gm-page .gm-standing.gm-self { border-radius: var(--radius); }
 .gm-page .gm-standing.gm-self { background: var(--accent-soft); }
 .gm-page .gm-standing.gm-out { opacity: 0.6; }
 .gm-page .gm-standing strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -149,10 +136,10 @@
 .gm-page .gm-promotion button:not(.gm-quiet) { width: 3.5rem; height: 3.5rem; padding: 2px; border: 0; border-radius: var(--radius); background: var(--bg); cursor: pointer; }
 
 /* --- Battleship --- */
-.gm-page .gm-seas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; align-items: start; flex: 1 1 auto; min-width: 0; }
-.gm-page .gm-sea { display: grid; grid-template-columns: 1.4rem 1fr; width: min(calc(100vh - 12rem), 100%, 26rem); }
+.gm-page .gm-seas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; align-items: start; flex: 0 1 94rem; min-width: 0; }
+.gm-page .gm-sea { display: grid; grid-template-columns: 1.4rem 1fr; width: min(calc(100vh - 10rem), 100%, 46rem); }
 .gm-page .gm-sea h2 { grid-column: 1 / -1; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gm-page .gm-placing .gm-sea { width: min(calc(100vh - 14rem), 100%, 28rem); }
+.gm-page .gm-placing { display: block; flex: none; width: min(calc(100vh - 10rem), var(--gm-room), 46rem); }
 .gm-page .gm-columns, .gm-page .gm-rows { display: flex; font-size: 12px; color: var(--text-secondary); }
 .gm-page .gm-columns { grid-column: 2; padding-bottom: 2px; }
 .gm-page .gm-rows { flex-direction: column; }
@@ -179,11 +166,11 @@
 .gm-page .gm-afloat span { font-size: 13px; color: var(--text-secondary); }
 .gm-page .gm-afloat ul { display: flex; flex-wrap: wrap; gap: 6px 12px; list-style: none; margin-top: 4px; }
 .gm-page .gm-afloat li { display: flex; gap: 2px; }
-.gm-page .gm-afloat i { width: 0.65rem; height: 0.65rem; border-radius: 2px; background: var(--gm-piece-dark); }
+.gm-page .gm-afloat i { width: 0.65rem; height: 0.65rem; border-radius: 2px; background: var(--text-secondary); }
 .gm-page .gm-afloat .gm-gone i { background: var(--gm-hit); opacity: 0.45; }
 
 /* --- Connect Four --- */
-.gm-page .gm-four { flex: none; width: min(calc((100vh - 10rem) * 7 / 6), 100%, 30rem); }
+.gm-page .gm-four { flex: none; width: min(calc((100vh - 11rem) * 7 / 6), var(--gm-room), 56rem); }
 .gm-page .gm-players { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .gm-page .gm-players .gm-plate { min-width: 0; }
 .gm-page .gm-rack { display: grid; grid-template-columns: repeat(7, 1fr); padding: 1.2%; border-radius: 10px; background: var(--gm-frame); overflow: hidden; }
@@ -203,8 +190,9 @@
   @keyframes gm-drop { from { transform: translateY(-300%); } }
 }
 
-@media (max-width: 900px) {
-  .gm-page .gm-game { flex-direction: column; align-items: center; }
+@container (max-width: 760px) {
+  .gm-page .gm-game { --gm-room: 100cqw; flex-direction: column; align-items: center; }
+  .gm-page .gm-seas { flex: none; width: 100%; }
   .gm-page .gm-side { width: 100%; max-width: 34rem; }
   .gm-page .gm-moves { max-height: 12rem; }
 }
