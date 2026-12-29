@@ -428,7 +428,7 @@ public sealed class GatewayManager
         root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.True;
 
     private static int Count(System.Text.Json.JsonElement root, string name) =>
-        root.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : 0;
+        root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.Number && el.TryGetInt32(out var v) ? v : 0;
 
     private static StrataFlags? ReadFlags(System.Text.Json.JsonElement root)
     {
@@ -551,7 +551,7 @@ public sealed class GatewayManager
         var list = root.TryGetProperty("operators", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.Array
             ? o.EnumerateArray().Select(x => x.GetString() ?? "").Where(s => s.Length > 0).ToList()
             : null;
-        int? shared = root.TryGetProperty("sharedMax", out var m) && m.TryGetInt32(out var mv) ? mv : null;
+        int? shared = root.TryGetProperty("sharedMax", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.Number && m.TryGetInt32(out var mv) ? mv : null;
         if (root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.False)
         {
             var why = root.TryGetProperty("error", out var e) ? e.GetString() : null;

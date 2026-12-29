@@ -212,6 +212,23 @@ public sealed class GatewayStrataTests
         Assert.Equal("activating", status.Service);
     }
 
+    [Fact]
+    public void A_status_answer_from_the_new_engine_reads_null_fields_as_not_reported()
+    {
+        // The engine since 0.1.94 (the Qwen4 pack) answers /v1/status flat: no live object, no
+        // running and no state. The settings script passes those through as null, and reading the
+        // answer must not fail - the panel shows the missing fields as missing.
+        var (error, status) = GatewayManager.ParseStrataStatusAnswer(
+            """{"service":"active","loaded":true,"running":null,"state":null,"busySlots":0,"ok":true}""");
+
+        Assert.Null(error);
+        Assert.Equal("active", status!.Service);
+        Assert.True(status.Loaded);
+        Assert.Equal(0, status.Running);
+        Assert.Equal("", status.State);
+        Assert.Equal(0, status.BusySlots);
+    }
+
     // --- what happens when the server prints something that is not its answer ---
 
     [Theory]
