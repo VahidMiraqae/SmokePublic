@@ -541,6 +541,63 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void The_day_rides_the_snapshot_into_the_view()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.History = new List<DayBucketDto>
+        {
+            new() { T = "11:00", InFlight = 2, Gpu0Util = 40.5, Gpu1Util = 50.25 },
+            new() { T = "   ", InFlight = 9, Gpu0Util = 0, Gpu1Util = 0 },  // no time: filtered out
+            new() { T = "11:05", InFlight = 6, Gpu0Util = 46.2, Gpu1Util = 51.2 },
+        };
+        s.ClientsDay = new List<ClientDayDto> { new() { Ip = "192.168.1.41", Requests = 933 } };
+        s.Map = new List<string> { "192.168.1.41|iman" };
+
+        var view = Build(s);
+
+        Assert.Equal(2, view.Today.Count);
+        Assert.Equal("11:05", view.Today[1].At);
+        Assert.Equal(6, view.Today[1].InFlight);
+        Assert.Equal(46.2, view.Today[1].Gpu0Util);
+        Assert.Single(view.ClientsDay);
+        Assert.Equal("iman", view.ClientsDay[0].Name);
+        Assert.Equal(933, view.ClientsDay[0].Requests);
+    }
+
+    [Fact]
+    public void An_older_snapshot_without_the_day_builds_empty_lists()
+    {
+        // An older snapshot script answers without the fields: the page hides the chart and the
+        // day's table instead of drawing nothing as if it were data.
+        var view = Build(Snap(new LiveDto { Slots = new List<SlotDto>() }));
+
+        Assert.Empty(view.Today);
+        Assert.Empty(view.ClientsDay);
+    }
+
+    [Fact]
+    public void The_snapshot_json_carries_the_day()
+    {
+        // The wire format the server script prints: camelCase keys.
+        var json = """
+            {"serverNow":"2026-12-29T12:05:00+03:30",
+             "history":[{"t":"12:00","inFlight":6,"gpu0Util":46.2,"gpu1Util":51.2}],
+             "clientsDay":[{"ip":"192.168.1.41","requests":933}]}
+            """;
+        var s = System.Text.Json.JsonSerializer.Deserialize<Snapshot>(json,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(s);
+        Assert.Single(s.History);
+        Assert.Equal("12:00", s.History[0].T);
+        Assert.Equal(6, s.History[0].InFlight);
+        Assert.Equal(51.2, s.History[0].Gpu1Util);
+        Assert.Single(s.ClientsDay);
+        Assert.Equal("192.168.1.41", s.ClientsDay[0].Ip);
+        Assert.Equal(933, s.ClientsDay[0].Requests);
+    }
+
+    [Fact]
     public void A_snapshot_without_the_engine_still_builds_an_empty_page()
     {
         var view = Build(Snap(null));

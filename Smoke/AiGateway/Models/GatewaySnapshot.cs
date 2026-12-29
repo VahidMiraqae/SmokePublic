@@ -51,6 +51,20 @@ public sealed class Snapshot
     /// older snapshot script answers without this field, and then the page hides the GPU rows.
     /// </summary>
     public List<GpuDto> Gpus { get; set; } = new();
+
+    /// <summary>
+    /// The monitor's day, downsampled to five-minute buckets by the script: the busiest in-flight
+    /// count of each bucket and each card's average utilisation. An older snapshot script answers
+    /// without this field, and then the page hides the Today chart.
+    /// </summary>
+    public List<DayBucketDto> History { get; set; } = new();
+
+    /// <summary>
+    /// What each client sent today, counted from the monitor's own per-minute log: the day's
+    /// total, not the recent window the request log tail gives. An older script answers without
+    /// this field, and then the page hides the day's client table.
+    /// </summary>
+    public List<ClientDayDto> ClientsDay { get; set; } = new();
 }
 
 public sealed class MetricsDto
@@ -152,4 +166,20 @@ public sealed class GpuDto
     public double? MemTotalMiB { get; set; }
     public double? TempC { get; set; }
     public double? PowerW { get; set; }
+}
+
+/// <summary>One five-minute bucket of the monitor's day, as the script downsamples it.</summary>
+public sealed class DayBucketDto
+{
+    [JsonPropertyName("t")] public string? T { get; set; }
+    [JsonPropertyName("inFlight")] public int InFlight { get; set; }
+    [JsonPropertyName("gpu0Util")] public double Gpu0Util { get; set; }
+    [JsonPropertyName("gpu1Util")] public double Gpu1Util { get; set; }
+}
+
+/// <summary>What one client sent today, counted from the monitor's per-minute log.</summary>
+public sealed class ClientDayDto
+{
+    [JsonPropertyName("ip")] public string? Ip { get; set; }
+    [JsonPropertyName("requests")] public int Requests { get; set; }
 }
