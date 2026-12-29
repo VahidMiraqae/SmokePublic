@@ -22,8 +22,16 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
 
         // Nothing may open the workspace database before the pending restore below has run, so this start logs its
-        // failures to the file until the restore is over.
+        // failures to the file until the restore is over. Even a handover to an elevated process can log one.
         Smoke.Services.ErrorLog.PreferFile();
+
+        // Smoke runs with administrator rights: a start without them hands over to an elevated process and this
+        // one exits (AdminMode.SmokeOnly.cs; SmokePublic has no implementation of that hook).
+        if (AdminMode.Start(e.Args))
+        {
+            Shutdown();
+            return;
+        }
 
         ProtocolRegistration.Register();
 

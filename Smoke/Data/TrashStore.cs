@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 
 namespace Smoke.Data;
@@ -13,63 +12,41 @@ public sealed class TrashEntry
     public JsonElement Item { get; set; }
 }
 
-/// <summary>Deleted notes, shortcuts, secrets, snippets and todos, kept in %LocalAppData%\Smoke\trash.json until restored or emptied.</summary>
+/// <summary>Deleted notes, shortcuts, secrets, snippets and todos, kept in the workspace's stored data until restored or emptied.</summary>
 public static class TrashStore
 {
-    private static readonly string FilePath = Path.Combine(AppDir.Root, "trash.json");
-    private static readonly object Lock = new();
-    private static List<TrashEntry>? _items;
+    private static readonly StoredList<TrashEntry> Stored = new(Smoke.Storage.RootDocuments.TrashKey);
 
-    private static List<TrashEntry> Items()
-    {
-        if (_items != null) return _items;
-        _items = JsonFile.LoadOrDefault(FilePath, () => new List<TrashEntry>());
-        return _items;
-    }
+    public static List<TrashEntry> All() => Stored.Read().OrderByDescending(e => e.DeletedUtc).ToList();
 
-    public static List<TrashEntry> All()
-    {
-        lock (Lock) return Items().OrderByDescending(e => e.DeletedUtc).ToList();
-    }
+    public static TrashEntry? Find(string id) => Stored.Read().FirstOrDefault(e => e.Id == id);
 
-    public static TrashEntry? Find(string id)
-    {
-        lock (Lock) return Items().FirstOrDefault(e => e.Id == id);
-    }
-
-    /// <summary>Keeps a copy of a deleted record. Throws if the file cannot be written, so the caller can keep the record.</summary>
+    /// <summary>Keeps a copy of a deleted record. Throws if it cannot be saved, so the caller can keep the record.</summary>
     public static TrashEntry Add(string kind, string label, object item) =>
         AddMany([(kind, label, JsonSerializer.SerializeToElement(item))])[0];
 
     public static List<TrashEntry> AddMany(IEnumerable<(string Kind, string Label, JsonElement Item)> items)
     {
-        lock (Lock)
+        var added = items.Select(i => new TrashEntry { Kind = i.Kind, Label = i.Label, Item = i.Item.Clone() }).ToList();
+        Stored.Change(list => list.AddRange(added));
+        return added;
+    }
+
+    /// <summary>Adds the entries of a backup file that are not here already. Returns how many were added.</summary>
+    public static int Merge(IEnumerable<TrashEntry> entries)
+    {
+        var added = 0;
+        Stored.Change(list =>
         {
-            var added = items.Select(i => new TrashEntry { Kind = i.Kind, Label = i.Label, Item = i.Item.Clone() }).ToList();
-            Change(list => list.AddRange(added));
-            return added;
-        }
+            var have = list.Select(e => e.Id).ToHashSet();
+            var fresh = entries.Where(e => !string.IsNullOrEmpty(e.Id) && have.Add(e.Id)).ToList();
+            list.AddRange(fresh);
+            added = fresh.Count;
+        });
+        return added;
     }
 
-    public static void Remove(string id)
-    {
-        lock (Lock) Change(list => list.RemoveAll(e => e.Id == id));
-    }
+    public static void Remove(string id) => Stored.Change(list => list.RemoveAll(e => e.Id == id));
 
-    public static void Clear()
-    {
-        lock (Lock) Change(list => list.Clear());
-    }
-
-    // Applies a change and saves it. If the save fails, the list goes back to what it was, so memory never disagrees with the file.
-    private static void Change(Action<List<TrashEntry>> apply)
-    {
-        var items = Items();
-        var before = items.ToList();
-        apply(items);
-        try { Save(); }
-        catch { _items = before; throw; }
-    }
-
-    private static void Save() => JsonFile.WriteAtomic(FilePath, JsonSerializer.Serialize(Items()));
+    public static void Clear() => Stored.Change(list => list.Clear());
 }

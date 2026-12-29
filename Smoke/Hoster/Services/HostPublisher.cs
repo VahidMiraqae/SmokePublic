@@ -78,7 +78,7 @@ namespace Smoke.Hoster.Services
             }
 
             serviceBrokerOptions["ApplicationServiceBrokerId"] = Guid.NewGuid().ToString();
-            File.WriteAllText(appSettingsPath, JsonConvert.SerializeObject(root, Formatting.Indented));
+            Smoke.Data.JsonFile.WriteAtomic(appSettingsPath, JsonConvert.SerializeObject(root, Formatting.Indented));
         }
 
     }

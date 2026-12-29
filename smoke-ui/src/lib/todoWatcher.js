@@ -44,3 +44,12 @@ export async function mutateTodos(change) {
     throw e
   }
 }
+
+export const newTodo = (text, due = '') => ({
+  id: Math.random().toString(36).slice(2, 10), text: text.trim(), due: due || null, done: false, notified: false,
+})
+
+// The next due first, then those without a time.
+export const byDue = (a, b) => ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : 0)
+
+export const isOverdue = (t, now) => !t.done && !!t.due && new Date(t.due).getTime() < now

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { FolderPlus, Plus, Rocket } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { FolderPlus, Plus, Rocket, Settings2 } from 'lucide-react'
 import { shortcutsApi } from '../api.js'
 import { useToast } from '../components/Toast.jsx'
 import { useAsyncAction } from '../lib/useAsyncAction.js'
 import { useShortcutRun } from '../lib/runShortcut.js'
 import PageShell from '../components/PageShell.jsx'
-import { getDockDisplay, getDockIds, getTopbarAlign, getTopbarIds, onTopbarChanged, setDockDisplay, setTopbarAlign, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
+import Panel from '../components/Panel.jsx'
+import { getDockIds, getTopbarIds, onTopbarChanged, toggleDockId, toggleTopbarId } from '../lib/topbar.js'
 import Dialog from '../components/Dialog.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
 import EmptyState from '../components/EmptyState.jsx'
@@ -29,9 +31,7 @@ export default function Shortcuts() {
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(getTopbarIds)
   const [dockPinned, setDockPinned] = useState(getDockIds)
-  const [dockDisplay, setDockDisplayState] = useState(getDockDisplay)
-  const [align, setAlign] = useState(getTopbarAlign)
-  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); setDockDisplayState(getDockDisplay()); setAlign(getTopbarAlign()) }), [])
+  useEffect(() => onTopbarChanged(() => { setPinned(getTopbarIds()); setDockPinned(getDockIds()); }), [])
   const toast = useToast()
   const [error, setError] = useState('')
   const { busy, run } = useAsyncAction(toast)
@@ -102,55 +102,31 @@ export default function Shortcuts() {
 
   return (
       <PageShell
-        width={{ storageKey: 'pages.width.shortcuts', defaultWidth: 860 }}
         title="Shortcuts"
         subtitle="One-click launchers for folders, files, links and programs."
+        nav={items.length > 0 && <SearchField value={query} onChange={setQuery} label="Search shortcuts" />}
         actions={
           <>
-            <button className="btn btn-secondary" onClick={() => setFolderOpen(true)}><FolderPlus /> New folder</button>
+            <Link to="/settings" className="btn btn-ghost btn-icon" title="How pinned shortcuts look" aria-label="How pinned shortcuts look"><Settings2 /></Link>
+            <button className="btn btn-ghost btn-icon" title="New folder" aria-label="New folder" onClick={() => setFolderOpen(true)}><FolderPlus /></button>
             <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus /> Add shortcut</button>
           </>
         }
       >
-
-      <div className="toolbar"><SearchField value={query} onChange={setQuery} label="Search shortcuts" /></div>
-
-      <div className="shortcut-settings">
-        <label htmlFor="topbar-align">Pinned shortcuts</label>
-        <select id="topbar-align" className="input" value={align} onChange={(e) => setTopbarAlign(e.target.value)}>
-          <option value="left">Left</option>
-          <option value="center">Center</option>
-          <option value="right">Right</option>
-        </select>
-        <span className="text-secondary">of the top bar</span>
-      </div>
-
-      <div className="shortcut-settings">
-        <label htmlFor="dock-display">Dock shows</label>
-        <select id="dock-display" className="input" value={dockDisplay} onChange={(e) => setDockDisplay(e.target.value)}>
-          <option value="icon">Icons only</option>
-          <option value="both">Icons and names</option>
-          <option value="name">Names only</option>
-        </select>
-        <span className="text-secondary">for the shortcuts pinned to the dock</span>
-      </div>
-
-      <div className="shortcut-groups">
+      <div className="board">
         {groups.map((g) => (
-          <section key={g.name} className="shortcut-card">
-            {g.name && (
-              <div className="shortcut-card-head">
-                <div className="shortcut-card-title">{g.name}</div>
-                <ItemMenu item={{ kind: 'folder', id: g.name, title: g.name }}
-                  className="shortcut-chip-actions" kebabClassName="shortcut-folder-kebab"
-                  deleteLabel="Delete folder" onChanged={reload} onDelete={() => removeFolder(g.name)} />
-              </div>
-            )}
+          <Panel key={g.name} title={g.name || (groups.length > 1 ? 'No folder' : 'All')}
+            actions={g.name && (
+              <ItemMenu item={{ kind: 'folder', id: g.name, title: g.name }}
+                deleteLabel="Delete folder" onChanged={reload} onDelete={() => removeFolder(g.name)} />
+            )}>
+            {g.items.length === 0 && <div className="text-secondary">Empty</div>}
             <div className="shortcut-chips">
               {g.items.map((s) => (
                 <div
                   key={s.id}
                   className="shortcut-chip"
+                  data-item
                   title={s.kind === 'command' ? `${s.target} ${s.args || ''}` : s.target}
                   {...clickable(() => runShortcut(s))}
                 >
@@ -176,14 +152,14 @@ export default function Shortcuts() {
                 </div>
               ))}
             </div>
-          </section>
+          </Panel>
         ))}
-        {shown.length === 0 && (
-          q
-            ? <EmptyState title="No matching shortcuts" />
-            : <EmptyState icon={Rocket} title="No shortcuts yet">Add a folder, a file, a link or a program, and start it from here, the top bar or Ctrl+K.</EmptyState>
-        )}
       </div>
+      {shown.length === 0 && (
+        q
+          ? <EmptyState title="No matching shortcuts" />
+          : <EmptyState icon={Rocket} title="No shortcuts yet">Add a folder, a file, a link or a program, and start it from here, the top bar or Ctrl+K.</EmptyState>
+      )}
 
       {folderOpen && (
         <Dialog

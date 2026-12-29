@@ -96,6 +96,9 @@ export const smokeApi = {
   getTopbarNotify: () => request(backends.smoke, '/api/topbar/notify'),
   setTopbarNotify: (owner, enabled) =>
     request(backends.smoke, `/api/topbar/notify/${owner}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  getTopbarStrip: () => request(backends.smoke, '/api/topbar/strip'),
+  setTopbarStrip: (owner, enabled) =>
+    request(backends.smoke, `/api/topbar/strip/${owner}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
   setTopbarIcon: (key, enabled) =>
     request(backends.smoke, `/api/topbar/hidden/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
 }
@@ -623,11 +626,6 @@ export const gitApi = {
 
 export function hosterStreamPath() {
   return `${backends.smoke.base}/api/hoster/stream`
-}
-
-// SSE endpoint for live handover output.
-export function handoverStreamPath() {
-  return `${backends.smoke.base}/api/handover/stream`
 }
 
 // Convenience: probe both backends.

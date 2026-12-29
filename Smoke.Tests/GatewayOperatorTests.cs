@@ -13,7 +13,7 @@ namespace Smoke.Tests;
 /// </summary>
 public sealed class GatewayOperatorTests
 {
-    private const string Now = "2026-12-14T14:05:00+03:30";
+    private const string Now = "2026-12-14T14:05:00+00:00";
 
     // --- what one snapshot carries ---
 
@@ -23,12 +23,12 @@ public sealed class GatewayOperatorTests
         var snapshot = new Snapshot
         {
             ServerNow = Now,
-            Operators = new List<string> { "192.168.1.41", "192.168.1.68" },
+            Operators = new List<string> { "192.0.2.41", "192.0.2.68" },
         };
 
         var view = new GatewayViewBuilder().Build(snapshot, new GatewaySettings());
 
-        Assert.Equal(new[] { "192.168.1.41", "192.168.1.68" }, view.Operators);
+        Assert.Equal(new[] { "192.0.2.41", "192.0.2.68" }, view.Operators);
     }
 
     [Fact]
@@ -45,8 +45,8 @@ public sealed class GatewayOperatorTests
     // --- what the page may even send ---
 
     [Theory]
-    [InlineData("192.168.1.41", true)]
-    [InlineData("10.0.0.1", true)]
+    [InlineData("192.0.2.41", true)]
+    [InlineData("198.51.100.1", true)]
     [InlineData("255.255.255.255", true)]
     [InlineData("256.1.1.1", false)]
     [InlineData("1.2.3", false)]
@@ -65,17 +65,17 @@ public sealed class GatewayOperatorTests
     public void An_accepted_change_carries_the_new_whole_list()
     {
         var (error, list, _) = GatewayManager.ParseOperatorAnswer(
-            """{"operators": ["192.168.1.41", "192.168.1.68", "192.168.1.99"], "sharedMax": 4, "ok": true, "error": null}""");
+            """{"operators": ["192.0.2.41", "192.0.2.68", "192.0.2.99"], "sharedMax": 4, "ok": true, "error": null}""");
 
         Assert.Null(error);
-        Assert.Equal(new[] { "192.168.1.41", "192.168.1.68", "192.168.1.99" }, list);
+        Assert.Equal(new[] { "192.0.2.41", "192.0.2.68", "192.0.2.99" }, list);
     }
 
     [Fact]
     public void A_refused_change_says_why_instead_of_a_bare_failure()
     {
         var (error, list, _) = GatewayManager.ParseOperatorAnswer(
-            """{"operators": ["192.168.1.41"], "sharedMax": 4, "ok": false, "error": "at least one operator IP must stay"}""");
+            """{"operators": ["192.0.2.41"], "sharedMax": 4, "ok": false, "error": "at least one operator IP must stay"}""");
 
         Assert.Equal("at least one operator IP must stay", error);
         Assert.Null(list);
@@ -84,10 +84,10 @@ public sealed class GatewayOperatorTests
     [Fact]
     public void An_answer_without_ok_is_a_success_and_the_list_is_what_shows()
     {
-        var (error, list, _) = GatewayManager.ParseOperatorAnswer("""{"operators": ["10.0.0.9"]}""");
+        var (error, list, _) = GatewayManager.ParseOperatorAnswer("""{"operators": ["198.51.100.9"]}""");
 
         Assert.Null(error);
-        Assert.Equal(new[] { "10.0.0.9" }, list);
+        Assert.Equal(new[] { "198.51.100.9" }, list);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class GatewayOperatorTests
     public void A_shared_cap_answer_reports_the_value_now_in_effect()
     {
         var (error, _, shared) = GatewayManager.ParseOperatorAnswer(
-            """{"operators": ["192.168.1.41"], "sharedMax": 2, "ok": true, "error": null}""");
+            """{"operators": ["192.0.2.41"], "sharedMax": 2, "ok": true, "error": null}""");
 
         Assert.Null(error);
         Assert.Equal(2, shared);
@@ -138,7 +138,7 @@ public sealed class GatewayOperatorTests
     public void A_refused_shared_cap_says_why_and_asks_us_to_change_nothing()
     {
         var (error, _, shared) = GatewayManager.ParseOperatorAnswer(
-            """{"operators": ["192.168.1.41"], "sharedMax": 4, "ok": false, "error": "the shared count must stay between 1 and 64"}""");
+            """{"operators": ["192.0.2.41"], "sharedMax": 4, "ok": false, "error": "the shared count must stay between 1 and 64"}""");
 
         Assert.Equal("the shared count must stay between 1 and 64", error);
         Assert.Null(shared); // a refused change reports nothing it is asking us to adopt
@@ -166,7 +166,7 @@ public sealed class GatewayOperatorTests
     {
         // SetSharedMaxAsync turns this into "the answer did not carry the new shared cap." rather
         // than pretending the change took effect.
-        var (error, _, shared) = GatewayManager.ParseOpsAnswer("""{"operators": ["192.168.1.41"], "ok": true}""");
+        var (error, _, shared) = GatewayManager.ParseOpsAnswer("""{"operators": ["192.0.2.41"], "ok": true}""");
 
         Assert.Null(error);
         Assert.Null(shared);
@@ -176,10 +176,10 @@ public sealed class GatewayOperatorTests
     public void An_answer_from_an_older_server_has_no_shared_field_and_still_parses()
     {
         var (error, list, shared) = GatewayManager.ParseOperatorAnswer(
-            """{"operators": ["192.168.1.41", "192.168.1.68"], "ok": true, "error": null}""");
+            """{"operators": ["192.0.2.41", "192.0.2.68"], "ok": true, "error": null}""");
 
         Assert.Null(error);
-        Assert.Equal(new[] { "192.168.1.41", "192.168.1.68" }, list);
+        Assert.Equal(new[] { "192.0.2.41", "192.0.2.68" }, list);
         Assert.Null(shared);
     }
 

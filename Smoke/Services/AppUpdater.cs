@@ -18,7 +18,7 @@ public sealed record ReleaseNote(string Version, string? Title, string Body, str
 /// SHA256SUMS.txt, and replaces Smoke.exe after this process exits. A small PowerShell helper waits for
 /// the exit, swaps the file, and starts Smoke again.
 /// </summary>
-public static class AppUpdater
+public static partial class AppUpdater
 {
     private const string Repo = "VahidMiraqae/SmokePublic";
     private const string AssetPrefix = "Smoke-win-x64-";
@@ -34,9 +34,19 @@ public static class AppUpdater
     private static DateTime _cachedAt;
     private static int _installing;
 
+    // A build whose owner updates it by hand has no releases to update from. Smoke says so in
+    // AppUpdater.SmokeOnly.cs; SmokePublic has no implementation of that hook, so the call below is removed
+    // there and its users keep the check.
+    private static bool updatesDisabled;
+    static partial void DisableUpdates();
+
+    /// <summary>False where Smoke is updated by hand: no check, no release notes, no install.</summary>
+    public static bool UpdatesEnabled => !updatesDisabled;
+
     static AppUpdater()
     {
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("Smoke-Updater");
+        DisableUpdates();
     }
 
     private sealed record Release(Version Version, string PageUrl, string? ZipName, string? ZipUrl, string? SumsUrl);
@@ -49,6 +59,7 @@ public static class AppUpdater
 
     public static async Task<UpdateInfo> CheckAsync(bool force, CancellationToken ct = default)
     {
+        if (!UpdatesEnabled) return new UpdateInfo(CurrentVersion.ToString(3), null, false, null);
         if (!force && _cached is not null && DateTime.UtcNow - _cachedAt < CacheFor) return _cached;
 
         var release = await FetchLatestAsync(ct);
@@ -93,6 +104,7 @@ public static class AppUpdater
     /// <summary>Downloads and verifies the latest release, then schedules the swap. Returns the version being installed.</summary>
     public static async Task<string> InstallAsync(CancellationToken ct = default)
     {
+        if (!UpdatesEnabled) throw new InvalidOperationException("This build is updated by hand, so Smoke does not install updates.");
         if (Interlocked.Exchange(ref _installing, 1) == 1)
             throw new InvalidOperationException("An update is already being installed.");
 
@@ -188,6 +200,7 @@ public static class AppUpdater
     /// </summary>
     public static async Task<IReadOnlyList<ReleaseNote>> NotesAsync(int take, CancellationToken ct = default)
     {
+        if (!UpdatesEnabled) return Array.Empty<ReleaseNote>();
         using var req = new HttpRequestMessage(HttpMethod.Get,
             $"https://api.github.com/repos/{Repo}/releases?per_page={Math.Clamp(take, 1, 20)}");
         req.Headers.Accept.ParseAdd("application/vnd.github+json");

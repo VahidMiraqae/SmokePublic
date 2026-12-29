@@ -8,14 +8,16 @@ namespace Smoke.AiGateway.Services;
 /// Turns one raw snapshot into what the AI gateway page shows.
 ///
 /// The engine does not say who is using a slot, so the name on a busy slot is a join, not a tag
-/// (see <see cref="Attributor"/>). Three clues are added on top of that join, and one rule takes
-/// names away again:
+/// (see <see cref="Attributor"/>). Clues are added on top of that join, and rules take names away:
 ///  - a slot that starts again while it still holds the cache of the last request continues that
 ///    same conversation, which is stronger than any timing guess;
-///  - a client with N sockets open cannot be running on more than N slots at once, so the weakest
-///    of its claims is replaced with "not this client";
+///  - a client with N sockets open cannot be shown on more than N slot cards at once: live claims
+///    beyond N are replaced with "not this client", and while all N sockets are busy the name
+///    remembered on an idle card is hidden;
 ///  - the client seen on an idle slot is remembered between refreshes, because the next turn of a
-///    conversation usually comes back to the same slot and its cache.
+///    conversation usually comes back to the same slot and its cache;
+///  - a client with no socket open cannot be running anywhere, so every name remembered for it is
+///    dropped when the build starts.
 ///
 /// All of that needs to remember the previous snapshot, so this is an instance kept by
 /// <see cref="Core.GatewayManager"/>, not a static helper.
@@ -58,6 +60,7 @@ public sealed class GatewayViewBuilder
             Services: BuildServices(s),
             Monitor: BuildMonitorLine(s.LoadCsv),
             Memory: BuildMemory(s.Mem),
+            Cpu: BuildCpu(s.Cpu),
             Gpus: BuildGpus(s.Gpus),
             Clients: BuildClients(s.Conns, attributor),
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
@@ -89,6 +92,15 @@ public sealed class GatewayViewBuilder
     // ---- one card per engine slot ----
     private List<GatewaySlot> BuildSlots(Snapshot s, LiveDto? live, GatewaySettings cfg, Attributor attributor, DateTimeOffset nowSrv)
     {
+        // A client with no socket open cannot be running anywhere: every name remembered for one of
+        // its slots is stale, so it goes. Otherwise an idle card keeps showing a ghost, and the cache
+        // rule hands that name to whatever new request lands on the slot. The connection list is
+        // trusted as it comes: a snapshot that reports zero connections wipes the memory, and it
+        // re-accumulates as soon as busy slots are attributed again.
+        foreach (var slotNo in _owners.Keys.ToList())
+            if (attributor.SocketsFor(_owners[slotNo].Name) == 0)
+                _owners.Remove(slotNo);
+
         var ctxMax = s.Status?.Context?.MaxPositions ?? 262_144;
         var scaleTok = Math.Max(100.0, (live?.Slots ?? new List<SlotDto>()).Select(x => x.TokS ?? 0).DefaultIfEmpty(0).Max() * 1.15);
 
@@ -114,7 +126,12 @@ public sealed class GatewayViewBuilder
                 if ((sl.HeldTokens ?? 0) > 1000) _heldOf[sl.Slot] = sl.HeldTokens ?? 0;
                 else _heldOf.Remove(sl.Slot);
                 if (_owners.TryGetValue(sl.Slot, out var own))
+                {
                     attrib = new SlotAttrib(LevelKey(own.Level), own.Name, null, OwnerNote(own));
+                    // A memory, not a live claim: it enters the socket cap at strength 0, so a busy
+                    // slot of the same client keeps the name when the sockets run out.
+                    claims.Add((slots.Count, sl.Slot, own.Name, 0));
+                }
             }
             else
             {
@@ -220,24 +237,37 @@ public sealed class GatewayViewBuilder
                 claims.Add((slots.Count - 1, -1, g.Name, g.Level == GuessLevel.Confident ? 2 : 1));
         }
 
-        // A client with N open sockets cannot use more than N busy slots at once: keep the
-        // best-evidence claims, the rest must not show this name.
+        // A client with N open sockets cannot be shown on more than N slot cards at once. The live
+        // claims compete first, strictly: no sockets means no cards, not one free card as a hedge
+        // against a miscount. The name remembered on an idle card is not a live claim - it only
+        // survives while at least one socket of the client is free.
         foreach (var grp in claims.GroupBy(c => c.Name))
         {
-            var sockets = Math.Max(1, attributor.SocketsFor(grp.Key));
-            var list = grp.OrderByDescending(c => c.Strength).ToList();
-            if (list.Count <= sockets) continue;
-            var kept = string.Join(", ", list.Take(sockets).Where(k => k.Slot >= 0).Select(k => "slot " + k.Slot));
-            foreach (var c in list.Skip(sockets))
+            var sockets = attributor.SocketsFor(grp.Key);
+            var active = grp.Where(c => c.Strength > 0).OrderByDescending(c => c.Strength).ToList();
+            var memory = grp.Where(c => c.Strength == 0).ToList();
+
+            if (active.Count > sockets)
             {
-                slots[c.Index] = slots[c.Index] with
+                var kept = string.Join(", ", active.Take(sockets).Where(k => k.Slot >= 0).Select(k => "slot " + k.Slot));
+                var why = sockets == 0 ? "no open socket" : $"{sockets} open socket{(sockets == 1 ? "" : "s")}";
+                foreach (var c in active.Skip(sockets))
                 {
-                    Attrib = new SlotAttrib("not", c.Name, null,
-                        $"{sockets} open socket{(sockets == 1 ? "" : "s")}" +
-                        (kept.Length > 0 ? " already on " + kept : "")),
-                };
-                if (c.Slot >= 0) _owners.Remove(c.Slot);
+                    slots[c.Index] = slots[c.Index] with
+                    {
+                        Attrib = new SlotAttrib("not", c.Name, null,
+                            why + (kept.Length > 0 ? " already on " + kept : "")),
+                    };
+                    if (c.Slot >= 0) _owners.Remove(c.Slot);
+                }
             }
+
+            // While every socket of this client is busy with an active claim, its remembered name must
+            // not also sit on the idle cards; the memory itself is kept for later. Counting claims
+            // counts slots: every slot contributes at most one claim for a client.
+            if (memory.Count > 0 && active.Count >= sockets)
+                foreach (var c in memory)
+                    slots[c.Index] = slots[c.Index] with { Attrib = null };
         }
 
         return slots;
@@ -314,6 +344,11 @@ public sealed class GatewayViewBuilder
         return new GatewayMemory(used, mem.RamTotal, mem.RamAvail, mem.SwapUsed, mem.SwapTotal);
     }
 
+    // The machine's own number, passed through as it is: a snapshot script that does not sample
+    // the CPU answers without the field, and then the page hides the row.
+    private static GatewayCpu? BuildCpu(CpuDto? cpu) =>
+        cpu?.UsagePct is double pct ? new GatewayCpu(pct) : null;
+
     // ---- the GPUs on the server ----
     // The driver's own numbers, passed through as they are: a card that does not report one of
     // them (temperature, power) leaves that value null, and the page draws only what arrived.
@@ -388,7 +423,7 @@ public sealed class GatewayViewBuilder
     private static SlotAttrib GuessAttrib(Guess g) => g.Level switch
     {
         GuessLevel.Confident => new SlotAttrib("confident", g.Name ?? "", null,
-            g.BySize ? "confident: of the clients that fit the timing, only theirs is a request of this size" : "confident"),
+            g.BySize ? "confident: only their request size fits the timing" : "confident"),
         GuessLevel.Guess => new SlotAttrib("guess", g.Name ?? "", g.Alt, "guess"),
         GuessLevel.Weak => new SlotAttrib("weak", g.Name ?? "", null,
             $"weak: its last request ended {g.GapS} s before the slot started"),

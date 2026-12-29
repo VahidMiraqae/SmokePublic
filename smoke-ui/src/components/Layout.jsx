@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Sun, Moon, Settings, Star, EyeOff, Palette, Pin, ExternalLink, Copy, GripHorizontal, Pencil, Eye, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from 'lucide-react'
+import { Sun, Moon, Settings, Star, EyeOff, Palette, Pin, ExternalLink, Copy, Columns2, GripHorizontal, Pencil, Eye, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from 'lucide-react'
 import { homeLink, navGroups, navLinks } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
 import { getTheme, applyTheme } from '../theme.js'
@@ -9,6 +9,7 @@ import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { splitSections } from '../lib/splitSections.js'
 import TopBar from './TopBar.jsx'
+import BesidePane from './BesidePane.jsx'
 import Dialog from './Dialog.jsx'
 import '../lib/timerWatcher.js'
 import CommandPalette from './CommandPalette.jsx'
@@ -20,6 +21,8 @@ const NAV_FAVORITES_KEY = 'smoke.nav.favorites'
 const NAV_DEFAULTS_KEY = 'smoke.nav.defaults'
 const NAV_COLORS_KEY = 'smoke.nav.colors'
 const NAV_PINNED_KEY = 'smoke.nav.pinned'
+// How this window is arranged, so they stay in the browser: another PC has another screen.
+const BESIDE_KEY = 'smoke.beside'
 const NAV_EDIT_MODE_KEY = 'smoke.nav.editMode'
 const NAV_ORDER_KEY = 'smoke.nav.order'
 const SIDEBAR_COMPACT_KEY = 'smoke.sidebar.compact'
@@ -46,6 +49,10 @@ export default function Layout() {
   const [favorites, setFavorites] = useState(() => splitSections(kvGet(NAV_FAVORITES_KEY, [])))
   const [colors, setColors] = useState(() => kvGet(NAV_COLORS_KEY, {}))
   const [pinned, setPinned] = useState(() => kvGet(NAV_PINNED_KEY, []))
+  // The section shown next to this one, or null.
+  const [beside, setBeside] = useState(() => localStorage.getItem(BESIDE_KEY))
+  // Per-item menu: { to, key, label, x, y } for the item that was right-clicked.
+  const [itemMenu, setItemMenu] = useState(null)
   // Color picker dialog state: { key, label } when open.
   const [colorPicker, setColorPicker] = useState(null)
   // Edit mode: toggles wavy animation and per-item edit controls.
@@ -136,12 +143,26 @@ export default function Layout() {
   // A page shown inside a Multitask pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
   // Settings reads and changes the same state as the left panel.
-  const outletContext = { hiddenNav, toggleNavShown }
+  const outletContext = { hiddenNav, toggleNavShown, theme, toggleTheme }
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
     applyTheme(next)
+  }
+
+  // Opens a section next to the current one; null closes it.
+  function openBeside(to) {
+    setBeside(to)
+    if (to) localStorage.setItem(BESIDE_KEY, to)
+    else localStorage.removeItem(BESIDE_KEY)
+  }
+
+  // The actions the sidebar controls do not carry: right-click a menu item for them.
+  const openMenu = (e, link) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setItemMenu({ to: link.to, key: sectionKey(link.to), label: link.label, x: e.clientX, y: Math.min(e.clientY, window.innerHeight - 270) })
   }
 
   function toggleNavShown(key, shown) {
@@ -368,7 +389,7 @@ export default function Layout() {
             className={`sidebar-nav ${editMode ? 'wavy-animation' : ''}`}
           >
             {isVisible(homeLink) && !favorites.includes(sectionKey(homeLink.to)) && (
-              <div className={`nav-item-wrapper ${editHiddenNav.includes(sectionKey(homeLink.to)) ? 'edit-hidden' : ''}`}>
+              <div className={`nav-item-wrapper ${editHiddenNav.includes(sectionKey(homeLink.to)) ? 'edit-hidden' : ''}`} onContextMenu={(e) => openMenu(e, homeLink)}>
                 <NavLink to={homeLink.to} end={homeLink.end} style={colors[sectionKey(homeLink.to)] ? { color: colors[sectionKey(homeLink.to)] } : undefined}>
                   <homeLink.icon />
                   {compactMode === 'full' ? homeLink.label : null}
@@ -409,7 +430,7 @@ export default function Layout() {
                   const Icon = link.icon
                   const key = sectionKey(link.to)
                   return (
-                    <div key={link.to} className={`nav-item-wrapper ${editHiddenNav.includes(key) ? 'edit-hidden' : ''}`}>
+                    <div key={link.to} className={`nav-item-wrapper ${editHiddenNav.includes(key) ? 'edit-hidden' : ''}`} onContextMenu={(e) => openMenu(e, link)}>
                       <NavLink
                         to={link.to}
                         end={link.end}
@@ -461,6 +482,7 @@ export default function Layout() {
                     <div
                       key={link.to}
                       className={`nav-item-wrapper ${editHiddenNav.includes(key) ? 'edit-hidden' : ''}`}
+                      onContextMenu={(e) => openMenu(e, link)}
                       draggable={editMode}
                       onDragStart={(e) => {
                         if (!editMode) return
@@ -548,6 +570,29 @@ export default function Layout() {
           >
             {compactMode === 'icons-1col' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </div>
+          {itemMenu && (
+            <>
+              <div className="menu-backdrop" onClick={() => setItemMenu(null)} onContextMenu={(e) => { e.preventDefault(); setItemMenu(null) }} />
+              <div className="menu nav-item-menu" style={{ position: 'fixed', left: itemMenu.x, top: itemMenu.y }}>
+                <button className="menu-item" onClick={() => { openBeside(itemMenu.to); setItemMenu(null) }}>
+                  <Columns2 size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                  Open beside
+                </button>
+                <button className="menu-item" onClick={() => { togglePin(itemMenu.key); setItemMenu(null) }}>
+                  <Pin size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                  {pinned.includes(itemMenu.key) ? 'Unpin' : 'Pin to top'}
+                </button>
+                <button className="menu-item" onClick={() => { copyLink(itemMenu.key); setItemMenu(null) }}>
+                  <Copy size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                  Copy link
+                </button>
+                <a className="menu-item" href={itemMenu.to} target="_blank" rel="noreferrer" onClick={() => setItemMenu(null)}>
+                  <ExternalLink size={14} style={{ marginRight: 8, verticalAlign: -2 }} />
+                  Open in new tab
+                </a>
+              </div>
+            </>
+          )}
         </aside>
         {/* Main content area with topbar */}
         <div className="main-wrapper">
@@ -567,6 +612,7 @@ export default function Layout() {
           </div>
         </div>
       </div>
+      {beside && <BesidePane to={beside} onChange={openBeside} allowed={allowed} />}
       {colorPicker && (
         <Dialog
           title={`Set color for "${colorPicker.label}"`}

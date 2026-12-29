@@ -32,7 +32,7 @@ export default function HostDialog({ host, onSave, onClose, busy }) {
         </>
       }
     >
-      <Field label="Port" hint={editing && 'The port cannot be changed after creation.'}>
+      <Field label="Port" note={editing && 'The port cannot be changed after creation.'}>
         <input
           type="number"
           value={port}

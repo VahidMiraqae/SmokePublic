@@ -68,10 +68,40 @@ public static class DataWorkspaces
     private static string? _activeId;
     private static string? _activeName;
 
+    /// <summary>
+    /// The workspace a test made active, seen only by the code that test runs: tests run side by side in one process, so
+    /// switching the real active workspace would move the others' data under them. Null in the app.
+    /// </summary>
+    private static readonly AsyncLocal<TestWorkspace?> InTest = new();
+
+    internal static TestWorkspace? TestScope => InTest.Value;
+
+    /// <summary>
+    /// Makes a workspace active for the calling test until the result is disposed. Everything that asks for the active
+    /// workspace - <see cref="LocalRoot"/>, <see cref="AppDir"/>, <see cref="KvStore"/> and every store built with its
+    /// real constructor - then uses that workspace's own folders and database.
+    /// </summary>
+    internal static TestWorkspace UseInTest(string id) => InTest.Value = new TestWorkspace(id, () => InTest.Value = null);
+
+    internal sealed class TestWorkspace(string id, Action leave) : IDisposable
+    {
+        private readonly Lazy<Smoke.Storage.IKvStore> _store = new(() => KvStore.OpenFor(LocalRootFor(id)));
+
+        public string Id => id;
+        public Smoke.Storage.IKvStore Store => _store.Value;
+
+        public void Dispose()
+        {
+            if (_store.IsValueCreated) _store.Value.Dispose();
+            leave();
+        }
+    }
+
     public static string ActiveId
     {
         get
         {
+            if (TestScope is { } test) return test.Id;
             lock (Lock)
             {
                 if (_activeId is null) Activate(Load().Active);

@@ -99,18 +99,29 @@ public class SessionRepository
         if (!string.IsNullOrEmpty(result))
             query = query.Where(s => s.Result == result);
 
+        IQueryable<SessionEntity> onPage;
         if (!string.IsNullOrEmpty(q))
         {
-            query = query.Where(s => _db.TaskLogs
-                .Any(tl => tl.SessionId == s.Id &&
-                    (tl.StdOut != null && tl.StdOut.Contains(q) || tl.StdErr != null && tl.StdErr.Contains(q))));
+            // Matching reads the whole output of every task it looks at, so it runs once: the ids it finds are both the
+            // count and what the page is cut from.
+            var found = query
+                .Where(s => _db.TaskLogs
+                    .Any(tl => tl.SessionId == s.Id &&
+                        (tl.StdOut != null && tl.StdOut.Contains(q) || tl.StdErr != null && tl.StdErr.Contains(q))))
+                .OrderByDescending(s => s.StartTime)
+                .Select(s => s.Id)
+                .ToList();
+            total = found.Count;
+            var ids = found.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            onPage = _db.Sessions.Where(s => ids.Contains(s.Id)).OrderByDescending(s => s.StartTime);
+        }
+        else
+        {
+            total = query.Count();
+            onPage = query.OrderByDescending(s => s.StartTime).Skip((page - 1) * pageSize).Take(pageSize);
         }
 
-        total = query.Count();
-        var sessions = query
-            .OrderByDescending(s => s.StartTime)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+        var sessions = onPage
             .Select(s => new SessionSummary
             {
                 SessionId = s.Id,

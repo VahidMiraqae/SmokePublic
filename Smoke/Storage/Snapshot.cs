@@ -274,6 +274,31 @@ public static class Snapshot
         return new Result(done, skipped, unreadable);
     }
 
+    /// <summary>
+    /// True when a file that <see cref="Take"/> would copy was written after <paramref name="utc"/>. The side files of a
+    /// database count only while they hold something: merely reading a database creates them empty.
+    /// </summary>
+    public static bool ChangedSince(DateTime utc, IEnumerable<string> dirs, IEnumerable<string>? skipDirs = null,
+        IEnumerable<string>? skipNames = null)
+    {
+        var skip = (skipDirs ?? []).Select(Path.GetFullPath).ToList();
+        var caches = (skipNames ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var dir in dirs.Where(Directory.Exists))
+                foreach (var file in new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    if (file.LastWriteTimeUtc <= utc) continue;
+                    if (file.Name.EndsWith("-shm", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsSideFile(file.Name) && file.Length == 0) continue;
+                    if (skip.Any(ancestor => IsUnder(file.FullName, ancestor))) continue;
+                    if (!IsCacheFile(Path.GetRelativePath(dir, file.FullName), caches)) return true;
+                }
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; } // unknown: a copy too many is the safe side
+    }
+
     /// <summary>Where a restore put the data it replaced. Null for a root that did not exist to be replaced.</summary>
     public sealed record RestoreResult(string CopyFolder, string? LocalAside, string? RoamingAside);
 

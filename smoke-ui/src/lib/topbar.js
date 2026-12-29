@@ -1,4 +1,5 @@
 import { kvGet, kvSet } from './serverStore.js'
+import { CLOCK_KEYS } from './barClock.js'
 
 // Which shortcuts appear in the top bar: ids stored on the backend, shared
 // between the Shortcuts page and the bar through a window event.
@@ -39,6 +40,11 @@ export function getTopbarAlign() {
 
 export function setTopbarAlign(align) {
   kvSet(ALIGN_KEY, align)
+  window.dispatchEvent(new Event(EVENT))
+}
+
+// Something else the top bar shows was changed (its items in Settings).
+export function notifyTopbarChanged() {
   window.dispatchEvent(new Event(EVENT))
 }
 
@@ -89,4 +95,4 @@ export function setDockItemDisplay(id, mode) {
 }
 
 // The dock keys, for the dock page to pull the latest values from the backend.
-export const DOCK_KEYS = [DOCK_KEY, DOCK_DISPLAY_KEY, DOCK_ITEM_DISPLAY_KEY]
+export const DOCK_KEYS = [DOCK_KEY, DOCK_DISPLAY_KEY, DOCK_ITEM_DISPLAY_KEY, ...CLOCK_KEYS]

@@ -152,7 +152,7 @@ public sealed class GatewaySignInTests
         Assert.Contains("GitLab", clash!);
 
         // Its own entry, seen again after a Host change, is replaced in place.
-        Assert.Null(GatewayManager.ClashWithOtherEntry("AI gateway", ("aiwho", "1", "ssh://192.168.1.31:22")));
+        Assert.Null(GatewayManager.ClashWithOtherEntry("AI gateway", ("aiwho", "1", "ssh://192.0.2.10:22")));
         Assert.Null(GatewayManager.ClashWithOtherEntry("AI gateway", null));
     }
 }

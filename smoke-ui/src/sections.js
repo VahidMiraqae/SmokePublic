@@ -1,4 +1,4 @@
-import { Home as HomeIcon, CreditCard, Bomb, ChessKnight, CircleDot, Cpu, Ship, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, FileText, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, FolderInput, Gauge, Sunrise, LayoutGrid, GitMerge, HardDrive, Activity } from 'lucide-react'
+import { Home as HomeIcon, CreditCard, Bomb, ChessKnight, CircleDot, Cpu, Ship, MessageSquare, Share2, Server, Workflow, Bell, ClipboardList, GitBranch, Repeat, Mail, Braces, FileText, Rocket, StickyNote, Clock, Send, ListChecks, Wrench, KeyRound, History, Archive, Timer, Code2, Clipboard, Network, Trash2, Variable, FolderUp, FolderInput, Gauge, Sunrise, LayoutGrid, GitMerge, HardDrive, Download, Activity } from 'lucide-react'
 
 // Navigation is grouped. "Daily" holds what is used most days; "Work" holds
 // development tools; "Tools" holds utilities and calculators; "System" holds
@@ -29,7 +29,7 @@ const baseGroups = [
     label: 'Work',
     links: [
       { to: '/hoster', label: 'Hoster', icon: Server },
-      { to: '/gateway', label: 'AI gateway', icon: Activity },
+      { to: '/gateway', label: 'AI Console', icon: Activity },
       { to: '/git', label: 'Git', icon: GitBranch },
       { to: '/jira', label: 'Jira', icon: ClipboardList },
       { to: '/gitlab', label: 'GitLab', icon: GitMerge },
@@ -45,6 +45,7 @@ const baseGroups = [
     links: [
       { to: '/tools', label: 'Tools', icon: Wrench },
       { to: '/files', label: 'File plans', icon: FolderInput },
+      { to: '/downloads', label: 'Downloads', icon: Download },
       { to: '/cards', label: 'Bank cards', icon: CreditCard },
       { to: '/vault', label: 'Vault', icon: KeyRound },
     ],
@@ -81,11 +82,18 @@ const baseGroups = [
 const extra = Object.values(import.meta.glob('./extras/registry.jsx', { eager: true }))[0] ?? {}
 export const navGroups = baseGroups.map((g) => ({ ...g, links: [...g.links, ...(extra.extraNav?.[g.label] ?? [])] }))
 
-// Sections that send indicators to the top bar. Each gets an on/off setting on the Settings page.
-export const topbarSections = [
-  { owner: 'prayer', label: 'Prayer', to: '/prayer' },
-  { owner: 'usage', label: 'Usage', to: '/usage' },
-  { owner: 'gitlab', label: 'GitLab', to: '/gitlab' },
+// What the top bar and the dock can show. Each gets a switch for either place on the Settings page.
+export const barItems = [
+  { owner: 'clock', label: 'Date and time' },
+  { owner: 'automation', label: 'Failed automation jobs' },
+  { owner: 'sync', label: 'GitHub sync problems' },
+  { owner: 'backup', label: 'Failed backups' },
+  { owner: 'todos', label: 'Due todos' },
+  { owner: 'messages', label: 'Unread messages' },
+  { owner: 'prayer', label: 'Prayer times' },
+  { owner: 'usage', label: 'Usage' },
+  { owner: 'gitlab', label: 'GitLab merge requests' },
+  { owner: 'turns', label: 'Turns' },
 ]
 
 // Every destination, for the command palette.

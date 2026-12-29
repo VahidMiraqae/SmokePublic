@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import {
-  Check, SkipForward, Pause, Play, Plus, X, ArrowUp, ArrowDown, ChevronLeft,
-} from 'lucide-react'
+import { Check, SkipForward, Pause, Play } from 'lucide-react'
 import { turnsApi } from '../../api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { useAsyncAction } from '../../lib/useAsyncAction.js'
 import PagePending from '../../components/PagePending.jsx'
 import PageShell from '../../components/PageShell.jsx'
+import Panel from '../../components/Panel.jsx'
+import ErrorText from '../../components/ErrorText.jsx'
+import EmptyState from '../../components/EmptyState.jsx'
 import ItemMenu from '../../components/ItemMenu.jsx'
-import { fmtDate, fmtRange, fmtSince, fmtDateTime } from '../../lib/dateFmt.js'
+import { fmtDateTime } from '../../lib/dateFmt.js'
 import { askConfirm } from '../../lib/confirm.js'
 import Field from '../../components/Field.jsx'
+import Info from '../../components/Info.jsx'
+import { FirstPerson, PEOPLE_HINT, PeopleOrder, SeqStrip, TurnNow } from './parts.jsx'
 
 const ACTION_LABEL = { done: 'done', skip: 'skipped', slot: 'done' }
 
@@ -22,6 +25,7 @@ export default function RotationDetail() {
   const [note, setNote] = useState('')
 
   const [hist, setHist] = useState({ records: [], total: 0 })
+  const [histError, setHistError] = useState('')
   const toast = useToast()
   const navigate = useNavigate()
   const { busy, run } = useAsyncAction(toast)
@@ -42,13 +46,10 @@ export default function RotationDetail() {
 
   const rotation = state?.rotations.find((r) => r.id === id)
 
-  useEffect(() => {
-    if (!id) return
-    turnsApi
-      .getHistory(id)
-      .then((data) => setHist(data.history))
-      .catch(() => {})
-  }, [id, rotation?.historyCount])
+  const loadHistory = useCallback(() => turnsApi.getHistory(id)
+    .then((data) => { setHist(data.history); setHistError('') })
+    .catch((e) => setHistError(e.message)), [id])
+  useEffect(() => { loadHistory() }, [loadHistory, rotation?.historyCount])
 
   const nameOf = useCallback(
     (pid) => state?.people.find((p) => p.id === pid)?.name ?? pid,
@@ -61,12 +62,13 @@ export default function RotationDetail() {
   }
 
   if (!state) return <PagePending title="Turns" label="this rotation" error={loadError} onRetry={refresh} />
-  if (!rotation)
+  if (!rotation) {
     return (
-      <p className="text-secondary">
-        Rotation not found. <a href="#/turns" onClick={(e) => { e.preventDefault(); navigate('/turns') }}>Back to Turns</a>
-      </p>
+      <PageShell title="Turns" onBack={() => navigate('/turns')}>
+        <EmptyState title="This rotation does not exist any more" action={<button className="btn btn-secondary" onClick={() => navigate('/turns')}>All rotations</button>} />
+      </PageShell>
     )
+  }
 
   async function act(action) {
     const api = action === 'done' ? turnsApi.done : turnsApi.skip
@@ -86,160 +88,67 @@ export default function RotationDetail() {
 
   // A move to another workspace takes the rotation out once the copy has landed, so it does not ask again.
   async function deleteRotation(viaMove) {
-    if (!viaMove && !(await askConfirm(`Delete rotation "${rotation.name}"?`, { action: 'Delete rotation' }))) return
+    if (!viaMove && !(await askConfirm(`Delete rotation "${rotation.name}"? Its history goes with it.`, { action: 'Delete rotation' }))) return
     const ok = await run(() => turnsApi.deleteRotation(id), {
       onSuccess: () => navigate('/turns'),
     })
     if (ok) toast('Rotation deleted.')
   }
 
-  // ---------------------------------------------------------------- status
-
-  const holder = rotation.holderId ? nameOf(rotation.holderId) : null
-  const canDone = !rotation.paused && !(rotation.mode === 'schedule' && rotation.done)
-
-  const statusNode = rotation.paused ? (
-    <span className="text-secondary">
-      <span className="big">Paused</span>
-      {holder && <> — {holder}</>}
-    </span>
-  ) : rotation.mode === 'schedule' && rotation.notStarted ? (
-    <span>
-      <span className="big">{holder}</span> · starts {fmtDate(rotation.since)}
-    </span>
-  ) : (
-    <span>
-      <span className="big">{holder}</span>
-      {' · '}
-      {rotation.mode === 'schedule' ? fmtRange(rotation.since, rotation.until) : fmtSince(rotation.since)}
-      {rotation.overdue && <span className="text-danger"> — overdue</span>}
-      {rotation.done && <span className="text-secondary"> — done</span>}
-    </span>
-  )
-
-  // ---------------------------------------------------------------- config
+  const canDone = !(rotation.mode === 'schedule' && rotation.done)
 
   return (
-    <div>
-      <PageShell
-        title={
-          <span>
-            <a href="#/turns" className="back-link" onClick={(e) => { e.preventDefault(); navigate('/turns') }}>
-              <ChevronLeft />
-            </a>
-            {rotation.name}
-          </span>
-        }
-        subtitle={rotation.mode === 'schedule' ? 'Schedule rotation' : 'Queue rotation'}
-        actions={
-          <>
-            <button
-              className="btn btn-secondary btn-icon"
-              onClick={togglePause}
-              disabled={busy}
-              title={rotation.paused ? 'Resume' : 'Pause'}
-            >
-              {rotation.paused ? <Play /> : <Pause />}
-            </button>
-            <ItemMenu item={{ kind: 'turnRotation', id: rotation.id, title: rotation.name }} canMove={!busy}
-              onDelete={({ viaMove } = {}) => deleteRotation(viaMove)} />
-          </>
-        }
-      >
+    <PageShell
+      title={rotation.name}
+      onBack={() => navigate('/turns')}
+      status={rotation.mode === 'schedule' ? 'Schedule' : 'Queue'}
+      actions={
+        <>
+          <button className="btn btn-ghost btn-icon" onClick={togglePause} disabled={busy}
+            title={rotation.paused ? 'Resume' : 'Pause'} aria-label={rotation.paused ? 'Resume' : 'Pause'}>
+            {rotation.paused ? <Play /> : <Pause />}
+          </button>
+          <ItemMenu item={{ kind: 'turnRotation', id: rotation.id, title: rotation.name }} canMove={!busy}
+            onDelete={({ viaMove } = {}) => deleteRotation(viaMove)} />
+        </>
+      }
+    >
+      <ErrorText message={loadError} className="mb-8" onRetry={refresh} />
+      <div className="board">
+        <Panel title="Now">
+          <TurnNow rotation={rotation} nameOf={nameOf} />
+          {!rotation.paused && rotation.holderId && (
+            <div className="turn-buttons">
+              <button className="btn btn-primary" onClick={() => act('done')} disabled={!canDone || busy}><Check /> Done</button>
+              {rotation.mode === 'queue' && <button className="btn btn-secondary" onClick={() => act('skip')} disabled={busy}><SkipForward /> Skip</button>}
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note" aria-label="Note" />
+            </div>
+          )}
+          <SeqStrip rotation={rotation} nameOf={nameOf} />
+        </Panel>
 
-      {/* Status + primary actions */}
-      <div className="turns-status">
-        {statusNode}
-        {!rotation.paused && (
-          <div className="turns-actions mt-8">
-            <button className="btn btn-primary" onClick={() => act('done')} disabled={!canDone || busy}>
-              <Check /> Mark done
-            </button>
-            {rotation.mode === 'queue' && (
-              <button className="btn btn-secondary" onClick={() => act('skip')} disabled={busy}>
-                <SkipForward /> Skip
-              </button>
-            )}
-            <input
-              className="turns-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Note (optional)"
-            />
+        <ConfigPanel rotation={rotation} people={state.people} onSaved={(data) => setState(data.state)} />
+
+        <Panel title={<>History<span className="panel-count">{hist.total || ''}</span></>}>
+          <ErrorText message={histError} onRetry={loadHistory} />
+          {!histError && hist.records.length === 0 && <span className="text-secondary">Nothing yet</span>}
+          <div className="lines one">
+            {hist.records.map((rec, i) => (
+              <div key={`${rec.at}-${i}`} className="line">
+                <span className="row-text">
+                  <div>{nameOf(rec.person)} <span className="muted">{ACTION_LABEL[rec.action] ?? rec.action}</span></div>
+                  {rec.note && <div className="list-sub" title={rec.note}>{rec.note}</div>}
+                </span>
+                <span className="line-note num">{fmtDateTime(rec.at)}</span>
+              </div>
+            ))}
           </div>
-        )}
+          {hist.records.length < hist.total && (
+            <button className="btn btn-ghost btn-sm" onClick={() => run(loadOlder)} disabled={busy}>Show older</button>
+          )}
+        </Panel>
       </div>
-
-      {/* Sequence strip */}
-      <div className="section">
-        <h2 className="section-title">Order</h2>
-        <SeqStrip rotation={rotation} nameOf={nameOf} />
-      </div>
-
-      <ConfigSection rotation={rotation} people={state.people} onSaved={(data) => setState(data.state)} />
-
-      {/* History */}
-      <div className="section">
-        <h2 className="section-title">History</h2>
-        {hist.records.length === 0 ? (
-          <p className="text-secondary">Nothing recorded yet.</p>
-        ) : (
-          <>
-            <table>
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Person</th>
-                  <th>Action</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hist.records.map((rec, i) => (
-                  <tr key={`${rec.at}-${i}`}>
-                    <td>{fmtDateTime(rec.at)}</td>
-                    <td>{nameOf(rec.person)}</td>
-                    <td>{ACTION_LABEL[rec.action] ?? rec.action}</td>
-                    <td className="history-note">{rec.note || ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {hist.records.length < hist.total && (
-              <button className="btn btn-ghost btn-sm mt-8" onClick={() => run(loadOlder)} disabled={busy}>
-                Show older
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      </PageShell>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Sequence strip: the people in order, current position highlighted,
-// upcoming dates under names for schedule rotations.
-// ---------------------------------------------------------------------------
-function SeqStrip({ rotation, nameOf }) {
-  const datesFor = useMemo(() => {
-    const map = {}
-    for (const u of rotation.nextUp || []) {
-      if (u.start && !map[u.personId]) map[u.personId] = fmtDate(u.start)
-    }
-    return map
-  }, [rotation.nextUp])
-
-  return (
-    <div className="seq-strip">
-      {rotation.people.map((pid, i) => (
-        <div key={`${pid}-${i}`} className={`seq-item${i === rotation.currentIndex ? ' current' : ''}`}>
-          {nameOf(pid)}
-          {datesFor[pid] && <span className="seq-date">{datesFor[pid]}</span>}
-        </div>
-      ))}
-    </div>
+    </PageShell>
   )
 }
 
@@ -247,7 +156,7 @@ function SeqStrip({ rotation, nameOf }) {
 // Config: inline-editable form. People/order/interval changes are staged and
 // applied at the next handoff/slot boundary (the server says so via hasPending).
 // ---------------------------------------------------------------------------
-function ConfigSection({ rotation, people, onSaved }) {
+function ConfigPanel({ rotation, people, onSaved }) {
   const [form, setForm] = useState(null)
   const toast = useToast()
   const { busy, run } = useAsyncAction(toast)
@@ -295,17 +204,6 @@ function ConfigSection({ rotation, people, onSaved }) {
 
   const valid = form.name.trim().length > 0 && form.people.length > 0
 
-  function move(i, delta) {
-    setForm((f) => {
-      const j = i + delta
-      if (j < 0 || j >= f.people.length) return f
-      const next = [...f.people]
-      ;[next[i], next[j]] = [next[j], next[i]]
-      const first = f.people[f.firstIndex]
-      return { ...f, people: next, firstIndex: next.indexOf(first) }
-    })
-  }
-
   async function save() {
     if (!valid) return
     await run(
@@ -326,134 +224,29 @@ function ConfigSection({ rotation, people, onSaved }) {
     )
   }
 
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }))
+  const check = (key, label) => (
+    <label><input type="checkbox" checked={form[key]} onChange={(e) => set({ [key]: e.target.checked })} /> {label}</label>
+  )
+
   return (
-    <div className="form-section">
-      <h2 className="section-title">
-        Settings
-        {rotation.hasPending && (
-          <span className="text-secondary hint-text">changes apply from the next cycle</span>
-        )}
-      </h2>
-
-      <div className="form-grid">
-        <Field label="Name">
-          <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-        </Field>
-        <Field label="Overdue after (days, 0 = off)">
-          <input
-            type="number"
-            min="0"
-            value={form.overdueAfterDays}
-            onChange={(e) => setForm((f) => ({ ...f, overdueAfterDays: e.target.value }))}
-          />
-        </Field>
-        <Field label={isSchedule ? 'First slot' : 'First turn'}>
-          <select
-            value={form.firstIndex}
-            onChange={(e) => setForm((f) => ({ ...f, firstIndex: Number(e.target.value) }))}
-            disabled={form.people.length === 0}
-          >
-            {form.people.map((pid, i) => (
-              <option key={`${pid}-${i}`} value={i}>
-                {people.find((p) => p.id === pid)?.name ?? pid}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {isSchedule && (
-          <Field label="Slot length (days)">
-            <input
-              type="number"
-              min="1"
-              value={form.intervalDays}
-              onChange={(e) => setForm((f) => ({ ...f, intervalDays: e.target.value }))}
-            />
-          </Field>
-        )}
-      </div>
-
-      <div className="field">
-        <label>People, in order</label>
-        {form.people.map((pid, i) => (
-          <div key={`${pid}-${i}`} className="chip-row">
-            <span className="chip-index">{i + 1}</span>
-            <span className="chip-name">{people.find((p) => p.id === pid)?.name ?? pid}</span>
-            <span className="chip-actions">
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => move(i, -1)} disabled={i === 0} title="Move up">
-                <ArrowUp />
-              </button>
-              <button
-                className="btn btn-ghost btn-icon btn-sm"
-                onClick={() => move(i, 1)}
-                disabled={i === form.people.length - 1}
-                title="Move down"
-              >
-                <ArrowDown />
-              </button>
-              <button
-                className="btn btn-ghost btn-icon btn-sm"
-                onClick={() => setForm((f) => {
-                  const first = f.people[f.firstIndex]
-                  const next = f.people.filter((_, j) => j !== i)
-                  return { ...f, people: next, firstIndex: next.indexOf(first) }
-                })}
-                title="Remove"
-              >
-                <X />
-              </button>
-            </span>
-          </div>
-        ))}
-        <div className="flex gap-6 wrap mt-8">
-          {people.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setForm((f) => ({ ...f, people: [...f.people, p.id] }))}
-            >
-              <Plus /> {p.name}
-            </button>
-          ))}
+    <Panel title="Settings" actions={<button className="btn btn-secondary btn-sm" onClick={save} disabled={!changed || !valid || busy}>Save</button>}>
+      {rotation.hasPending && <div className="text-warning">Changes apply from the next cycle</div>}
+      <div>
+        <div className="form-grid">
+          <Field label="Name"><input value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+          <Field label="Overdue after (days)" hint="0 turns this off."><input type="number" min="0" value={form.overdueAfterDays} onChange={(e) => set({ overdueAfterDays: e.target.value })} /></Field>
+          <Field label={isSchedule ? 'First slot' : 'First turn'}><FirstPerson people={people} value={form} onChange={set} /></Field>
+          {isSchedule && <Field label="Slot length (days)"><input type="number" min="1" value={form.intervalDays} onChange={(e) => set({ intervalDays: e.target.value })} /></Field>}
         </div>
-        <div className="hint">Add the same person twice to give them two slots in the cycle.</div>
+        <div className="field">
+          <div className="field-head"><label>People, in order</label><Info>{PEOPLE_HINT}</Info></div>
+          <PeopleOrder people={people} value={form} onChange={set} />
+        </div>
+        <div className="form-checks">
+          {isSchedule ? check('skipWeekends', 'Skip weekends') : <>{check('carryOver', 'Carry over skipped turns')}{check('notify', 'Tell me when the turn changes')}</>}
+        </div>
       </div>
-
-      <div className="field">
-        {isSchedule ? (
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={form.skipWeekends}
-              onChange={(e) => setForm((f) => ({ ...f, skipWeekends: e.target.checked }))}
-            />
-            Skip weekends
-          </label>
-        ) : (
-          <>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={form.carryOver}
-                onChange={(e) => setForm((f) => ({ ...f, carryOver: e.target.checked }))}
-              />
-              Carry over skipped turns
-            </label>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={form.notify}
-                onChange={(e) => setForm((f) => ({ ...f, notify: e.target.checked }))}
-              />
-              Toast when the turn changes
-            </label>
-          </>
-        )}
-      </div>
-
-      <button className="btn btn-primary" onClick={save} disabled={!changed || !valid || busy}>
-        Save settings
-      </button>
-    </div>
+    </Panel>
   )
 }

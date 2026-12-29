@@ -5,7 +5,7 @@ using Smoke.Data;
 namespace Smoke.Web;
 
 /// <summary>
-/// Which sections the Smoke port (5253) shares on the LAN. The user picks the allowlist on the LAN access page.
+/// Which sections the Smoke port (5253) shares on the LAN. The user picks the allowlist in Settings, LAN access.
 /// LAN visitors need no token; they can only reach what this allowlist covers.
 /// </summary>
 public static partial class LanAccess

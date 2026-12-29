@@ -1,6 +1,7 @@
 using Smoke.Common;
 using Smoke.Common.WinCmd;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Smoke.Common.GitInCSharp;
 
@@ -148,7 +149,7 @@ public class GitRepo
     {
         var add = Cmd.Run(GIT, "add .", Directory);
         if (!add.Succeeded) return add;
-        return Cmd.Run(GIT, $@"commit -m ""{message}""", Directory);
+        return Cmd.Run(GIT, $"commit -m {Quoted(message)}", Directory);
     }
 
     /// <summary>
@@ -161,8 +162,7 @@ public class GitRepo
     {
         var pathList = paths.ToList();
         if (pathList.Count == 0) return CommandResult.Failure("No files to stage.");
-        var quoted = string.Join(" ", pathList.Select(p => $"\"{p}\""));
-        return Cmd.Run(GIT, $"add -- {quoted}", Directory);
+        return RunWithPaths("add", pathList);
     }
 
     /// <summary>
@@ -170,19 +170,54 @@ public class GitRepo
     /// leaving any other staged changes untouched. A plain `git commit -m` with no pathspec would
     /// instead commit the *entire* index -- including anything staged before the Commit dialog was
     /// even opened -- which would silently pull in a file the user had deliberately unchecked.
-    /// Passing null/empty <paramref name="paths"/> falls back to "whatever's already staged"
-    /// (message-only amend). With <paramref name="amend"/>, folds the result into the previous
-    /// commit instead of making a new one.
+    /// With <paramref name="amend"/>, folds the result into the previous commit instead of making a new one.
+    /// Null/empty <paramref name="paths"/> commits what is staged, or with <paramref name="amend"/> changes the message only.
     /// </summary>
     public CommandResult Commit(string message, IEnumerable<string>? paths = null, bool amend = false)
     {
-        var amendFlag = amend ? "--amend " : "";
-        var pathList = paths?.ToList();
-        var pathspec = pathList is { Count: > 0 }
-            ? " -- " + string.Join(" ", pathList.Select(p => $"\"{p}\""))
-            : "";
-        return Cmd.Run(GIT, $@"commit {amendFlag}-m ""{message}""{pathspec}", Directory);
+        var pathList = paths?.ToList() ?? [];
+        // --only keeps an amend without files to the message; without it git would take in whatever is staged.
+        var command = $"commit{(amend ? pathList.Count > 0 ? " --amend" : " --amend --only" : "")} -m {Quoted(message)}";
+        return pathList.Count > 0 ? RunWithPaths(command, pathList) : Cmd.Run(GIT, command, Directory);
     }
+
+    /// <summary>Commits the picked files, new and deleted ones included. Git refuses a commit of some files while a
+    /// merge or a cherry-pick is open; there the files are staged and the whole index is committed.</summary>
+    public CommandResult CommitFiles(string message, IReadOnlyCollection<string> paths, bool amend = false)
+    {
+        if (paths.Count == 0) return Commit(message, null, amend);
+        var whole = GetOperationState() is GitOperationState.Merging or GitOperationState.CherryPicking;
+        if (whole && Cmd.Run(GIT, "ls-files --unmerged", Directory) is var unmerged && (!unmerged.Succeeded || !string.IsNullOrWhiteSpace(unmerged.Output)))
+            return CommandResult.Failure("Resolve the conflicts first.");
+
+        // `git add` fails for a path that is gone from the disk and the index; the commit itself knows it from HEAD.
+        var gone = paths.Where(p => !Path.Exists(Path.Combine(Directory, p))).ToList();
+        var present = paths.Except(gone).ToList();
+        if (present.Count > 0 && Stage(present) is { Succeeded: false } failed) return failed;
+        if (!whole) return Commit(message, paths, amend);
+        if (gone.Count > 0 && RunWithPaths("rm --cached --quiet --ignore-unmatch", gone) is { Succeeded: false } notRemoved) return notRemoved;
+        return Cmd.Run(GIT, $"commit{(amend ? " --amend" : "")} -m {Quoted(message)}", Directory);
+    }
+
+    /// <summary>Runs a git command on exactly these paths. They go through a file, so their number is not limited by the
+    /// length of a command line, and they are taken literally.</summary>
+    private CommandResult RunWithPaths(string command, IEnumerable<string> paths)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "smoke-paths-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllText(file, string.Join('\0', paths));
+            return Cmd.Run(GIT, $"--literal-pathspecs {command} --pathspec-from-file={Quoted(file)} --pathspec-file-nul", Directory);
+        }
+        finally
+        {
+            try { File.Delete(file); } catch (IOException) { /* a scanner holds it; the temp folder is cleaned by Windows */ }
+        }
+    }
+
+    /// <summary>One argument of a command line, whatever it contains: quotes and the backslashes before them are escaped.</summary>
+    private static string Quoted(string value) =>
+        "\"" + Regex.Replace(value, @"(\\*)(""|\z)", m => m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length > 0 ? "\\\"" : "")) + "\"";
 
     /// <summary>Full message (subject + body) of the branch's most recent commit, or "" if it
     /// has none yet -- used to pre-fill the Commit dialog's message box when amending.</summary>
@@ -443,11 +478,22 @@ public class GitRepo
         return Cmd.RunWithRetry(GIT, $"--no-pager branch {a} {vv}", Directory, 2, false);
     }
 
-    /// <summary>One cheap process: a folder is a repo when rev-parse finds a git dir. A timeout is
+    /// <summary>Folders git itself has already accepted as a repository in this run.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Accepted = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A folder is a repo when rev-parse finds a git dir. Git is asked once per folder: after it said yes, the
+    /// folder stays a repo for as long as its own .git is there, so a refresh does not start a process to hear the same
+    /// answer. A folder below the top of a repo has no .git of its own and is asked about every time. A timeout is
     /// not evidence that the folder is not a repo, so it is treated as "still a repo", as before.</summary>
     private bool IsGitRepo()
     {
+        var gitDir = Path.Combine(Directory, ".git");
+        // A linked worktree or a submodule has a .git file naming the real folder.
+        var present = Path.Combine(gitDir, "HEAD").FileExist() || gitDir.FileExist();
+        if (present && Accepted.ContainsKey(Directory)) return true;
+
         var result = Cmd.Run(GIT, "rev-parse --git-dir", Directory);
+        if (present && result.Succeeded) Accepted[Directory] = true;
         return result.Succeeded || result.TimedOut;
     }
 
@@ -884,7 +930,7 @@ public class GitRepo
     /// user wants only some files stashed away, Commit or Discard specific files first.</summary>
     public CommandResult StashSave(string message)
     {
-        var m = string.IsNullOrWhiteSpace(message) ? "" : $@" -m ""{message}""";
+        var m = string.IsNullOrWhiteSpace(message) ? "" : $" -m {Quoted(message)}";
         return Cmd.Run(GIT, $"stash push -u{m}", Directory);
     }
 
@@ -928,13 +974,13 @@ public class GitRepo
         var target = string.IsNullOrWhiteSpace(commitId) ? "" : $" {commitId}";
         return string.IsNullOrWhiteSpace(message)
             ? Cmd.Run(GIT, $"tag {name}{target}", Directory)
-            : Cmd.Run(GIT, $@"tag -a {name} -m ""{message}""{target}", Directory);
+            : Cmd.Run(GIT, $"tag -a {name} -m {Quoted(message)}{target}", Directory);
     }
 
     /// <summary>
     /// One record per tag, newest first, same 0x1F/0x1E delimiter convention as GetLog and
     /// GetStashList -- but unlike --pretty=format (the commit-log engine those two use), the
-    /// ref-format engine behind `tag -l --format` does not interpret the textual "%x1f" escape:
+    /// ref-format engine behind `for-each-ref --format` does not interpret the textual "%x1f" escape:
     /// confirmed empirically against this git version, it comes back as the four literal
     /// characters, unprocessed. So the actual control-character bytes are embedded directly in the
     /// format string here instead of relying on git to convert a text escape.
@@ -944,15 +990,22 @@ public class GitRepo
     /// (which has no separate tag object to peel), so GitTag.Parse prefers it when present and
     /// falls back to %(objectname) otherwise, giving a consistent "commit this tag points to"
     /// regardless of which kind it is.
+    /// The same read also covers refs/stash, so the second value says whether there is any stash: only then does the
+    /// caller need a `git stash list`. When the read fails it is true, because nothing is known.
     /// </summary>
-    public string GetTags()
+    public (string Tags, bool HasStashes) GetTagsAndStashPresence()
     {
+        const string stashRef = "refs/stash";
         var fs = (char)0x1F;
         var rs = (char)0x1E;
         var result = Cmd.Run(GIT,
-            $@"tag -l --sort=-creatordate --format=""%(refname:short){fs}%(objectname){fs}%(*objectname){fs}%(creatordate:iso-strict){fs}%(contents:subject){rs}""",
+            $@"for-each-ref --sort=-creatordate --format=""%(refname:short){fs}%(objectname){fs}%(*objectname){fs}%(creatordate:iso-strict){fs}%(contents:subject){fs}%(refname){rs}"" refs/tags {stashRef}",
             Directory);
-        return result.Output;
+        if (!result.Succeeded) return (string.Empty, true);
+
+        var records = (result.Output ?? string.Empty).Split(rs);
+        var tags = records.Where(r => !r.EndsWith(fs + stashRef, StringComparison.Ordinal)).ToList();
+        return (string.Join(rs, tags), tags.Count < records.Length);
     }
 
     public CommandResult DeleteTag(string name) => Cmd.Run(GIT, $"tag -d {name}", Directory);

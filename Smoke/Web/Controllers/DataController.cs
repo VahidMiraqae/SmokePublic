@@ -19,6 +19,8 @@ public sealed class BackupFile
     public Dictionary<string, JsonElement> Data { get; set; } = new();
     public List<Note> Notes { get; set; } = new();
     public List<Smoke.Shortcuts.Shortcut> Shortcuts { get; set; } = new();
+    public List<TrashEntry> Trash { get; set; } = new();
+    public List<NotificationEntry> Notifications { get; set; } = new();
 }
 
 /// <summary>Server-side persistence for app data that used to live in browser local storage, plus backup, notification history and the secrets vault.</summary>
@@ -35,22 +37,35 @@ public class DataController : ControllerBase
     }
 
     /// <summary>
-    /// Every stored value except the notes and shortcuts documents and the keys behind them. Those four have their own
-    /// pages and their own endpoints (<c>/api/notes</c>, <c>/api/shortcuts</c>), which read them through the store
-    /// objects that keep them in memory, so sending them here as well would only make every page load carry the notes
-    /// twice - images included.
+    /// Every stored value except the notes and shortcuts documents and the keys behind them, and the trash, the
+    /// notification history and the vault. Those have their own pages and their own endpoints (<c>/api/notes</c>,
+    /// <c>/api/shortcuts</c>, <c>/api/trash</c>, ...): sending the notes here as well would only make every page load
+    /// carry them twice - images included - and the vault is not plain data.
     /// </summary>
     [HttpGet("/api/data")]
     public IActionResult GetAll()
     {
-        var all = KvStore.All();
-        foreach (var key in all.Keys.Where(Smoke.Storage.RootDocuments.Owned).ToList()) all.Remove(key);
-        return Ok(all);
+        return Ok(PlainData());
     }
+
+    private static Dictionary<string, JsonElement> PlainData()
+    {
+        var all = KvStore.All();
+        foreach (var key in all.Keys.Where(k => !Plain(k)).ToList()) all.Remove(key);
+        return all;
+    }
+
+    // Stored data no other endpoint owns.
+    private static bool Plain(string key) =>
+        !Smoke.Storage.RootDocuments.Owned(key) && !Smoke.Storage.RootDocuments.Private(key);
+
+    private NotFoundObjectResult HasItsOwnPage() =>
+        NotFound(new { error = new { message = "That item is not read or written as plain data; it has its own page." } });
 
     [HttpGet("/api/data/{key}")]
     public IActionResult GetOne(string key)
     {
+        if (Smoke.Storage.RootDocuments.Private(key)) return HasItsOwnPage();
         try
         {
             var (value, tag) = KvStore.Get(key);
@@ -63,6 +78,7 @@ public class DataController : ControllerBase
     [HttpPut("/api/data/{key}")]
     public IActionResult Put(string key, [FromBody] JsonElement value)
     {
+        if (Smoke.Storage.RootDocuments.Private(key)) return HasItsOwnPage();
         try
         {
             // With If-Match the write only succeeds if the stored value is still the one the caller read.
@@ -79,12 +95,16 @@ public class DataController : ControllerBase
     // --- backup ---
     // The notes and shortcuts are exported as their own lists, which is where their deletions and folder names live too,
     // so the stored keys holding the same documents are left out of the plain data map rather than written twice.
+    // The file is plain text that leaves this PC, so the vault stays out, and so do deleted secrets: they are encrypted
+    // for this Windows user and nobody else could read them. The clipboard history, the chat, the network samples and
+    // the automation history are not in it either; the nightly copies hold those. The Backup page says all of this.
+    private const string SecretKind = "secret";
+
     [HttpGet("/api/backup/export")]
     public IActionResult Export()
     {
-        var data = KvStore.All();
-        foreach (var key in data.Keys.Where(Smoke.Storage.RootDocuments.Owned).ToList()) data.Remove(key);
-        var file = new BackupFile { Data = data, Notes = _notes.GetAll().ToList(), Shortcuts = _shortcuts.GetAll().ToList() };
+        var file = new BackupFile { Data = PlainData(), Notes = _notes.GetAll().ToList(), Shortcuts = _shortcuts.GetAll().ToList(),
+            Trash = TrashStore.All().Where(e => e.Kind != SecretKind).ToList(), Notifications = NotificationLog.All() };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(file, new JsonSerializerOptions { WriteIndented = true });
         return File(bytes, "application/json", $"smoke-backup-{DateTime.Now:yyyyMMdd-HHmm}.json");
     }
@@ -96,7 +116,7 @@ public class DataController : ControllerBase
         // the workspace, and their first save would write that old copy back over the keys, quietly losing the
         // deletions the backup carried.
         var written = 0;
-        foreach (var (k, v) in file.Data.Where(pair => !Smoke.Storage.RootDocuments.Owned(pair.Key)))
+        foreach (var (k, v) in file.Data.Where(pair => Plain(pair.Key)))
         {
             KvStore.Put(k, v);
             written++;
@@ -119,11 +139,15 @@ public class DataController : ControllerBase
             }
             catch { skipped++; }
         }
-        return Ok(new { ok = true, keys = written, notes = file.Notes.Count - skippedNotes, shortcuts = file.Shortcuts.Count - skipped });
+        // Neither list replaces what is here: an entry already present stays as it is.
+        var trash = file.Trash.Count == 0 ? 0 : TrashStore.Merge(file.Trash.Where(e => e.Kind != SecretKind));
+        var notifications = file.Notifications.Count == 0 ? 0 : NotificationLog.Merge(file.Notifications);
+        return Ok(new { ok = true, trash, notifications, keys = written, notes = file.Notes.Count - skippedNotes, shortcuts = file.Shortcuts.Count - skipped });
     }
 
     /// <summary>
-    /// The workspace copies Smoke keeps by itself: where they are, the last one that finished, every copy still on
+    /// The copies Smoke keeps by itself of the workspace in use, and its name - every workspace is copied, each into a
+    /// folder of its own: where they are, the last one that finished, every copy still on
     /// disk, and the reason of the newest attempt that did not finish.
     /// </summary>
     [HttpGet("/api/backup/snapshots")]
@@ -133,6 +157,7 @@ public class DataController : ControllerBase
         return Ok(new
         {
             folder,
+            workspace = DataWorkspaces.ActiveName,
             last = Smoke.Storage.Snapshot.LastRun(folder),
             failure = Smoke.Storage.Snapshot.LastFailure(folder),
             copies = Smoke.Storage.Snapshot.Copies(folder)

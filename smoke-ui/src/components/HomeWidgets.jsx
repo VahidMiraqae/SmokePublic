@@ -1,77 +1,62 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Copy } from 'lucide-react'
-import { timeTrackerApi } from '../api.js'
+import { Link, useNavigate } from 'react-router-dom'
+import { Copy, Pin, Plus } from 'lucide-react'
+import { notesApi } from '../api.js'
+import { STATUS, hms, totals } from '../lib/day.js'
 import { kvGet, kvRefresh } from '../lib/serverStore.js'
-import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm, wholeUsage } from '../lib/usagePlanner.js'
-import { loadTodos, mutateTodos, TODOS_EVENT } from '../lib/todoWatcher.js'
+import { DEFAULT, USAGE_KEY, WINDOWS, analyse, fmt, hm } from '../lib/usagePlanner.js'
+import { byDue, isOverdue, loadTodos, mutateTodos, newTodo, TODOS_EVENT } from '../lib/todoWatcher.js'
 import { useToast } from './Toast.jsx'
 import { useCopy } from '../lib/useCopy.js'
+import { clickable } from '../lib/clickable.js'
+import { fmtDateTime, fmtUtc } from '../lib/dateFmt.js'
 import { usePollWhenVisible } from '../lib/usePolling.js'
+import { SmokeDay, useSiteDay } from './DayTracker.jsx'
+import ErrorText from './ErrorText.jsx'
 import Loading from './Loading.jsx'
+import Panel from './Panel.jsx'
+import UsageBar from './UsageBar.jsx'
 
-const toneClass = { ok: 'text-success', warn: 'text-warning', danger: 'text-danger' }
-const hms = (sec) => {
-  sec = Math.max(0, Math.floor(sec))
-  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map((n) => String(n).padStart(2, '0')).join(':')
+const ROWS = 7
+
+// A section in short. The title leads to it.
+function Widget({ name, count, to, actions, children }) {
+  return (
+    <Panel title={<Link to={to}>{name}{count > 0 && <span className="panel-count">{count}</span>}</Link>} actions={actions}>{children}</Panel>
+  )
 }
 
-function Widget({ name, to, children }) {
-  return (
-    <section className="card">
-      <h2 className="card-title"><Link to={to}>{name}</Link></h2>
-      {children}
-    </section>
-  )
+// What is left out of a short list, as a way to the whole of it.
+function More({ count, to }) {
+  return count > ROWS ? <Link className="more-link" to={to}>{count - ROWS} more</Link> : null
 }
 
 // Next start time for each window, from the same planner the Usage page uses.
 export function UsageWidget() {
   const [now, setNow] = useState(Date.now())
   const [ready, setReady] = useState(false)
-  useEffect(() => {
-    // Same refresh as the Usage page: pick up reports and saves made elsewhere, on mount and every 30 seconds.
-    const refresh = () => kvRefresh(USAGE_KEY).then(() => setNow(Date.now())).finally(() => setReady(true))
-    refresh()
-    const t = setInterval(refresh, 30 * 1000)
-    return () => clearInterval(t)
-  }, [])
+  // Same refresh as the Usage page: picks up reports and saves made elsewhere.
+  const refresh = () => kvRefresh(USAGE_KEY).then(() => setNow(Date.now())).finally(() => setReady(true))
+  useEffect(() => { refresh() }, [])
+  usePollWhenVisible(refresh, 30 * 1000)
   const saved = kvGet(USAGE_KEY, {})
-  const data = {
-    five: { ...DEFAULT.five, ...saved.five },
-    week: { ...DEFAULT.week, ...saved.week },
-    active: { ...DEFAULT.active, ...saved.active },
-  }
-  const pairs = WINDOWS.map((win) => ({ win, a: analyse(win, data[win.key], now, data.active) }))
-  const whole = wholeUsage(pairs)
+  const active = { ...DEFAULT.active, ...saved.active }
   return (
     <Widget name="Usage" to="/usage">
       {!ready && <Loading label="usage" />}
-      {whole && (
-        <div>
-          <div className="text-secondary">Whole usage</div>
-          <div>
-            <span className="stat">{whole.used}% used</span>
-            <span className="text-secondary"> · on pace {whole.onPace.toFixed(0)}%</span>
-          </div>
-          <div className={toneClass[whole.status.tone]}>{whole.status.text}</div>
-        </div>
-      )}
-      {pairs.map(({ win, a }) => {
+      {ready && WINDOWS.map((win) => {
+        const a = analyse(win, { ...DEFAULT[win.key], ...saved[win.key] }, now, active)
+        const set = a && !a.tooFar && !a.noActive
         return (
-          <div key={win.key}>
-            <div className="text-secondary">{win.label}</div>
-            {!a || a.tooFar || a.noActive ? (
-              <div className="text-secondary">{a?.noActive ? 'No active hours.' : 'Not set.'}</div>
-            ) : (
-              <>
-                <div>
-                  <span className="stat">{a.now ? 'Now' : fmt(a.resumeAt, now)}</span>
-                  <span className="text-secondary" title={`Reset in ${hm(a.left)}`}> {a.now ? 'continue' : 'start using next'} · {a.used.toFixed(0)}% used</span>
-                </div>
-                <div className={toneClass[a.status.tone]}>{a.status.text}</div>
-              </>
-            )}
+          <div key={win.key} className="usage-short">
+            <div className="flex-between gap-8">
+              <span>{win.label}</span>
+              {set
+                ? <strong title={`Start using next. Reset in ${hm(a.left)}.`}>{a.now ? 'Use now' : `From ${fmt(a.resumeAt, now)}`}</strong>
+                : <span className="text-secondary">{a?.noActive ? 'No active hours' : 'Not set'}</span>}
+            </div>
+            {set && <UsageBar used={a.used} pace={a.elapsedPct} tone={a.status.tone} />}
+            {set && <div className={`usage-status ${a.status.tone}`}>{a.status.text}</div>}
           </div>
         )
       })}
@@ -79,84 +64,157 @@ export function UsageWidget() {
   )
 }
 
-// Today's Time Tracker status, read-only. Refreshes every 15 seconds like the Time page.
-export function TimeWidget() {
-  const [snap, setSnap] = useState(null)
-  const [error, setError] = useState('')
-  const [fetchedAt, setFetchedAt] = useState(0)
-  const [now, setNow] = useState(Date.now())
-  const load = () => timeTrackerApi.status()
-    .then((r) => { setSnap(r.snapshot); setFetchedAt(Date.now()); setError('') })
-    .catch((e) => setError(e.message))
+// The site's day in one line, ticking like the one above it.
+function SiteLine({ day }) {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    load()
-    const b = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(b)
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
   }, [])
-  usePollWhenVisible(load, 15000)
-  const since = (now - fetchedAt) / 1000
-  const STATUS = ['Not started', 'Working', 'On break', 'Day ended']
+  return (
+    <div className="flex-between gap-8">
+      <span>{STATUS[day.status]?.label ?? 'Unknown'}</span>
+      <span className="num">{hms(totals(day, Math.max(now, day.since)).work)}</span>
+    </div>
+  )
+}
+
+// Today: Smoke's own day with its buttons, and what the Time Tracker site says.
+export function TimeWidget() {
+  const { day, error } = useSiteDay()
   return (
     <Widget name="Time" to="/timetracker">
-      {!snap && !error && <Loading label="time" />}
-      {error && <div className={snap ? 'text-warning' : 'text-secondary'}>{error}</div>}
-      {snap && (
-        <>
-          <div className="stat">{STATUS[snap.status] || 'Unknown'}</div>
-          <div className="text-secondary">
-            Worked {hms(snap.totalWorkSeconds + (snap.status === 1 ? since : 0))} · breaks {snap.breakCount}
-          </div>
-        </>
-      )}
+      <SmokeDay />
+      <div className="panel-group">Time Tracker site</div>
+      {!day && !error && <Loading label="time tracker site" />}
+      {error && <div className={day ? 'text-warning' : 'text-secondary'}>{error}</div>}
+      {day && <SiteLine day={day} />}
     </Widget>
   )
 }
 
-// Open todos. Ticking one marks it done, the same save the Todos page makes.
+// Open todos, the next due first. Ticking one marks it done, the same save the Todos page makes.
 export function TodosWidget() {
   const toast = useToast()
   const [list, setList] = useState(loadTodos)
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     const r = () => setList(loadTodos())
     window.addEventListener(TODOS_EVENT, r)
     return () => window.removeEventListener(TODOS_EVENT, r)
   }, [])
-  const open = list.filter((t) => !t.done).slice(0, 6)
-  const [saving, setSaving] = useState(false)
-  const toggle = (t) => {
-    if (saving) return
+  const mutate = (change) => {
     setSaving(true)
-    mutateTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))
+    return mutateTodos(change)
       .catch((e) => toast(`Todo not saved: ${e.message}`, 'error'))
       .finally(() => setSaving(false))
   }
+  const toggle = (t) => mutate((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))
+  const add = () => {
+    if (!text.trim() || saving) return
+    const item = newTodo(text)
+    setText('')
+    mutate((all) => [...all, item])
+  }
+  const open = list.filter((t) => !t.done).sort(byDue)
   return (
-    <Widget name={`Todos (${list.filter((t) => !t.done).length} open)`} to="/todos">
-      {open.length === 0 && <div className="text-secondary">Nothing open.</div>}
-      {open.map((t) => (
-        <label key={t.id} className="todo-text">
-          <input type="checkbox" checked={false} disabled={saving} onChange={() => toggle(t)} />
-          <span>{t.text}</span>
-        </label>
-      ))}
+    <Widget name="Todos" count={open.length} to="/todos">
+      <input placeholder="New todo" aria-label="New todo" value={text} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
+      <div className="lines one">
+        {open.slice(0, ROWS).map((t) => (
+          <div key={t.id} className="line">
+            <label className="todo-text">
+              <input type="checkbox" checked={false} disabled={saving} onChange={() => toggle(t)} />
+              <span>{t.text}</span>
+            </label>
+            {t.due && <span className={`line-note${isOverdue(t, Date.now()) ? ' text-danger' : ''}`}>{fmtDateTime(t.due)}</span>}
+          </div>
+        ))}
+      </div>
+      <More count={open.length} to="/todos" />
     </Widget>
   )
 }
 
-// Snippets you can copy with one click.
-export function SnippetsWidget() {
-  const list = kvGet('smoke.snippets', [])
-  const copyText = useCopy()
-  const copy = (s) => copyText(s.text, `"${s.name}"`)
+// The time now, here, in UTC and in the regions picked on the Clocks page. Shows minutes, so it wakes up when one starts.
+export function ClocksWidget() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    let timer
+    const next = () => { timer = setTimeout(() => { setNow(new Date()); next() }, 60000 - (Date.now() % 60000)) }
+    next()
+    // A hidden page's timers can be held back, so catch up when it is looked at again.
+    const seen = () => { if (document.visibilityState !== 'hidden') setNow(new Date()) }
+    document.addEventListener('visibilitychange', seen)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', seen) }
+  }, [])
+  const twelve = kvGet('smoke.clocks.format', '24h') === '12h'
+  const time = (timeZone) => new Intl.DateTimeFormat('en-GB', {
+    timeZone, weekday: 'short', hour: twelve ? 'numeric' : '2-digit', minute: '2-digit', ...(twelve ? { hour12: true } : { hourCycle: 'h23' }),
+  }).format(now)
+  const rows = [['Local', undefined], ['UTC', 'UTC'], ...kvGet('smoke.clocks.zones', []).slice(0, 5).map((z) => [z.replace(/_/g, ' '), z])]
   return (
-    <Widget name="Snippets" to="/snippets">
+    <Widget name="Clocks" to="/clocks">
+      <div className="lines one">
+        {rows.map(([name, zone]) => (
+          <div key={name} className="line">
+            <div className="row-text"><div>{name}</div></div>
+            <span className="num">{time(zone)}</span>
+          </div>
+        ))}
+      </div>
+    </Widget>
+  )
+}
+
+// The notes at the top of the Notes page: pinned first, then the last changed. A click opens the note there.
+export function NotesWidget() {
+  const navigate = useNavigate()
+  const [notes, setNotes] = useState(null)
+  const [error, setError] = useState('')
+  const load = () => notesApi.list().then((r) => { setNotes(r.notes); setError('') }).catch((e) => setError(e.message))
+  useEffect(() => { load() }, [])
+  usePollWhenVisible(load, 60000)
+  const top = (notes ?? [])
+    .toSorted((a, b) => (b.pinned - a.pinned) || (b.updatedUtc > a.updatedUtc) - (b.updatedUtc < a.updatedUtc))
+    .slice(0, ROWS)
+  return (
+    <Widget name="Notes" count={notes?.length} to="/notes"
+      actions={<Link className="btn btn-ghost btn-icon btn-sm" to="/notes?open=new" title="New note" aria-label="New note"><Plus /></Link>}>
+      {!notes && !error && <Loading label="notes" />}
+      <ErrorText message={error} />
+      {notes?.length === 0 && <div className="text-secondary">No notes yet.</div>}
+      <div className="lines one">
+        {top.map((n) => (
+          <div key={n.id} className="line clickable" title={`Changed ${fmtUtc(n.updatedUtc)}`} {...clickable(() => navigate(`/notes?open=${encodeURIComponent(n.id)}`))}>
+            <div className="row-text"><div>{n.title || n.body?.trim().split('\n')[0].slice(0, 80) || 'Untitled'}</div></div>
+            {n.pinned && <Pin className="line-icon" aria-label="Pinned" />}
+          </div>
+        ))}
+      </div>
+      <More count={notes?.length ?? 0} to="/notes" />
+    </Widget>
+  )
+}
+
+// Snippets, copied with one click.
+export function SnippetsWidget() {
+  const list = kvGet('smoke.snippets', []).toSorted((a, b) => a.name.localeCompare(b.name))
+  const copyText = useCopy()
+  return (
+    <Widget name="Snippets" count={list.length} to="/snippets">
       {list.length === 0 && <div className="text-secondary">No snippets yet.</div>}
-      {list.slice(0, 6).map((s) => (
-        <div key={s.id} className="flex-between gap-8">
-          <div className="row-text"><div>{s.name}</div></div>
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => copy(s)} title="Copy" aria-label={`Copy ${s.name}`}><Copy /></button>
-        </div>
-      ))}
+      <div className="lines one">
+        {list.slice(0, ROWS).map((s) => (
+          <div key={s.id} className="line clickable" title={s.text} {...clickable(() => copyText(s.text, `"${s.name}"`))}>
+            <div className="row-text"><div>{s.name}</div></div>
+            <Copy className="row-hint" aria-hidden="true" />
+          </div>
+        ))}
+      </div>
+      <More count={list.length} to="/snippets" />
     </Widget>
   )
 }

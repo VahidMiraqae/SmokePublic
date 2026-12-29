@@ -61,7 +61,7 @@ public sealed class SectionState
 /// listed in workspaces.json, and each PC loads one of them. The token comes from the GitHub login already on
 /// this PC (Windows Credential Manager). The Vault is never synced.
 /// </summary>
-public sealed class DataSync
+public sealed partial class DataSync
 {
     public const string ConfigKey = "sync";
     private const string Api = "https://api.github.com";
@@ -92,6 +92,8 @@ public sealed class DataSync
         ["smoke.topbar.align"] = ("Top bar shortcut position", "Whether pinned shortcuts sit at the left, centre or right of the top bar."),
         ["smoke.topbar.owners"] = ("Top bar icon owners", "Which section each top bar icon belongs to."),
         ["smoke.topbar.muted"] = ("Muted top bar icons", "Top bar icons whose notifications are muted."),
+        ["smoke.topbar.strip"] = ("Top bar items", "What the top bar shows beside the shortcuts."),
+        ["smoke.topbar.clock"] = ("Top bar date and time", "How the date and time look in the top bar and the dock."),
         ["smoke.topbar.hidden"] = ("Hidden top bar icons", "Top bar icons hidden one at a time by right-clicking them."),
         ["smoke.usage"] = ("Claude usage", "Last usage numbers reported to Smoke."),
         ["smoke.smtp.form"] = ("SMTP form", "The SMTP form as you last left it."),
@@ -105,8 +107,17 @@ public sealed class DataSync
         ["smoke.nav.favorites"] = ("Left panel favourites", "Sections you starred in the left panel."),
         ["smoke.nav.hidden"] = ("Hidden left panel sections", "Sections you hid from the left panel."),
         ["smoke.timetracker.local"] = ("Time tracker", "Today's work and break timer."),
+        ["smoke.trash"] = ("Trash", "Deleted items that can still be restored, with the encrypted value of deleted secrets."),
+        ["smoke.notifications"] = ("Notification history", "The notifications Smoke has shown."),
+        ["smoke.vault"] = ("Vault", "Every saved secret, still encrypted. Replaces the whole vault of the workspace it is copied into."),
         ["smoke.prayer"] = ("Prayer location (single)", "The one prayer location saved before there were several. Still used when no prayer cards are saved."),
     };
+
+    // Labels of Smoke-only sections are added in DataSync.SmokeOnly.cs. SmokePublic has no implementation, so the call
+    // is removed there.
+    static partial void AddSmokeOnlyLabels(Dictionary<string, (string Label, string Description)> labels);
+
+    static DataSync() => AddSmokeOnlyLabels(Labels);
 
     private readonly NotesStore _notes;
     private readonly ShortcutStore _shortcuts;
@@ -166,7 +177,8 @@ public sealed class DataSync
 
     /// <summary>
     /// The keys that name a place on this PC: the gallery's folder settings and albums, the top bar's place on the
-    /// screen, the JSON page's list of opened files and its pins, the file plans' absolute paths, and the ShareIt
+    /// screen, the JSON page's list of opened files and its pins, the file plans' absolute paths, the downloads with their
+    /// folders and half-finished files, and the ShareIt
     /// history, which names the machines on this LAN and what they were handed. They mean nothing in another workspace
     /// or on another machine, so they are neither synced nor transferred. Everything is named exactly, because the
     /// other <c>smoke.topbar.*</c> keys (muted owners, hidden icons, app tokens) do travel with a workspace.
@@ -174,15 +186,17 @@ public sealed class DataSync
     public static bool MachineLocal(string key) =>
         key.StartsWith("smoke.gallery.", StringComparison.OrdinalIgnoreCase) ||
         key is "smoke.topbar" or "smoke.json.pins" or "smoke.json.links" or Smoke.ShareIt.ShareItStore.Key ||
-        key == Smoke.Files.FilePlanStore.Key;
+        key == Smoke.Files.FilePlanStore.Key || key == Smoke.Storage.RootDocuments.DownloadsKey;
 
     /// <summary>
     /// What the GitHub sync must not offer as a section of its own: either it belongs to this PC (<see
     /// cref="MachineLocal"/>), or GitHub already carries it inside the <c>notes</c> and <c>shortcuts</c> sections whose
-    /// text is built from the store objects, which makes the keys behind them an implementation detail. A workspace
+    /// text is built from the store objects, which makes the keys behind them an implementation detail. The trash, the notification
+    /// history and the vault (<see cref="Smoke.Storage.RootDocuments.Private"/>) never leave this PC either. A workspace
     /// transfer uses <see cref="MachineLocal"/> instead, so the deletions and folder names do travel with their parent.
     /// </summary>
-    public static bool LocalOnly(string section) => MachineLocal(section) || Smoke.Storage.RootDocuments.SubKey(section);
+    public static bool LocalOnly(string section) => MachineLocal(section) || Smoke.Storage.RootDocuments.SubKey(section)
+        || Smoke.Storage.RootDocuments.Private(section);
 
     /// <summary>Sections that hold passwords or card details. They are off unless the user turns them on, and the settings page asks first.</summary>
     public static bool Sensitive(string section) => section is "smoke.smtp.profiles" or "smoke.bankCards";

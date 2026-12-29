@@ -101,4 +101,22 @@ public sealed class TopBarStoreTests
         Assert.Single(items, i => i.Key == "app.one");
         Assert.Equal("m24", items.Last().Label);
     }
+
+    [Fact]
+    public void The_strip_shows_only_the_owners_turned_on_for_it_with_their_colour_by_name()
+    {
+        TopBarStore.Set(Indicator("strip-test.one"));
+        TopBarStore.Set(Indicator("strip-other.one"));
+        try
+        {
+            Assert.Empty(TopBarStore.StripSnapshot());
+            TopBarStore.SetStrip("strip-test", true);
+            Assert.Equal("strip-test.one", Assert.Single(TopBarStore.StripSnapshot()).Key);
+
+            var answer = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(new Smoke.Web.Controllers.TopBarController().GetStrip()).Value;
+            Assert.Contains("\"severity\":\"Info\"", System.Text.Json.JsonSerializer.Serialize(answer));
+        }
+        finally { TopBarStore.SetStrip("strip-test", false); }
+        Assert.Empty(TopBarStore.StripSnapshot());
+    }
 }

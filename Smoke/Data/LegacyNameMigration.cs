@@ -23,20 +23,31 @@ public static class LegacyNameMigration
     private const string OldProtocolKey = @"Software\Classes\ashort";
     private const int Version = 1;
 
-    /// <summary>Runs on every start. Does nothing once the marker file for this version exists.</summary>
+    /// <summary>Runs on every start. The folders and the registry belong to the PC, so they are done once, until the
+    /// marker file for this version exists; the names inside a workspace are looked at every time one is opened.</summary>
     public static void Run()
     {
         if (!IsMigrated())
         {
             var ok = Step(MoveFolders);
-            ok &= Step(RenameDataFiles);
-            ok &= Step(RenameSyncSections);
             ok &= Step(CleanRegistry);
             if (ok) Step(WriteMarker);
         }
 
+        RenameStoredNames();
+
         // Runs on every start, because installs that already have the marker still hold the removed token.
         Step(RemoveStaleKeys);
+    }
+
+    /// <summary>
+    /// Renames the old names inside the workspace in use. It has no marker of its own: a workspace may be opened for the
+    /// first time long after the PC was migrated, and with nothing left to rename this only lists the stored keys.
+    /// </summary>
+    internal static void RenameStoredNames()
+    {
+        Step(RenameStoredKeys);
+        Step(RenameSyncSections);
     }
 
     // The MCP token was removed; its stored value is no longer used.
@@ -113,14 +124,12 @@ public static class LegacyNameMigration
     // b. Stored items: ashort.* becomes smoke.* when the new name is not taken. The text is copied exactly as it is
     // kept - byte for byte, so its version tag (a hash of the text) does not change and sync does not see it as new -
     // and the old key is removed only after the copy succeeded.
-    private static void RenameDataFiles()
+    private static void RenameStoredKeys()
     {
-        var root = Path.Combine(
-            Smoke.Data.DataFolders.Local, NewName);
-        using var store = Smoke.Storage.KvStores.Open(root);
-
-        var taken = new HashSet<string>(store.Keys(), StringComparer.OrdinalIgnoreCase);
-        foreach (var key in store.Keys())
+        var store = KvStore.Shared;
+        var keys = store.Keys();
+        var taken = new HashSet<string>(keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
         {
             if (!key.StartsWith(OldKeyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
             var target = NewKeyPrefix + key[OldKeyPrefix.Length..];

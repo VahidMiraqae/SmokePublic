@@ -11,20 +11,20 @@ namespace Smoke.Tests;
 public sealed class AttributorTests
 {
     // A gateway clock half an hour ahead of UTC keeps the fixtures independent of the machine's zone.
-    private const string Now = "2026-12-14T14:05:00+03:30";
+    private const string Now = "2026-12-14T14:05:00+00:00";
 
-    private static Snapshot Snap(int socketsAnna = 1, int socketsOmid = 0, params string[] done) =>
+    private static Snapshot Snap(int socketsAlpha = 1, int socketsBeta = 0, params string[] done) =>
         new()
         {
             ServerNow = Now,
-            Map = new List<string> { "192.168.1.41|Anna|x", "192.168.1.42|Omid|x" },
+            Map = new List<string> { "192.0.2.41|alpha|x", "192.0.2.42|beta|x" },
             Conns = new List<string>(),
             Hap = done.ToList(),
         };
 
     /// <summary>One finished request for `ip` at `hh:mm:ss` (the second is approximate).</summary>
     private static string Done(string ip, string time, int bytes = 0) =>
-        $"2026-12-14T{time}+03:30 srvmachine haproxy[999]: {ip}:41000|192.168.1.31:4000|POST /v1/chat/completions HTTP/1.1|2026-12-14 14:04:52|1500/0/1/1499/1500|tot 1500 ms|st 200{(bytes > 0 ? $"|bytes {bytes}" : "")}|queue 0 ms";
+        $"2026-12-14T{time}+00:00 srvmachine haproxy[999]: {ip}:41000|192.0.2.10:4000|POST /v1/chat/completions HTTP/1.1|2026-12-14 14:04:52|1500/0/1/1499/1500|tot 1500 ms|st 200{(bytes > 0 ? $"|bytes {bytes}" : "")}|queue 0 ms";
 
     private static Attributor Build(Snapshot s, params (string Ip, int Sockets)[] conns)
     {
@@ -33,25 +33,25 @@ public sealed class AttributorTests
     }
 
     private static DateTimeOffset At(string time) =>
-        DateTimeOffset.Parse($"2026-12-14T{time}+03:30");
+        DateTimeOffset.Parse($"2026-12-14T{time}+00:00");
 
     [Fact]
     public void A_request_that_finished_just_as_the_slot_started_names_the_client_confidently()
     {
-        var a = Build(Snap(done: new[] { Done("192.168.1.41", "14:04:54") }), ("192.168.1.41", 1));
+        var a = Build(Snap(done: new[] { Done("192.0.2.41", "14:04:54") }), ("192.0.2.41", 1));
 
         var g = a.ForStart(At("14:04:55"));
 
         Assert.Equal(GuessLevel.Confident, g.Level);
-        Assert.Equal("Anna", g.Name);
+        Assert.Equal("alpha", g.Name);
     }
 
     [Fact]
     public void Two_clients_that_both_finished_just_before_the_start_stay_a_guess()
     {
         var a = Build(
-            Snap(done: new[] { Done("192.168.1.41", "14:04:54"), Done("192.168.1.42", "14:04:53") }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            Snap(done: new[] { Done("192.0.2.41", "14:04:54"), Done("192.0.2.42", "14:04:53") }),
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"));
 
@@ -63,18 +63,18 @@ public sealed class AttributorTests
     public void A_turn_after_a_short_idle_gap_is_only_a_weak_hint()
     {
         // Tier 2 reaches back five minutes; inside that window the name is shown, but only as a hint.
-        var a = Build(Snap(done: new[] { Done("192.168.1.41", "14:01:00") }), ("192.168.1.41", 1));
+        var a = Build(Snap(done: new[] { Done("192.0.2.41", "14:01:00") }), ("192.0.2.41", 1));
 
         var g = a.ForStart(At("14:04:55"));
 
         Assert.Equal(GuessLevel.Weak, g.Level);
-        Assert.Equal("Anna", g.Name);
+        Assert.Equal("alpha", g.Name);
     }
 
     [Fact]
     public void A_client_without_an_open_socket_is_never_named()
     {
-        var a = Build(Snap(done: new[] { Done("192.168.1.41", "14:04:54") }));
+        var a = Build(Snap(done: new[] { Done("192.0.2.41", "14:04:54") }));
 
         var g = a.ForStart(At("14:04:55"));
 
@@ -85,20 +85,20 @@ public sealed class AttributorTests
     [Fact]
     public void Socket_count_per_client_adds_up_across_its_addresses()
     {
-        var a = Build(Snap(), ("192.168.1.41", 2), ("192.168.1.42", 1));
+        var a = Build(Snap(), ("192.0.2.41", 2), ("192.0.2.42", 1));
 
-        Assert.Equal(2, a.SocketsFor("Anna"));
-        Assert.Equal(1, a.SocketsFor("Omid"));
+        Assert.Equal(2, a.SocketsFor("alpha"));
+        Assert.Equal(1, a.SocketsFor("beta"));
         Assert.Equal(0, a.SocketsFor("Nobody"));
     }
 
     [Fact]
     public void Names_come_from_the_client_map_and_unknown_addresses_stay_addresses()
     {
-        var a = Build(Snap(), ("192.168.1.41", 1));
+        var a = Build(Snap(), ("192.0.2.41", 1));
 
-        Assert.Equal("Anna", a.Name("192.168.1.41"));
-        Assert.Equal("10.0.0.9", a.Name("10.0.0.9"));
+        Assert.Equal("alpha", a.Name("192.0.2.41"));
+        Assert.Equal("198.51.100.9", a.Name("198.51.100.9"));
     }
 
     // --- request size settles what timing cannot ---
@@ -113,34 +113,34 @@ public sealed class AttributorTests
         var a = Build(
             Snap(done: new[]
             {
-                Done("192.168.1.41", "14:04:54", bytes: 150_000),  // Anna: the size fits
-                Done("192.168.1.42", "14:04:53", bytes: 900_000),  // Omid: far too big for 40k tok
+                Done("192.0.2.41", "14:04:54", bytes: 150_000),  // alpha: the size fits
+                Done("192.0.2.42", "14:04:53", bytes: 900_000),  // beta: far too big for 40k tok
             }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"), Prompt40k);
 
         Assert.Equal(GuessLevel.Confident, g.Level);
-        Assert.Equal("Anna", g.Name);
+        Assert.Equal("alpha", g.Name);
         Assert.True(g.BySize);
     }
 
     [Fact]
     public void A_size_that_cannot_be_this_prompt_gives_the_slot_to_the_other_candidate()
     {
-        // Anna fits the timing better (gap 0) but her 900 KB cannot be a 40k-token prompt;
-        // Omid finished a second earlier with a size that fits.
+        // alpha fits the timing better (gap 0) but her 900 KB cannot be a 40k-token prompt;
+        // beta finished a second earlier with a size that fits.
         var a = Build(
             Snap(done: new[]
             {
-                Done("192.168.1.41", "14:04:55", bytes: 900_000),
-                Done("192.168.1.42", "14:04:54", bytes: 150_000),
+                Done("192.0.2.41", "14:04:55", bytes: 900_000),
+                Done("192.0.2.42", "14:04:54", bytes: 150_000),
             }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"), Prompt40k);
 
-        Assert.Equal("Omid", g.Name);
+        Assert.Equal("beta", g.Name);
         Assert.True(g.BySize);
     }
 
@@ -150,10 +150,10 @@ public sealed class AttributorTests
         var a = Build(
             Snap(done: new[]
             {
-                Done("192.168.1.41", "14:04:54", bytes: 150_000),
-                Done("192.168.1.42", "14:04:53", bytes: 120_000),
+                Done("192.0.2.41", "14:04:54", bytes: 150_000),
+                Done("192.0.2.42", "14:04:53", bytes: 120_000),
             }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"), Prompt40k);
 
@@ -169,15 +169,15 @@ public sealed class AttributorTests
         var a = Build(
             Snap(done: new[]
             {
-                Done("192.168.1.41", "14:04:50", bytes: 900_000),
-                Done("192.168.1.41", "14:04:54", bytes: 150_000),
-                Done("192.168.1.42", "14:04:53", bytes: 900_000),
+                Done("192.0.2.41", "14:04:50", bytes: 900_000),
+                Done("192.0.2.41", "14:04:54", bytes: 150_000),
+                Done("192.0.2.42", "14:04:53", bytes: 900_000),
             }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"), Prompt40k);
 
-        Assert.Equal("Anna", g.Name);
+        Assert.Equal("alpha", g.Name);
         Assert.Equal(GuessLevel.Confident, g.Level);
     }
 
@@ -187,10 +187,10 @@ public sealed class AttributorTests
         var a = Build(
             Snap(done: new[]
             {
-                Done("192.168.1.41", "14:04:54", bytes: 150_000),
-                Done("192.168.1.42", "14:04:53", bytes: 900_000),
+                Done("192.0.2.41", "14:04:54", bytes: 150_000),
+                Done("192.0.2.42", "14:04:53", bytes: 900_000),
             }),
-            ("192.168.1.41", 1), ("192.168.1.42", 1));
+            ("192.0.2.41", 1), ("192.0.2.42", 1));
 
         var g = a.ForStart(At("14:04:55"));
 

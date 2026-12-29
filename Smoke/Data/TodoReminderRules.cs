@@ -10,14 +10,19 @@ public static class TodoReminderRules
     public sealed record Due(string Id, string Text, string DueValue);
 
     /// <summary>Open todos whose reminder time has passed and that have not been announced yet.</summary>
-    public static List<Due> Pick(JsonElement list, DateTime now)
+    public static List<Due> Pick(JsonElement list, DateTime now) => Passed(list, now, announcedToo: false);
+
+    /// <summary>Open todos whose reminder time has passed, whether or not they were announced.</summary>
+    public static List<Due> Overdue(JsonElement list, DateTime now) => Passed(list, now, announcedToo: true);
+
+    private static List<Due> Passed(JsonElement list, DateTime now, bool announcedToo)
     {
         var result = new List<Due>();
         if (list.ValueKind != JsonValueKind.Array) return result;
         foreach (var todo in list.EnumerateArray())
         {
             if (todo.ValueKind != JsonValueKind.Object) continue;
-            if (IsTrue(todo, "done") || IsTrue(todo, "notified")) continue;
+            if (IsTrue(todo, "done") || (!announcedToo && IsTrue(todo, "notified"))) continue;
             var id = Str(todo, "id");
             var due = Str(todo, "due");
             if (id is null || due is null) continue;

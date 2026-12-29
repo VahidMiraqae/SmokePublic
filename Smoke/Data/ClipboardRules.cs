@@ -23,7 +23,8 @@ public sealed class ClipboardState
 }
 
 /// <summary>
-/// Rules and file handling for the clipboard history. No WPF or Win32 calls here, so the rules can be tested on their own.
+/// Rules for the clipboard history, and the reader for the files it was kept in before <see cref="ClipboardTable"/>. No WPF
+/// or Win32 calls here, so the rules can be tested on their own.
 /// </summary>
 internal static class ClipboardRules
 {
@@ -33,7 +34,7 @@ internal static class ClipboardRules
     /// <summary>
     /// Adds a copied text at the top. A text already in the list moves to the top instead of being added twice.
     /// When the list is full, the oldest unpinned entries go first. Pinned entries are never dropped.
-    /// Returns the entry now at the top, so the caller can log it.
+    /// Returns the entry now at the top, so the caller can save it.
     /// </summary>
     public static ClipEntry Add(List<ClipEntry> items, string text, DateTime utcNow)
     {
@@ -59,8 +60,8 @@ internal static class ClipboardRules
     }
 
     /// <summary>
-    /// One change in the history log. The log is append-only: each copy, pin, removal or pause change appends one record,
-    /// and a "state" record holds a full snapshot (written when the log is compacted or migrated).
+    /// One change in the old history log: each copy, pin, removal or pause change appended one record, and a "state"
+    /// record held a full snapshot.
     /// </summary>
     internal sealed class Record
     {
@@ -71,29 +72,17 @@ internal static class ClipboardRules
         public List<ClipEntry>? Items { get; set; }    // state
     }
 
-    /// <summary>Compact the log once it holds this many more records than the live history needs.</summary>
-    private const int CompactSlack = 500;
-
     /// <summary>
-    /// Reads the saved history from the log at <paramref name="path"/>: one DPAPI-encrypted, base64 record per line, replayed in order.
-    /// A torn last line (a crash during an append) is dropped and the log is compacted. A bad line before the last one
-    /// sets the file aside, so it is never overwritten. When there is no log yet, the single-file history from earlier
-    /// versions (<paramref name="legacyPath"/>) is read once and written to the log; the old file is then removed.
+    /// Reads the history an older version saved, without changing it: the log at <paramref name="path"/>, one
+    /// DPAPI-encrypted, base64 record per line, replayed in order, or the single file from before it when there is no
+    /// log. A torn last line (a crash during an append) is dropped. A bad line before the last one sets the file aside.
     /// </summary>
-    public static ClipboardState Load(string path, string legacyPath)
+    public static ClipboardState ReadOld(string path, string legacyPath)
     {
-        if (!File.Exists(path))
-        {
-            var legacy = LoadLegacy(legacyPath);
-            Compact(path, legacy);
-            if (File.Exists(legacyPath)) File.Delete(legacyPath);
-            return legacy;
-        }
-        if (File.Exists(legacyPath)) File.Delete(legacyPath); // left over after the log was written
+        if (!File.Exists(path)) return LoadLegacy(legacyPath);
 
         var lines = File.ReadAllLines(path);
         var state = new ClipboardState();
-        var replayed = 0;
         for (var i = 0; i < lines.Length; i++)
         {
             if (lines[i].Length == 0) continue;
@@ -101,21 +90,14 @@ internal static class ClipboardRules
             try { record = Decode(lines[i]); }
             catch (Exception ex) when (ex is FormatException or CryptographicException or JsonException)
             {
-                if (i != lines.Length - 1) { JsonFile.SetAside(path); return new ClipboardState(); }
-                Compact(path, state); // torn last line
-                return state;
+                if (i == lines.Length - 1) break; // torn last line
+                JsonFile.SetAside(path);
+                return new ClipboardState();
             }
-            if (record != null) { Apply(state, record); replayed++; }
+            if (record != null) Apply(state, record);
         }
-        if (replayed > state.Items.Count * 2 + CompactSlack) Compact(path, state);
         return state;
     }
-
-    /// <summary>Appends one change to the log. Each record is encrypted on its own, so a copy writes one short line.</summary>
-    public static void AppendTop(string path, ClipEntry entry) => Append(path, new Record { Op = "top", Entry = entry });
-    public static void AppendDelete(string path, string id) => Append(path, new Record { Op = "del", Id = id });
-    public static void AppendPin(string path, string id, bool pinned) => Append(path, new Record { Op = "pin", Id = id, Flag = pinned });
-    public static void AppendPaused(string path, bool paused) => Append(path, new Record { Op = "pause", Flag = paused });
 
     /// <summary>Applies one record to the replayed state. Top runs the same trim rule as <see cref="Add"/>.</summary>
     private static void Apply(ClipboardState state, Record r)
@@ -168,22 +150,8 @@ internal static class ClipboardRules
         return new ClipboardState();
     }
 
-    /// <summary>Rewrites the log as one snapshot record. Used for the first write, after a torn line, and for compaction.</summary>
-    public static void Compact(string path, ClipboardState state)
-    {
-        var snapshot = new Record { Op = "state", Items = state.Items };
-        var lines = new List<string> { Encode(snapshot) };
-        if (state.Paused) lines.Add(Encode(new Record { Op = "pause", Flag = true }));
-        JsonFile.WriteAtomic(path, string.Join('\n', lines) + "\n");
-    }
-
-    private static void Append(string path, Record record)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.AppendAllText(path, Encode(record) + "\n");
-    }
-
-    private static string Encode(Record record)
+    /// <summary>One line of the old log. Only the tests write one now.</summary>
+    internal static string Encode(Record record)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(record);
         return Convert.ToBase64String(ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser));
