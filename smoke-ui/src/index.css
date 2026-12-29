@@ -1404,14 +1404,17 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .gw-gpu { padding-top: 10px; border-top: 1px solid var(--border); }
 .gw-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; }
 /* One stable card height for every slot — a busy card is the tallest variant (header 28 +
-   rate 26 + track 16 + line 17 + a two-line note 45), so rows keep their height and a
-   refresh cannot make the information jump up and down. */
-.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; min-height: 132px; }
+   track 16 + line 17 + rate 26 + a two-line note 45), so rows keep their height and a
+   refresh cannot make the information jump. Cards are columns so the note can ride at the
+   bottom (margin-top: auto), putting every card's name line on the same baseline. */
+.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; min-height: 132px;
+  display: flex; flex-direction: column; }
 .gw-slot.gw-idle > :not(header) { opacity: 0.75; }
 .gw-slot > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 /* The reason is clamped to two lines so one long note cannot stretch its card and drag the
-   whole row; the full text rides in the element's title for the hover. */
-.gw-attrib { margin-top: 4px; font-size: var(--font-xs); overflow-wrap: anywhere;
+   whole row; the full text rides in the element's title for the hover. margin-top: auto
+   pushes it to the card's bottom, so every card's name line sits on the same baseline. */
+.gw-attrib { margin-top: auto; padding-top: 4px; font-size: var(--font-xs); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gw-table { border-spacing: 0; font-variant-numeric: tabular-nums; }
 .gw-table th, .gw-table td { padding: 6px 0 6px 12px; font-size: var(--font-sm); text-align: right; }

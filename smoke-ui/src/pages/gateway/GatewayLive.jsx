@@ -130,10 +130,11 @@ function Slot({ slot }) {
       {slot.busy ? (
         <>
           {/* The bar comes first, right under the header, so it sits on the same line as the
-              idle cards' bar; the rate rides below it. */}
+              idle cards' bar; the token count follows on the line where the idle cards show
+              "tokens cached", and the rate rides under them. */}
           <Track value={slot.speedPct / 100} />
-          <div><span className="stat">{one(slot.tokS)}</span> <span className="hint">tok/s</span></div>
           <div className="hint">{fmt(slot.promptTokens)} in · {fmt(slot.generated)} out · {Math.round(slot.elapsedS ?? 0)} s</div>
+          <div><span className="stat">{one(slot.tokS)}</span> <span className="hint">tok/s</span></div>
         </>
       ) : (
         <>
