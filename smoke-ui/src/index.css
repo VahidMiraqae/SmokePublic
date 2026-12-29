@@ -270,6 +270,8 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 /* Panels in a row that share the width evenly, each as high as its content; `wide` ones need more room. */
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; }
 .board.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+/* `stretch` grows every panel in the row to the tallest one's height, so no bare gap is left under a short panel. */
+.board.stretch { align-items: stretch; }
 .board > .panel { margin-bottom: 0; }
 .stack { min-width: 0; }
 .stack > .panel:last-child { margin-bottom: 0; }
@@ -1400,11 +1402,18 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .gw-track > .usage-bar-fill { background: var(--accent); }
 .gw-track.quiet > .usage-bar-fill { background: var(--text-secondary); }
 .gw-gpu { padding-top: 10px; border-top: 1px solid var(--border); }
-.gw-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; }
-.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; }
+.gw-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+/* One stable card height for every slot, so rows keep their height and a refresh cannot make
+   the information jump; each slot is a bordered card of its own, in the theme's own border
+   colour, with the client name flowing right under its numbers. */
+.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; min-height: 132px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .gw-slot.gw-idle > :not(header) { opacity: 0.75; }
 .gw-slot > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-.gw-attrib { margin-top: 4px; font-size: var(--font-xs); overflow-wrap: anywhere; }
+/* The reason is clamped to two lines so one long note cannot stretch its card and drag the
+   whole row; the full text rides in the element's title for the hover. */
+.gw-attrib { margin-top: 6px; font-size: var(--font-xs); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gw-table { border-spacing: 0; font-variant-numeric: tabular-nums; }
 .gw-table th, .gw-table td { padding: 6px 0 6px 12px; font-size: var(--font-sm); text-align: right; }
 .gw-table th { font-size: var(--font-xs); padding-top: 0; }

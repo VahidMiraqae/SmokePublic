@@ -60,6 +60,7 @@ public sealed class GatewayViewBuilder
             Services: BuildServices(s),
             Monitor: BuildMonitorLine(s.LoadCsv),
             Memory: BuildMemory(s.Mem),
+            Cpu: BuildCpu(s.Cpu),
             Gpus: BuildGpus(s.Gpus),
             Clients: BuildClients(s.Conns, attributor),
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
@@ -343,6 +344,11 @@ public sealed class GatewayViewBuilder
         return new GatewayMemory(used, mem.RamTotal, mem.RamAvail, mem.SwapUsed, mem.SwapTotal);
     }
 
+    // The machine's own number, passed through as it is: a snapshot script that does not sample
+    // the CPU answers without the field, and then the page hides the row.
+    private static GatewayCpu? BuildCpu(CpuDto? cpu) =>
+        cpu?.UsagePct is double pct ? new GatewayCpu(pct) : null;
+
     // ---- the GPUs on the server ----
     // The driver's own numbers, passed through as they are: a card that does not report one of
     // them (temperature, power) leaves that value null, and the page draws only what arrived.
@@ -417,7 +423,7 @@ public sealed class GatewayViewBuilder
     private static SlotAttrib GuessAttrib(Guess g) => g.Level switch
     {
         GuessLevel.Confident => new SlotAttrib("confident", g.Name ?? "", null,
-            g.BySize ? "confident: of the clients that fit the timing, only theirs is a request of this size" : "confident"),
+            g.BySize ? "confident: only their request size fits the timing" : "confident"),
         GuessLevel.Guess => new SlotAttrib("guess", g.Name ?? "", g.Alt, "guess"),
         GuessLevel.Weak => new SlotAttrib("weak", g.Name ?? "", null,
             $"weak: its last request ended {g.GapS} s before the slot started"),
