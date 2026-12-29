@@ -510,6 +510,37 @@ public sealed class GatewayViewTests
     }
 
     [Fact]
+    public void Cpu_passes_through_from_the_snapshot()
+    {
+        var s = Snap(new LiveDto { Slots = new List<SlotDto>() });
+        s.Cpu = new CpuDto { UsagePct = 42.5 };
+
+        Assert.Equal(42.5, Build(s).Cpu!.UsagePct);
+    }
+
+    [Fact]
+    public void A_snapshot_without_cpu_builds_no_cpu_row()
+    {
+        // An older snapshot script answers without the field: the page hides the CPU row.
+        Assert.Null(Build(Snap(new LiveDto { Slots = new List<SlotDto>() })).Cpu);
+    }
+
+    [Fact]
+    public void The_snapshot_json_carries_the_cpu_reading()
+    {
+        // The wire format the server script prints: camelCase keys.
+        var json = """
+            {"serverNow":"2026-12-14T14:05:00+00:00",
+             "cpu":{"usagePct":12.5}}
+            """;
+        var s = System.Text.Json.JsonSerializer.Deserialize<Snapshot>(json,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(s);
+        Assert.Equal(12.5, s.Cpu!.UsagePct);
+    }
+
+    [Fact]
     public void A_snapshot_without_the_engine_still_builds_an_empty_page()
     {
         var view = Build(Snap(null));

@@ -60,6 +60,7 @@ public sealed class GatewayViewBuilder
             Services: BuildServices(s),
             Monitor: BuildMonitorLine(s.LoadCsv),
             Memory: BuildMemory(s.Mem),
+            Cpu: BuildCpu(s.Cpu),
             Gpus: BuildGpus(s.Gpus),
             Clients: BuildClients(s.Conns, attributor),
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
@@ -342,6 +343,11 @@ public sealed class GatewayViewBuilder
         var used = Math.Max(0, mem.RamTotal - mem.RamAvail);
         return new GatewayMemory(used, mem.RamTotal, mem.RamAvail, mem.SwapUsed, mem.SwapTotal);
     }
+
+    // The machine's own number, passed through as it is: a snapshot script that does not sample
+    // the CPU answers without the field, and then the page hides the row.
+    private static GatewayCpu? BuildCpu(CpuDto? cpu) =>
+        cpu?.UsagePct is double pct ? new GatewayCpu(pct) : null;
 
     // ---- the GPUs on the server ----
     // The driver's own numbers, passed through as they are: a card that does not report one of

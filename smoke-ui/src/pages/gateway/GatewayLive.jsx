@@ -10,7 +10,7 @@ const hold = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`)
 const count = (n) => <span className="panel-count">{n}</span>
 
 export default function GatewayLive({ view, settings }) {
-  const { header: h, memory, gpus, slots, queues, services, totals } = view
+  const { header: h, memory, cpu, gpus, slots, queues, services, totals } = view
   const swap = memory?.swapTotal > 0 ? memory.swapUsed / memory.swapTotal : null
 
   return (
@@ -35,6 +35,11 @@ export default function GatewayLive({ view, settings }) {
         </Panel>
 
         <Panel title="Hardware">
+          {cpu && (
+            <Meter label="CPU" value={cpu.usagePct / 100}
+              tone={cpu.usagePct > 85 ? 'gw-bad' : cpu.usagePct > 60 ? 'gw-warn' : ''}
+              text={`${one(cpu.usagePct)}%`} />
+          )}
           {memory && (
             <Meter label="RAM" value={memory.ramUsed / Math.max(1, memory.ramTotal)}
               text={`${one(memory.ramUsed)} of ${one(memory.ramTotal)} GiB, ${one(memory.ramAvail)} free`} />
@@ -44,7 +49,7 @@ export default function GatewayLive({ view, settings }) {
               text={`${one(memory.swapUsed)} of ${one(memory.swapTotal)} GiB`} />
           )}
           {gpus.map((g, i) => <Gpu key={g.index ?? i} gpu={g} />)}
-          {!memory && gpus.length === 0 && <div className="text-secondary">Not reported.</div>}
+          {!memory && !cpu && gpus.length === 0 && <div className="text-secondary">Not reported.</div>}
         </Panel>
 
         <Panel title="Queues" info="What waits in front of the engine. A request held by a limit has not failed: it is served as soon as a slot is free.">

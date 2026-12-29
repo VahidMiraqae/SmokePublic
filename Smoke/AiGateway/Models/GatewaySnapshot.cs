@@ -30,6 +30,10 @@ public sealed class Snapshot
     public string LoadCsv { get; set; } = "";
 
     public MemDto? Mem { get; set; }
+
+    /// <summary>The overall CPU usage sampled from /proc/stat. An older snapshot script answers
+    /// without the field, and then the page hides the CPU row.</summary>
+    public CpuDto? Cpu { get; set; }
     public SvcDto? Svc { get; set; }
 
     /// <summary>ai-clients.map lines: "&lt;ip&gt;|&lt;name&gt;|...".</summary>
@@ -127,6 +131,12 @@ public sealed class MemDto
     public double SwapTotal { get; set; }
     public double SwapUsed { get; set; }
     public double SwapFree { get; set; }
+}
+
+/// <summary>One CPU reading as /proc/stat reports it: the busy percentage over the sample window.</summary>
+public sealed class CpuDto
+{
+    public double? UsagePct { get; set; }
 }
 
 /// <summary>
