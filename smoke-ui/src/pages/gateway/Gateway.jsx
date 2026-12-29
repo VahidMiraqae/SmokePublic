@@ -74,7 +74,7 @@ export default function Gateway() {
     }
   }
 
-  if (!settings) return <PagePending title="AI gateway" label="the gateway settings" error={error} onRetry={() => read()} />
+  if (!settings) return <PagePending title="AI Console" label="the gateway settings" error={error} onRetry={() => read()} />
 
   const actions = tab === 'live' && settings.host && (
     <>
@@ -89,7 +89,7 @@ export default function Gateway() {
 
   return (
     <PageShell
-      title="AI gateway"
+      title="AI Console"
       subtitle="What the model gateway on the AI server is doing. Watching only reads and never takes a model slot; the Admission tab changes who and how many are let in."
       status={settings.host && [settings.host, view?.fetchedAt && `read ${view.fetchedAt}`].filter(Boolean).join(' · ')}
       sections={TABS}

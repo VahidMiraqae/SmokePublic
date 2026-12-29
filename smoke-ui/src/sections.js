@@ -29,7 +29,7 @@ const baseGroups = [
     label: 'Work',
     links: [
       { to: '/hoster', label: 'Hoster', icon: Server },
-      { to: '/gateway', label: 'AI gateway', icon: Activity },
+      { to: '/gateway', label: 'AI Console', icon: Activity },
       { to: '/git', label: 'Git', icon: GitBranch },
       { to: '/jira', label: 'Jira', icon: ClipboardList },
       { to: '/gitlab', label: 'GitLab', icon: GitMerge },

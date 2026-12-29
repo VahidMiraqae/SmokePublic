@@ -10,12 +10,12 @@ const hold = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`)
 const count = (n) => <span className="panel-count">{n}</span>
 
 export default function GatewayLive({ view, settings }) {
-  const { header: h, memory, gpus, slots, queues, services, totals } = view
+  const { header: h, memory, cpu, gpus, slots, queues, services, totals } = view
   const swap = memory?.swapTotal > 0 ? memory.swapUsed / memory.swapTotal : null
 
   return (
     <>
-      <div className="board">
+      <div className="board stretch">
         <Panel title="Speed" info="Tokens per second over the last reads. The dashed line is the average.">
           <div className="gw-speed">
             <span className="stat-lg">{h?.tokS > 0.05 ? fmt(h.tokS) : '—'}</span>
@@ -35,6 +35,11 @@ export default function GatewayLive({ view, settings }) {
         </Panel>
 
         <Panel title="Hardware">
+          {cpu && (
+            <Meter label="CPU" value={cpu.usagePct / 100}
+              tone={cpu.usagePct > 85 ? 'gw-bad' : cpu.usagePct > 60 ? 'gw-warn' : ''}
+              text={`${one(cpu.usagePct)}%`} />
+          )}
           {memory && (
             <Meter label="RAM" value={memory.ramUsed / Math.max(1, memory.ramTotal)}
               text={`${one(memory.ramUsed)} of ${one(memory.ramTotal)} GiB, ${one(memory.ramAvail)} free`} />
@@ -44,7 +49,7 @@ export default function GatewayLive({ view, settings }) {
               text={`${one(memory.swapUsed)} of ${one(memory.swapTotal)} GiB`} />
           )}
           {gpus.map((g, i) => <Gpu key={g.index ?? i} gpu={g} />)}
-          {!memory && gpus.length === 0 && <div className="text-secondary">Not reported.</div>}
+          {!memory && !cpu && gpus.length === 0 && <div className="text-secondary">Not reported.</div>}
         </Panel>
 
         <Panel title="Queues" info="What waits in front of the engine. A request held by a limit has not failed: it is served as soon as a slot is free.">
@@ -74,7 +79,7 @@ export default function GatewayLive({ view, settings }) {
         </Panel>
       </div>
 
-      <div className="board gw-gap">
+      <div className="board gw-gap stretch">
         <Clients view={view} minutes={settings.trafficMinutes} />
         <Panel title="Services">
           <div className="panel-list">
@@ -124,9 +129,12 @@ function Slot({ slot }) {
       </header>
       {slot.busy ? (
         <>
-          <div><span className="stat">{one(slot.tokS)}</span> <span className="hint">tok/s</span></div>
+          {/* The bar comes first, right under the header, so it sits on the same line as the
+              idle cards' bar; the token count follows on the line where the idle cards show
+              "tokens cached", and the rate rides under them. */}
           <Track value={slot.speedPct / 100} />
           <div className="hint">{fmt(slot.promptTokens)} in · {fmt(slot.generated)} out · {Math.round(slot.elapsedS ?? 0)} s</div>
+          <div><span className="stat">{one(slot.tokS)}</span> <span className="hint">tok/s</span></div>
         </>
       ) : (
         <>
@@ -144,7 +152,7 @@ function Attrib({ attrib }) {
   const tone = attrib.level === 'confident' ? 'gw-ok' : attrib.level === 'unknown' ? 'gw-dim' : 'gw-warn'
   const mark = attrib.level === 'confident' ? '=' : attrib.level === 'not' ? '≠' : '?'
   return (
-    <div className={`gw-attrib ${tone}`}>
+    <div className={`gw-attrib ${tone}`} title={attrib.note}>
       {attrib.name && <strong>{mark} {attrib.name}{attrib.alt ? ` or ${attrib.alt}?` : ''} </strong>}
       <span className="hint">{attrib.note}</span>
     </div>

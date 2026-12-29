@@ -34,6 +34,9 @@ public sealed record GatewayTraffic(string Name, string Ip, int Count, string La
 
 public sealed record GatewayMemory(double RamUsed, double RamTotal, double RamAvail, double SwapUsed, double SwapTotal);
 
+/// <summary>The machine's CPU as the page draws it: the busy percentage over the sample window.</summary>
+public sealed record GatewayCpu(double UsagePct);
+
 /// <summary>One GPU on the server as the page draws it: what the driver reports of utilization, VRAM, temperature and power.</summary>
 public sealed record GatewayGpu(int? Index, string Name, double? UtilPct, double? MemUsedMiB, double? MemTotalMiB, double? TempC, double? PowerW);
 
@@ -62,6 +65,7 @@ public sealed record GatewayView(
     IReadOnlyList<GatewayService> Services,
     string? Monitor,
     GatewayMemory? Memory,
+    GatewayCpu? Cpu,
     IReadOnlyList<GatewayGpu> Gpus,
     IReadOnlyList<GatewayClient> Clients,
     IReadOnlyList<GatewayTraffic> Traffic,
