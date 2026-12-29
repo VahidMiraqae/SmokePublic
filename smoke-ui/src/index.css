@@ -406,6 +406,9 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 .chip[aria-pressed='true'] svg { color: var(--accent); }
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+/* A chip that only shows a value (the model files on the Image tab), not a button: no pointer, and no hover that suggests a click. */
+.chip-static { cursor: default; }
+.chip.chip-static:hover:not(:disabled) { border-color: var(--border); }
 
 /* --- A second section next to the open one (components/BesidePane.jsx) --- */
 .beside-grip { flex: 0 0 5px; cursor: col-resize; touch-action: none; background: var(--border); }

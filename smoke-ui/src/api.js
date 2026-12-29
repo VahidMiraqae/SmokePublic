@@ -338,6 +338,33 @@ export const gatewayApi = {
     request(backends.smoke, '/api/ai-gateway/operators', { method: 'POST', body: JSON.stringify(change) }),
   setSharedMax: (value) =>
     request(backends.smoke, '/api/ai-gateway/shared-max', { method: 'POST', body: JSON.stringify({ value }) }),
+  // Strata: the engine flags on the AI server. Setting writes one flag on the launch line (the
+  // server checks the value and keeps a backup); restarting starts the service over, and chat is
+  // down while the model loads, so the page only ever does it on an explicit press.
+  strata: () => request(backends.smoke, '/api/ai-gateway/strata'),
+  strataSet: (change) =>
+    request(backends.smoke, '/api/ai-gateway/strata/set', { method: 'POST', body: JSON.stringify(change) }),
+  strataRestart: () => request(backends.smoke, '/api/ai-gateway/strata/restart', { method: 'POST' }),
+  strataStatus: () => request(backends.smoke, '/api/ai-gateway/strata/status'),
+  // The image unit is its own service on the server; restarting it never interrupts chat.
+  imagegen: () => request(backends.smoke, '/api/ai-gateway/imagegen'),
+  imagegenApply: (settings) =>
+    request(backends.smoke, '/api/ai-gateway/imagegen/apply', { method: 'POST', body: JSON.stringify(settings) }),
+  // The settings account changes settings only (admission, engine flags, image unit); the
+  // watching account stays read-only. Same body as connect, a different Vault entry.
+  connectSettings: (account) =>
+    request(backends.smoke, '/api/ai-gateway/connect-settings', { method: 'POST', body: JSON.stringify(account) }),
+}
+
+// --- OpenCode on this PC: its config file, API key, video/image tools, ffmpeg, and the real
+//     tests that ask the gateway for a completion or generate content. ---
+export const opencodeApi = {
+  state: () => request(backends.smoke, '/api/opencode'),
+  apply: (s) => request(backends.smoke, '/api/opencode/apply', { method: 'POST', body: JSON.stringify(s) }),
+  setKey: (value) => request(backends.smoke, '/api/opencode/key', { method: 'POST', body: JSON.stringify({ value }) }),
+  tools: (t) => request(backends.smoke, '/api/opencode/tools', { method: 'POST', body: JSON.stringify(t) }),
+  ffmpegInstall: () => request(backends.smoke, '/api/opencode/ffmpeg/install', { method: 'POST' }),
+  test: (kind) => request(backends.smoke, '/api/opencode/test', { method: 'POST', body: JSON.stringify({ kind }) }),
 }
 
 export const trashApi = {
