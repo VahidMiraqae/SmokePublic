@@ -12,9 +12,9 @@ public sealed record OpenCodeSettings
     public string Host { get; init; } = "192.168.1.31";
     public int Port { get; init; } = 4000;
     public string ProviderId { get; init; } = "local-qwen";
-    public string ProviderName { get; init; } = "Local Qwen3.8 (vLLM/LiteLLM)";
+    public string ProviderName { get; init; } = "Local Qwen4 (vLLM/LiteLLM)";
     public string ModelId { get; init; } = "local-coder";
-    public string ModelName { get; init; } = "Qwen3.8-27B (local-coder)";
+    public string ModelName { get; init; } = "Qwen4-35B-A3B (local-coder)";
     public int ContextLimit { get; init; } = 131072;
     public int OutputLimit { get; init; } = 32768;
     public string ApiKeyVariable { get; init; } = "LOCAL_CODEX_API_KEY";
