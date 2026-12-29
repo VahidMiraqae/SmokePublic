@@ -15,7 +15,7 @@ export default function GatewayLive({ view, settings }) {
 
   return (
     <>
-      <div className="board">
+      <div className="board stretch">
         <Panel title="Speed" info="Tokens per second over the last reads. The dashed line is the average.">
           <div className="gw-speed">
             <span className="stat-lg">{h?.tokS > 0.05 ? fmt(h.tokS) : '—'}</span>
@@ -79,7 +79,7 @@ export default function GatewayLive({ view, settings }) {
         </Panel>
       </div>
 
-      <div className="board gw-gap">
+      <div className="board gw-gap stretch">
         <Clients view={view} minutes={settings.trafficMinutes} />
         <Panel title="Services">
           <div className="panel-list">

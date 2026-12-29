@@ -270,6 +270,8 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 /* Panels in a row that share the width evenly, each as high as its content; `wide` ones need more room. */
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; }
 .board.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+/* `stretch` grows every panel in the row to the tallest one's height, so no bare gap is left under a short panel. */
+.board.stretch { align-items: stretch; }
 .board > .panel { margin-bottom: 0; }
 .stack { min-width: 0; }
 .stack > .panel:last-child { margin-bottom: 0; }
