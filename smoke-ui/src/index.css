@@ -1395,6 +1395,9 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .tag[class*='gw-'] { border-color: currentColor; }
 .gw-gap { margin-top: 16px; }
 .gw-gap > .panel { margin-bottom: 0; }
+/* A Windows path has no space to break at, so a long one runs out of its box; this wraps it
+   anywhere instead, like the slot reason above. */
+.gw-path { overflow-wrap: anywhere; }
 .gw-speed { display: flex; align-items: baseline; gap: 8px; }
 .gw-spark { display: block; width: 100%; height: 60px; }
 .gw-spark-area { fill: color-mix(in srgb, var(--accent) 14%, transparent); }

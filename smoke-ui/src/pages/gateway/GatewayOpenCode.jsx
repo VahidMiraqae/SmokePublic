@@ -183,7 +183,7 @@ export default function GatewayOpenCode() {
       <Panel title="ffmpeg" info="Needed by the video tool. Installing runs winget, which can take a minute.">
         {!state ? (!error && <div className="text-secondary">Reading…</div>)
           : ffmpegPath
-            ? <div className="text-secondary">Found at <span className="mono">{ffmpegPath}</span>.</div>
+            ? <div className="text-secondary">Found at <span className="mono gw-path">{ffmpegPath}</span>.</div>
             : <>
               <div className="text-secondary">Not found on this PC.</div>
               <button className="btn btn-secondary btn-sm" onClick={installFfmpeg} disabled={busy}>Install ffmpeg</button>
