@@ -153,9 +153,51 @@ body {
   letter-spacing: 0.01em;
 }
 .brand-mark { width: 40px; height: 40px; }
-.brand-workspace { margin: 0 5px 10px 5px; color: var(--text-secondary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; flex: 0 0 auto; }
 /* The mark is light grey: darken it on the light theme so it stays visible. */
 html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
+
+/* Sidebar scroll buttons (up/down arrows) */
+.sidebar-scroll-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 4px;
+  background: var(--surface);
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sidebar-scroll-btn:hover {
+  background: var(--border);
+  color: var(--text);
+}
+.sidebar-scroll-up {
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-scroll-down {
+  border-top: 1px solid var(--border);
+}
+
+/* Status bar at bottom of main area */
+.status-bar {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+.status-workspace {
+  color: var(--text-secondary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .brand-actions { display: flex; gap: 2px; }
 /* The menu as icons: names are in the tooltips, everything else is one click on "Show names" away. */
@@ -1389,6 +1431,228 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .shareit-tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 .shareit-tag.error { color: var(--danger); border-color: var(--danger); }
 .count-badge { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-solid); font-size: 12px; font-weight: 400; text-align: center; margin-left: 6px; }
+
+/* --- Sidebar layout: starts at top of page, thin scrollbar --- */
+.app { display: flex; height: 100vh; overflow: hidden; }
+.main-wrapper { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Thin scrollbar with no up/down buttons */
+.sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.sidebar-nav::-webkit-scrollbar { width: 0; display: none; }
+/* Firefox - hide scrollbar */
+.sidebar-nav {
+  scrollbar-width: none;
+}
+/* Hide scrollbar for IE, Edge and Firefox */
+.sidebar-nav {
+  -ms-overflow-style: none;
+}
+
+/* --- Edit mode: soft continuous vibration on menu items only --- */
+.edit-mode .nav-item-wrapper {
+  animation: item-vibrate-soft 1.2s ease-in-out infinite;
+}
+@keyframes item-vibrate-soft {
+  0%, 100% { transform: translateX(0) scale(1); }
+  25% { transform: translateX(-0.5px) scale(1.005); }
+  50% { transform: translateX(0.5px) scale(0.995); }
+  75% { transform: translateX(-0.5px) scale(1.003); }
+}
+
+/* Stagger the vibration across items for a subtle wave effect */
+.edit-mode .nav-item-wrapper:nth-child(1) { animation-delay: 0s; }
+.edit-mode .nav-item-wrapper:nth-child(2) { animation-delay: 0.08s; }
+.edit-mode .nav-item-wrapper:nth-child(3) { animation-delay: 0.16s; }
+.edit-mode .nav-item-wrapper:nth-child(4) { animation-delay: 0.24s; }
+.edit-mode .nav-item-wrapper:nth-child(5) { animation-delay: 0.32s; }
+.edit-mode .nav-item-wrapper:nth-child(6) { animation-delay: 0.4s; }
+.edit-mode .nav-item-wrapper:nth-child(7) { animation-delay: 0.48s; }
+.edit-mode .nav-item-wrapper:nth-child(8) { animation-delay: 0.56s; }
+
+/* Edit mode button active state */
+.edit-mode .btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* --- Compact modes --- */
+/* Full mode (default): normal sidebar width with labels */
+.sidebar {
+  width: 200px;
+  flex: 0 0 200px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 5px 5px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* 2-column icon-only mode */
+.compact-icons-2col .sidebar {
+  width: 80px;
+  flex: 0 0 80px;
+}
+.compact-icons-2col .brand-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 5px;
+}
+.compact-icons-2col .brand {
+  grid-column: span 2;
+  text-align: center;
+}
+.compact-icons-2col .flex.gap-6 {
+  display: contents;
+}
+.compact-icons-2col .sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.compact-icons-2col .nav-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px 0;
+}
+.compact-icons-2col .nav-group-title-row {
+  display: none;
+}
+.compact-icons-2col .sidebar a {
+  justify-content: center;
+  padding: 8px 4px;
+  width: 100%;
+}
+.compact-icons-2col .sidebar a svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 1-column icon-only mode (minimum) */
+.compact-icons-1col .sidebar {
+  width: 50px;
+  flex: 0 0 50px;
+}
+.compact-icons-1col .brand-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+}
+.compact-icons-1col .brand {
+  text-align: center;
+}
+.compact-icons-1col .flex.gap-6 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.compact-icons-1col .sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.compact-icons-1col .nav-group {
+  padding: 4px 0;
+}
+.compact-icons-1col .nav-group-title-row {
+  display: none;
+}
+.compact-icons-1col .sidebar a {
+  justify-content: center;
+  padding: 8px 4px;
+}
+.compact-icons-1col .sidebar a svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* --- Sidebar resize handler at mid-height --- */
+.sidebar-resize-handler {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  z-index: 10;
+  transition: background 0.15s, border-color 0.15s;
+}
+.sidebar-resize-handler:hover {
+  background: var(--row-hover);
+  border-color: var(--border-strong);
+}
+.sidebar-resize-handler.dragging {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  cursor: ew-resize;
+}
+.sidebar-resize-handler svg {
+  color: var(--text-secondary);
+}
+
+/* --- Remove old kebab and gear styles (no longer used) --- */
+.nav-item-kebab,
+.nav-group-gear {
+  display: none;
+}
+
+/* --- Nav item controls in edit mode --- */
+.nav-item-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-item-wrapper[draggable="true"] {
+  cursor: grab;
+}
+
+.nav-item-wrapper[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.nav-item-controls {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.nav-item-wrapper:hover .nav-item-controls {
+  opacity: 1;
+}
+
+.nav-item-controls button {
+  padding: 4px;
+  min-width: 24px;
+  height: 24px;
+}
+
+/* Drag over indicator */
+.nav-item-wrapper.drag-over > a {
+  border: 2px dashed var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Edit mode: items marked as hidden show with reduced opacity and strikethrough */
+.nav-item-wrapper.edit-hidden > a {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
 
 /* --- File plans --- */
 /* The run on top while there is one, the plan or its form below. */
