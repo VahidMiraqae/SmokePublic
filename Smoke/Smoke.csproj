@@ -36,6 +36,15 @@
     <EmbeddedResource Include="Assets\icon.ico" LogicalName="icon.ico" />
   </ItemGroup>
 
+  <!--
+    The OpenCode tab installs these as opencode tool plugins. VideoToolInstaller.ReadEmbedded looks
+    them up by their logical name, so they must not carry the default namespace-prefixed name.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\describe_video.ts" LogicalName="describe_video.ts" />
+    <EmbeddedResource Include="Assets\generate_image.ts" LogicalName="generate_image.ts" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

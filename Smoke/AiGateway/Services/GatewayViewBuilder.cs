@@ -66,8 +66,23 @@ public sealed class GatewayViewBuilder
             Traffic: BuildTraffic(s.ClientsCsv, nowSrv, attributor, cfg.SafeTrafficMinutes()),
             Totals: BuildTotals(s),
             History: _history.ToArray(),
+            Today: BuildToday(s.History),
+            ClientsDay: BuildClientsDay(s.ClientsDay, attributor),
             Operators: s.Operators);
     }
+
+    // ---- the day: the monitor's own log, downsampled by the script ----
+    // An older snapshot script answers without these fields, and the lists stay empty: the page
+    // hides the chart and the day's table instead of drawing nothing as if it were data.
+    internal static IReadOnlyList<GatewayDayBucket> BuildToday(List<DayBucketDto> rows) =>
+        rows.Where(r => !string.IsNullOrWhiteSpace(r.T))
+            .Select(r => new GatewayDayBucket(r.T!, r.InFlight, r.Gpu0Util, r.Gpu1Util))
+            .ToList();
+
+    internal static IReadOnlyList<GatewayClientDay> BuildClientsDay(List<ClientDayDto> rows, Attributor attributor) =>
+        rows.Where(r => !string.IsNullOrWhiteSpace(r.Ip))
+            .Select(r => new GatewayClientDay(attributor.Name(r.Ip!), r.Ip!, r.Requests))
+            .ToList();
 
     // ---- header: the engine as a whole ----
     private static GatewayHeader? BuildHeader(Snapshot s, LiveDto? live)

@@ -440,6 +440,9 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 .chip[aria-pressed='true'] svg { color: var(--accent); }
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+/* A chip that only shows a value (the model files on the Image tab), not a button: no pointer, and no hover that suggests a click. */
+.chip-static { cursor: default; }
+.chip.chip-static:hover:not(:disabled) { border-color: var(--border); }
 
 /* --- A second section next to the open one (components/BesidePane.jsx) --- */
 .beside-grip { flex: 0 0 5px; cursor: col-resize; touch-action: none; background: var(--border); }
@@ -1427,11 +1430,29 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .tag[class*='gw-'] { border-color: currentColor; }
 .gw-gap { margin-top: 16px; }
 .gw-gap > .panel { margin-bottom: 0; }
+/* A Windows path has no space to break at, so a long one runs out of its box; this wraps it
+   anywhere instead, like the slot reason above. */
+.gw-path { overflow-wrap: anywhere; }
 .gw-speed { display: flex; align-items: baseline; gap: 8px; }
 .gw-spark { display: block; width: 100%; height: 60px; }
 .gw-spark-area { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
 .gw-spark-line { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .gw-spark-avg { stroke: var(--warning); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+
+/* The day chart: in-flight as soft bars, each card's utilisation as a line, in theme colours.
+   The lines keep their width under the stretched viewBox, like the spark above. */
+.gw-history { display: block; width: 100%; height: 90px; }
+.gw-history-bar { fill: var(--accent); opacity: 0.3; }
+.gw-history-line0, .gw-history-line1 { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.gw-history-line0 { stroke: var(--warning); }
+.gw-history-line1 { stroke: var(--success); }
+.gw-history-legend { display: flex; gap: 12px; margin-top: 6px; flex-wrap: wrap; }
+.gw-history-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.gw-history-key.bar { background: var(--accent); opacity: 0.3; }
+.gw-history-key.line0, .gw-history-key.line1 { height: 3px; }
+.gw-history-key.line0 { background: var(--warning); }
+.gw-history-key.line1 { background: var(--success); }
+.gw-history-times { display: flex; justify-content: space-between; margin-top: 2px; }
 .gw-meter { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; font-variant-numeric: tabular-nums; }
 .gw-track { height: 6px; }
 .gw-track > .usage-bar-fill { background: var(--accent); }

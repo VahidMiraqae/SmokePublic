@@ -55,6 +55,13 @@ public sealed record GatewayTotals(long RequestsToday, long HeldByCap, int Longe
 /// <summary>One point of the tok/s history, so the page can draw the curve without keeping state itself.</summary>
 public sealed record GatewayPoint(string At, double TokS);
 
+/// <summary>One five-minute bucket of the monitor's day: the busiest in-flight count of the bucket
+/// and each card's average utilisation, as the Today panel draws it.</summary>
+public sealed record GatewayDayBucket(string At, int InFlight, double Gpu0Util, double Gpu1Util);
+
+/// <summary>What one client sent today, counted from the monitor's own per-minute log.</summary>
+public sealed record GatewayClientDay(string Name, string Ip, int Requests);
+
 /// <summary>Everything the AI gateway page shows, built from one snapshot by <see cref="Services.GatewayViewBuilder"/>.</summary>
 public sealed record GatewayView(
     string FetchedAt,
@@ -71,4 +78,6 @@ public sealed record GatewayView(
     IReadOnlyList<GatewayTraffic> Traffic,
     GatewayTotals Totals,
     IReadOnlyList<GatewayPoint> History,
+    IReadOnlyList<GatewayDayBucket> Today,
+    IReadOnlyList<GatewayClientDay> ClientsDay,
     IReadOnlyList<string> Operators);

@@ -48,7 +48,7 @@ export default function GatewayOperators({ view, settings, busy, setBusy, onAppl
   return (
     <div className="board wide">
       <Panel title={<>Operators<span className="panel-count">{operators.length}</span></>}
-        info="These clients never wait behind the others. The server checks every change before it takes it, and always keeps at least one operator.">
+        info="These clients never wait behind the others. The server checks every change before it takes it. An empty list is fine: no one matches the operator rule, so every request goes to the shared backend.">
         <form className="panel-form" onSubmit={(e) => { e.preventDefault(); if (isIp(typed)) change('add', typed) }}>
           <input className="mono" list="gw-seen" placeholder="IPv4 address" aria-label="IPv4 address" spellCheck={false}
             value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value.trim())} />
