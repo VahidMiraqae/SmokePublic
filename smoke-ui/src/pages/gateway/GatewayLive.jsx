@@ -1,4 +1,5 @@
 import Panel from '../../components/Panel.jsx'
+import GatewayHistory from './GatewayHistory.jsx'
 
 // The live half of the AI gateway page: everything comes from one snapshot the backend read
 // over SSH, so this component only draws it. Names on busy slots are joins, not tags: the
@@ -80,6 +81,7 @@ export default function GatewayLive({ view, settings }) {
       </div>
 
       <div className="board gw-gap stretch">
+        <GatewayHistory today={view.today} clients={view.clientsDay} />
         <Clients view={view} minutes={settings.trafficMinutes} />
         <Panel title="Services">
           <div className="panel-list">
