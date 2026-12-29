@@ -106,6 +106,23 @@ public sealed class GatewaySettings
         VaultEntry = "";
         User = string.IsNullOrWhiteSpace(user) ? KeyUser : user.Trim();
     }
+
+    /// <summary>Signs in as the settings account with a Vault entry from now on. The reader account and
+    /// its entry are untouched: watching and changing are separate sign-ins.</summary>
+    public void SignInWithSettingsVault(string entry, string user)
+    {
+        OpsVaultEntry = entry.Trim();
+        if (!string.IsNullOrWhiteSpace(user)) OpsUser = user.Trim();
+    }
+
+    /// <summary>Signs in as the settings account with the .ssh keys from now on: no Vault entry, and
+    /// the keys are tried for the account named here, or for the settings account already in
+    /// <see cref="OpsUser"/>. Unlike the reader, this never replaces another account's name.</summary>
+    public void SignInWithSettingsKeys(string user)
+    {
+        OpsVaultEntry = "";
+        if (!string.IsNullOrWhiteSpace(user)) OpsUser = user.Trim();
+    }
 }
 
 /// <summary>

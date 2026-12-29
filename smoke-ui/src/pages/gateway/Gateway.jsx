@@ -117,7 +117,7 @@ export default function Gateway() {
           settings={settings} signIn={signIn} opsSignIn={opsSignIn} busy={busy} setBusy={setBusy}
           onSaved={(r) => { setSettings(r.settings); setSignIn(r.signIn ?? null); setOpsSignIn(r.opsSignIn ?? null) }}
           onConnected={(r) => { setSettings(r.settings); setSignIn(r.signIn ?? null); setView(r.view ?? null); setError(r.ok ? null : r.error) }}
-          onOpsConnected={(r) => { setOpsSignIn(r.signInSettings ?? null); setError(r.ok ? null : r.error) }}
+          onOpsConnected={(r) => { setOpsSignIn(r.signIn ?? null); setError(r.ok ? null : r.error) }}
         />
       ) : !settings.host ? (
         <EmptyState icon={Server} title="No server yet"

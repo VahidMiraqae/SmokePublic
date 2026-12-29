@@ -65,7 +65,7 @@ export default function GatewaySettings({ settings, signIn, opsSignIn, busy, set
   const connectOps = () => run(setOpsError, async () => {
     const r = await gatewayApi.connectSettings({ entry: opsEntry, user: opsAccount, password: opsPassword })
     onOpsConnected(r)
-    setOpsAccount(r.signInSettings?.user ?? opsAccount)
+    setOpsAccount(r.signIn?.user ?? opsAccount)
     setOpsPassword('')
     if (!r.ok) throw new Error(r.error)
     toast('Settings account connected', 'success')

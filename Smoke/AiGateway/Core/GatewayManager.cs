@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Threading;
 using Smoke.AiGateway.Models;
 using Smoke.AiGateway.Services;
@@ -71,23 +72,66 @@ public sealed class GatewayManager
     }
 
     /// <summary>
+    /// Signs in as the settings account from now on, the way <see cref="ConnectAsync"/> does for the
+    /// reader: the password goes to Smoke's Vault, the account and entry names go into the settings
+    /// file, and one real settings command proves the sign-in - so the page knows at once whether the
+    /// account can actually change anything.
+    /// </summary>
+    public async Task<(bool Ok, string? Error, SnapshotReader.SignIn SignIn)> ConnectSettingsAsync(string entry, string user, string? password)
+    {
+        entry = (entry ?? string.Empty).Trim();
+        user = (user ?? string.Empty).Trim();
+        if (entry.Length > 0)
+        {
+            if (string.IsNullOrWhiteSpace(user)) throw new ArgumentException("The account name is required.");
+            var clash = ClashWithOtherEntry(entry, VaultStore.RevealByName(entry), GatewaySettings.DefaultOpsVaultEntry);
+            if (clash != null) throw new InvalidOperationException(clash);
+            VaultStore.UpsertByName(entry, user, $"ssh://{_settings.Host}:{_settings.Port}", SettingsVaultNotes,
+                string.IsNullOrEmpty(password) ? null : password);
+            _settings.SignInWithSettingsVault(entry, user);
+        }
+        else _settings.SignInWithSettingsKeys(user);
+        _store.Save(_settings);
+
+        // The proof is a settings command, not a snapshot: the settings account is refused the snapshot
+        // (only the reader may run it), so only `ops show` proves this account works.
+        var settings = _settings;
+        try
+        {
+            var answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, "ops show")).ConfigureAwait(false);
+            var (error, _, _) = ParseOpsAnswer(answer);
+            return (error is null, error, SnapshotReader.ResolveSettingsSignIn(settings));
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message, SnapshotReader.ResolveSettingsSignIn(settings));
+        }
+    }
+
+    /// <summary>
     /// An entry this section never wrote is not ours to rewrite: saving the account into an existing
     /// secret would leave that other secret's password under a new username, and the gateway would then
-    /// offer it to another server.
+    /// offer it to another server. <paramref name="ownEntry"/> names the entry this sign-in is meant to
+    /// use, so the refusal points at the right one instead of the reader's.
     /// </summary>
-    public static string? ClashWithOtherEntry(string entry, (string? Username, string? Secret, string? Url)? found)
+    public static string? ClashWithOtherEntry(string entry, (string? Username, string? Secret, string? Url)? found,
+        string? ownEntry = null)
     {
         if (found is null) return null;
         var url = found.Value.Url ?? "";
         if (url.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)) return null;
         return $"'{entry}' is already a Vault entry" +
             (url.Length > 0 ? $" for {url}" : "") +
-            ". Its password is not the gateway's: use the entry name 'AI gateway', or a new name of your own.";
+            $". Its password is not the gateway's: use the entry name '{ownEntry ?? GatewaySettings.DefaultVaultEntry}', or a new name of your own.";
     }
 
-    /// <summary>What the Vault entry is for, so it is recognisable on the Vault page too.</summary>
+    /// <summary>What the reader Vault entry is for, so it is recognisable on the Vault page too.</summary>
     private const string VaultNotes =
-        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and change the admission settings (operator IPs, shared cap), and nothing else.";
+        "The account Smoke reads the AI gateway with. On the AI server it can run the snapshot script and nothing else; the settings account in the ops entry does the writes.";
+
+    /// <summary>What the settings Vault entry is for, so it is recognisable on the Vault page too.</summary>
+    private const string SettingsVaultNotes =
+        "The account Smoke changes the AI gateway settings with: admission (operator IPs, shared cap), the strata engine's flags, and the image service's unit. It cannot read the snapshot.";
 
     /// <summary>Reads the gateway and returns what the page shows. On failure the last good view is kept with the error.</summary>
     public async Task<(GatewayView? View, string? Error)> RefreshAsync()
@@ -165,6 +209,19 @@ public sealed class GatewayManager
     // press never opens a second SSH session just to wait there.
     private static readonly SemaphoreSlim OpsGate = new(1, 1);
 
+    /// <summary>Runs one settings command as the settings account, one at a time. Every write goes
+    /// through here so the gate and the sign-in cannot be forgotten by a new command.</summary>
+    private async Task<string> RunSettingsCommandAsync(string command)
+    {
+        var settings = _settings;
+        await OpsGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => SnapshotReader.RunCommand(settings, _store, command)).ConfigureAwait(false);
+        }
+        finally { OpsGate.Release(); }
+    }
+
     /// <summary>
     /// Adds or removes one operator IP on the server and answers with the new list. The IP is
     /// validated here first because the command string is built from it; the server validates it
@@ -178,17 +235,9 @@ public sealed class GatewayManager
         if (!IsValidOperatorIp(ip))
             return ($"'{ip}' is not an IPv4 address.", null);
 
-        var settings = _settings;
         try
         {
-            await OpsGate.WaitAsync().ConfigureAwait(false);
-            string answer;
-            try
-            {
-                answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops {action} {ip}"))
-                    .ConfigureAwait(false);
-            }
-            finally { OpsGate.Release(); }
+            var answer = await RunSettingsCommandAsync($"ops {action} {ip}");
             var (error, list, _) = ParseOpsAnswer(answer);
             if (error != null) return (error, null);
             // An answer that names no list at all is not the server saying the list is empty, so the
@@ -218,17 +267,9 @@ public sealed class GatewayManager
         if (!IsValidSharedMax(n))
             return ("the shared count must stay between 1 and 64.", null);
 
-        var settings = _settings;
         try
         {
-            await OpsGate.WaitAsync().ConfigureAwait(false);
-            string answer;
-            try
-            {
-                answer = await Task.Run(() => SnapshotReader.RunCommand(settings, _store, $"ops max {n}"))
-                    .ConfigureAwait(false);
-            }
-            finally { OpsGate.Release(); }
+            var answer = await RunSettingsCommandAsync($"ops max {n}");
             var (error, _, shared) = ParseOpsAnswer(answer);
             if (error != null) return (error, null);
             if (shared == null) return ("the answer did not carry the new shared cap.", null);
@@ -254,6 +295,236 @@ public sealed class GatewayManager
             .Select(q => q.Name.StartsWith("gateway_shared") ? q with { Limit = n } : q)
             .ToList();
 
+    // --- the strata engine: the launch flags of the text model, kept in the server's wrapper script ---
+
+    // The server's whitelist, mirrored here so a bad value never opens an SSH session just to be
+    // refused there. The server validates every value again and its answer is the one that counts.
+    private static readonly System.Text.RegularExpressions.Regex StrataContextValue =
+        new(@"^(32k|64k|128k|256k|\d{1,7})$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex StrataGpuValue =
+        new(@"^\d{1,2}(,\d{1,2})*$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static bool IsValidStrataKey(string key) =>
+        key is "context" or "parallel" or "kv" or "vision" or "thinking" or "kv-resident" or "gpu";
+
+    public static bool IsValidStrataValue(string key, string value) => key switch
+    {
+        "context" => StrataContextValue.IsMatch(value),
+        "parallel" => int.TryParse(value, out var n) && n is >= 1 and <= 32,
+        "kv" => value is "int8" or "q4_0" or "k8v4" or "fp16",
+        "vision" => value is "off" or "on" or "gpu" or "cpu",
+        "thinking" => value is "on" or "off",
+        "kv-resident" => int.TryParse(value, out var n) && n is >= 1 and <= 1048576,
+        "gpu" => StrataGpuValue.IsMatch(value),
+        _ => false,
+    };
+
+    /// <summary>Reads the strata service state and the launch flags the page edits.</summary>
+    public async Task<(string? Error, StrataInfo? Info)> GetStrataAsync()
+    {
+        try { return ParseStrataAnswer(await RunSettingsCommandAsync("strata show")); }
+        catch (Exception ex) { return (ex.Message, null); }
+    }
+
+    /// <summary>
+    /// Changes one strata launch flag. The value is checked against the server's whitelist first -
+    /// the command string is built from it, and a whitelisted value only holds characters that are
+    /// safe to send unquoted - and the server validates it again. Nothing is restarted here: the
+    /// answer says whether the change needs a restart, and the page asks before doing one.
+    /// </summary>
+    public async Task<(string? Error, StrataFlags? Flags, bool NeedsRestart, string? Note)> SetStrataAsync(string key, string value)
+    {
+        key = (key ?? string.Empty).Trim().ToLowerInvariant();
+        value = (value ?? string.Empty).Trim();
+        if (!IsValidStrataKey(key))
+            return ($"'{key}' is not a strata setting.", null, false, null);
+        if (!IsValidStrataValue(key, value))
+            return ($"'{value}' is not a value the strata engine takes for {key}.", null, false, null);
+
+        try { return ParseStrataSetAnswer(await RunSettingsCommandAsync($"strata set {key} {value}")); }
+        catch (Exception ex) { return (ex.Message, null, false, null); }
+    }
+
+    /// <summary>
+    /// Restarts the strata service so a changed flag takes effect. Only works while the service is
+    /// active, and chat is down while the model loads - the page confirms before pressing this.
+    /// </summary>
+    public async Task<(string? Error, bool Restarting, string? Note)> RestartStrataAsync()
+    {
+        try { return ParseStrataRestartAnswer(await RunSettingsCommandAsync("strata restart")); }
+        catch (Exception ex) { return (ex.Message, false, null); }
+    }
+
+    /// <summary>Reads the service state and the engine's own health report, for polling after a restart.</summary>
+    public async Task<(string? Error, StrataStatus? Status)> GetStrataStatusAsync()
+    {
+        try { return ParseStrataStatusAnswer(await RunSettingsCommandAsync("strata status")); }
+        catch (Exception ex) { return (ex.Message, null); }
+    }
+
+    // --- the image service: its unit is rendered whole on this PC and applied with a hash check ---
+
+    /// <summary>Reads the image service state, the settings parsed out of its unit, and the model files on the server.</summary>
+    public async Task<(string? Error, ImageGenInfo? Info)> GetImageGenAsync()
+    {
+        try { return ParseImageGenAnswer(await RunSettingsCommandAsync("imagegen show")); }
+        catch (Exception ex) { return (ex.Message, null); }
+    }
+
+    /// <summary>
+    /// Writes a new image service unit and applies it. The settings are validated here first, the
+    /// unit is rendered whole on this PC, and it travels as base64 with its SHA-256: the server
+    /// checks the hash, sanity-checks the unit, backs the old one up, and restores it if the service
+    /// does not come up. Restarting the image service never interrupts chat.
+    /// </summary>
+    public async Task<(string? Error, ImageGenApply? Result)> ApplyImageGenAsync(ImageGenSettings requested)
+    {
+        var problems = requested.Validate();
+        if (problems.Count > 0) return (string.Join("; ", problems), null);
+
+        string unit;
+        try { unit = ImageGenUnit.Render(requested); }
+        catch (Exception ex) { return (ex.Message, null); }
+
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes(unit);
+        var command = $"imagegen apply {Convert.ToBase64String(bytes)} {Convert.ToHexStringLower(SHA256.HashData(bytes))}";
+        try { return ParseImageGenApplyAnswer(await RunSettingsCommandAsync(command)); }
+        catch (Exception ex) { return (ex.Message, null); }
+    }
+
+    // --- what the settings commands answer ---
+
+    /// <summary>The server's refusal reason when the answer says ok:false, or null when the command went through.</summary>
+    private static string? Refusal(System.Text.Json.JsonElement root)
+    {
+        if (root.TryGetProperty("ok", out var ok) && ok.ValueKind == System.Text.Json.JsonValueKind.False)
+        {
+            var why = root.TryGetProperty("error", out var e) ? e.GetString() : null;
+            return string.IsNullOrWhiteSpace(why) ? "the server refused the command." : why;
+        }
+        return null;
+    }
+
+    /// <summary>The honest line for an answer that is not the expected JSON object: the first thing the server printed, trimmed.</summary>
+    private static string NotJson(string answer)
+    {
+        var first = answer.Trim().Split('\n').FirstOrDefault() ?? "";
+        if (first.Length > 120) first = first[..120] + "…";
+        return $"the gateway command answered something that is not its expected JSON: {first}";
+    }
+
+    private static void RequireObject(System.Text.Json.JsonElement root)
+    {
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+            throw new System.Text.Json.JsonException("the answer is not a JSON object");
+    }
+
+    private static string? Text(System.Text.Json.JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String ? el.GetString() : null;
+
+    private static bool Flag(System.Text.Json.JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.True;
+
+    private static int Count(System.Text.Json.JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : 0;
+
+    private static StrataFlags? ReadFlags(System.Text.Json.JsonElement root)
+    {
+        if (!root.TryGetProperty("flags", out var f) || f.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        return new StrataFlags(
+            Text(f, "context") ?? "", Text(f, "parallel") ?? "", Text(f, "kv") ?? "", Text(f, "vision") ?? "",
+            Text(f, "thinking") ?? "", Text(f, "kv-resident") ?? "", Text(f, "gpu") ?? "");
+    }
+
+    public static (string? Error, StrataInfo? Info) ParseStrataAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, null);
+            var flags = ReadFlags(doc.RootElement);
+            if (flags == null) return ("the strata answer did not carry its flags.", null);
+            return (null, new StrataInfo(Text(doc.RootElement, "service") ?? "", flags));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), null); }
+    }
+
+    public static (string? Error, StrataFlags? Flags, bool NeedsRestart, string? Note) ParseStrataSetAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, null, false, null);
+            return (null, ReadFlags(doc.RootElement), Flag(doc.RootElement, "needsRestart"), Text(doc.RootElement, "note"));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), null, false, null); }
+    }
+
+    public static (string? Error, bool Restarting, string? Note) ParseStrataRestartAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, false, null);
+            return (null, Flag(doc.RootElement, "restarting"), Text(doc.RootElement, "note"));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), false, null); }
+    }
+
+    public static (string? Error, StrataStatus? Status) ParseStrataStatusAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, null);
+            return (null, new StrataStatus(
+                Text(doc.RootElement, "service") ?? "", Flag(doc.RootElement, "loaded"), Count(doc.RootElement, "running"),
+                Text(doc.RootElement, "state") ?? "", Count(doc.RootElement, "busySlots")));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), null); }
+    }
+
+    public static (string? Error, ImageGenInfo? Info) ParseImageGenAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, null);
+            var root = doc.RootElement;
+            var models = root.TryGetProperty("models", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? m.EnumerateArray().Select(x => x.GetString() ?? "").Where(s => s.Length > 0).ToList()
+                : new List<string>();
+            var unit = Text(root, "unit");
+            return (null, new ImageGenInfo(Text(root, "service") ?? "", unit == null ? null : ImageGenUnit.Parse(unit), models));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), null); }
+    }
+
+    public static (string? Error, ImageGenApply? Result) ParseImageGenApplyAnswer(string answer)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(answer);
+            RequireObject(doc.RootElement);
+            var refusal = Refusal(doc.RootElement);
+            if (refusal != null) return (refusal, null);
+            return (null, new ImageGenApply(Text(doc.RootElement, "service") ?? "", Flag(doc.RootElement, "portUp"), Text(doc.RootElement, "note")));
+        }
+        catch (System.Text.Json.JsonException) { return (NotJson(answer), null); }
+    }
+
     /// <summary>Parses an ops answer, or says honestly that the server printed something else.</summary>
     public static (string? Error, List<string>? Operators, int? SharedMax) ParseOpsAnswer(string answer)
     {
@@ -263,9 +534,7 @@ public sealed class GatewayManager
         }
         catch (System.Text.Json.JsonException)
         {
-            var first = answer.Trim().Split('\n').FirstOrDefault() ?? "";
-            if (first.Length > 120) first = first[..120] + "…";
-            return ($"the gateway command answered something that is not its expected JSON: {first}", null, null);
+            return (NotJson(answer), null, null);
         }
     }
 
