@@ -260,8 +260,9 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .panel-row .segmented-item { min-height: 24px; padding: 0 10px; }
 .panel-group { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--font-xs); font-weight: 600; color: var(--text-secondary); }
 .panel-list { display: flex; flex-direction: column; }
-.panel-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; }
-.panel-item + .panel-item { border-top: 1px solid var(--border); }
+.panel-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px; }
+.panel-item + .panel-item { margin-top: 6px; }
+.panel > .panel-item + .panel-item { margin-top: -4px; }
 .panel-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-item-icons { display: inline-flex; gap: 4px; color: var(--text-secondary); }
 .panel-item-icons svg { width: 15px; height: 15px; }
@@ -283,6 +284,21 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 /* One-line items inside a panel, in as many columns as fit; `one` keeps a single column. */
 .lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 20px; }
 .lines.one { grid-template-columns: minmax(0, 1fr); }
+/* Items that say more than one thing are cards, not rows between lines: `cards` on a list, or one of these on its own. */
+.item-card, .panel-item, .usage-short, .flow-result, .file-step, .release-note, .lines.cards > .line { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); }
+.item-card { padding: 6px 10px; }
+.lines.cards { gap: 8px; }
+.lines.cards > .line { margin: 0; padding: 8px 12px; }
+.lines.cards > .line:hover { border-color: var(--control-border-hover); }
+.lines.cards > .line.selected { border-color: var(--accent); background: var(--accent-soft); }
+/* An icon with a word or two, and an icon that says it alone. */
+.fact { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--font-sm); }
+.fact svg, .sign svg { flex: none; width: 14px; height: 14px; }
+.sign { display: inline-flex; flex: none; color: var(--text-secondary); }
+.sign.green { color: var(--success); }
+.sign.blue { color: var(--accent); }
+.sign.amber { color: var(--warning); }
+.sign.red { color: var(--danger); }
 .link-line { color: inherit; text-decoration: none; }
 .line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; margin: 0 -8px; padding: 4px 8px; border-radius: var(--radius); }
 .line:hover { background: var(--row-hover); }
@@ -326,7 +342,7 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .usage-status.ok { color: var(--success); }
 .usage-status.warn { color: var(--warning); }
 .usage-status.danger { color: var(--danger); }
-.usage-short + .usage-short { padding-top: 10px; border-top: 1px solid var(--border); }
+.usage-short { padding: 8px 12px; }
 .usage-result { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .usage-num { width: 64px; text-align: center; }
 /* An hour or a minute: not typed, but stepped with the wheel or the arrows, so it does not look disabled. */
@@ -1351,8 +1367,8 @@ button.doc-tab { display: block; padding-right: 10px; font-size: 13px; }
 .flow-branch-label { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--text-secondary); font-size: 12px; }
 .flow-branch-label svg { width: 14px; height: 14px; }
 .flow-branch-body { display: flex; flex-direction: column; gap: 8px; }
-.flow-result { padding: 8px 0; }
-.flow-result + .flow-result { border-top: 1px solid var(--border); }
+.flow-result { padding: 8px 12px; }
+.flow-result + .flow-result { margin-top: 6px; }
 summary.flow-result-head { cursor: pointer; list-style: none; }
 summary.flow-result-head::-webkit-details-marker { display: none; }
 .flow-result-head { display: flex; align-items: center; gap: 8px; }
@@ -1379,7 +1395,9 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .file-route { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .file-route > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-step { padding-bottom: 8px; }
-.file-step + .file-step { border-top: 1px solid var(--border); }
+.file-step + .file-step { margin-top: 6px; }
+.file-step > .panel-item { border: 0; background: none; }
+.file-step > :not(.panel-item) { margin-left: 12px; margin-right: 12px; }
 .file-now { overflow-wrap: anywhere; }
 
 /* --- AI gateway --- a live read of the model gateway, watched while work runs. */

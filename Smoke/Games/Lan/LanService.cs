@@ -29,11 +29,12 @@ public sealed class LanService
     private readonly PeerIdentity profile;
     private readonly GameStore store;
     private readonly PeerRegistry registry;
+    private readonly IGameAlerts alerts;
     private readonly ILogger<LanService> logger;
 
-    public LanService(IPeerClient client, StateSignal signal, PeerIdentity profile, GameStore store, PeerRegistry registry, ILogger<LanService> logger)
+    public LanService(IPeerClient client, StateSignal signal, PeerIdentity profile, GameStore store, PeerRegistry registry, IGameAlerts alerts, ILogger<LanService> logger)
     {
-        (this.client, this.signal, this.profile, this.store, this.registry, this.logger) = (client, signal, profile, store, registry, logger);
+        (this.client, this.signal, this.profile, this.store, this.registry, this.alerts, this.logger) = (client, signal, profile, store, registry, alerts, logger);
         if (store.Load<SavedGames>(StoreName) is not { } saved) return;
         foreach (var game in saved.Games)
         {
@@ -44,7 +45,10 @@ public sealed class LanService
     }
 
     private static readonly TimeSpan PeerLifetime = TimeSpan.FromSeconds(8);
-    private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromSeconds(60);
+    // Long enough to notice a notification, open the game and answer.
+    private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(5);
+    // A peer that challenges and withdraws over and over does not get a notification for each.
+    private static readonly TimeSpan ChallengeAlertInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ContactLostAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StartGrace = TimeSpan.FromSeconds(10);
@@ -71,7 +75,9 @@ public sealed class LanService
     private readonly List<PeerGame> _games = [];
     private Outgoing? _outgoing;
     private PeerGame? _current;
-    private int _browsers;
+    // The open game pages by connection: whether the player is looking at the page, and at which network game.
+    private readonly Dictionary<string, (bool Active, Guid? Game)> _pages = [];
+    private readonly Dictionary<Guid, DateTime> _challengeAlerts = [];
 
     /// <summary>The peers this Smoke has heard from. The lobby is drawn from here, so a peer that has gone quiet is not offered.</summary>
     public PeerRegistry Peers => registry;
@@ -84,9 +90,10 @@ public sealed class LanService
         lock (_lock) return AnnounceLocked(goodbye);
     }
 
+    /// <summary>Available without a game page open too: a challenge then arrives as a notification.</summary>
     private Announcement AnnounceLocked(bool goodbye = false) =>
         new(Protocol.App, Protocol.Version, Id, profile.Name, PeerServer.Port,
-            goodbye ? PeerStatus.Offline : IsPlaying ? PeerStatus.Playing : _browsers > 0 ? PeerStatus.Available : PeerStatus.Away);
+            goodbye ? PeerStatus.Offline : IsPlaying ? PeerStatus.Playing : PeerStatus.Available);
 
     /// <summary>A game whose opponent is offline waits in the background and doesn't stand in the way of another.</summary>
     private bool IsPlaying => _current is { Result: null } game && !IsOffline(game);
@@ -120,8 +127,46 @@ public sealed class LanService
         }
     }
 
-    public void BrowserConnected() { lock (_lock) _browsers++; Changed(); }
-    public void BrowserDisconnected() { lock (_lock) _browsers--; Changed(); }
+    /// <summary>A game page opened. It counts as looked at once it says so with <see cref="PageLookedAt"/>.</summary>
+    public void PageOpened(string connection) { lock (_lock) _pages[connection] = default; signal.Notify(); }
+    public void PageClosed(string connection) { lock (_lock) _pages.Remove(connection); }
+
+    /// <param name="active">Whether the page is visible and has the focus.</param>
+    /// <param name="game">The network game on its board, if any.</param>
+    public void PageLookedAt(string connection, bool active, Guid? game)
+    {
+        // A late message of a page that is gone must not bring it back.
+        lock (_lock) if (_pages.ContainsKey(connection)) _pages[connection] = (active, game);
+    }
+
+    // ---- Notifications ---------------------------------------------------------------------------------
+
+    private sealed record Alert(string Title, string Body, string Route);
+
+    private bool IsLookedAt(PeerGame game) => _pages.Values.Any(p => p.Active && p.Game == game.Id);
+
+    /// <summary>The page of a game. Its lobby opens the network game that the link names.</summary>
+    private static string RouteOf(PeerGame game) => $"/{game.Kind}?game={game.Id}";
+
+    /// <summary>Called outside the lock: a notification is written to disk.</summary>
+    private void Show(Alert? alert)
+    {
+        if (alert is not null) alerts.Show(alert.Title, alert.Body, alert.Route);
+    }
+
+    /// <summary>
+    /// Takes in what the opponent sent, under the lock. The alert is set when that made it the player's turn in a game
+    /// they are not looking at; the same turn never gives a second one.
+    /// </summary>
+    private bool MergeLocked(PeerGame game, GameSync sync, out bool changed, out Alert? alert)
+    {
+        var wasMyTurn = game.MyTurn;
+        var merged = game.Merge(sync, out changed);
+        alert = merged && !wasMyTurn && game.MyTurn && !game.Closed && !IsLookedAt(game)
+            ? new Alert($"Your turn in {GameKind.NameOf(game.Kind)}", $"{game.OpponentName} is waiting for you.", RouteOf(game))
+            : null;
+        return merged;
+    }
 
     // ---- Discovery -------------------------------------------------------------------------------------
 
@@ -358,20 +403,31 @@ public sealed class LanService
         if (request.From is not { } sender || request.GameId == Guid.Empty || request.Token is not { Length: >= 16 and <= 64 }
             || request.ChallengerColor is not ("white" or "black") || !GameKind.IsKnown(request.Game) || sender.App != Protocol.App || sender.Version != Protocol.Version
             || sender.Id == Id || sender.Port is < 1 or > 65535) return HttpStatusCode.BadRequest;
+        Alert? alert = null;
         lock (_lock)
         {
-            if (IsPlaying || _browsers == 0) return HttpStatusCode.Conflict;
+            if (IsPlaying) return HttpStatusCode.Conflict;
             foreach (var old in _incoming.Values.Where(i => i.Request.From.Id == sender.Id).ToList()) _incoming.Remove(old.Request.GameId);
             if (_incoming.Count >= MaxIncoming) return HttpStatusCode.Conflict;
             request = request with { From = sender with { Name = Protocol.CleanName(sender.Name) } };
-            _incoming[request.GameId] = new Incoming(request, from, DateTime.UtcNow + ChallengeLifetime);
+            var now = DateTime.UtcNow;
+            _incoming[request.GameId] = new Incoming(request, from, now + ChallengeLifetime);
+            // Every game page shows the challenge, so one that is looked at is enough.
+            if (!_pages.Values.Any(p => p.Active) && !(_challengeAlerts.TryGetValue(sender.Id, out var last) && now - last < ChallengeAlertInterval))
+            {
+                foreach (var old in _challengeAlerts.Where(a => now - a.Value >= ChallengeAlertInterval).ToList()) _challengeAlerts.Remove(old.Key);
+                _challengeAlerts[sender.Id] = now;
+                alert = new Alert($"{request.From.Name} challenges you", $"A game of {GameKind.NameOf(request.Game)}. Click to answer.", $"/{request.Game}");
+            }
         }
         signal.Notify();
+        Show(alert);
         return HttpStatusCode.OK;
     }
 
     public HttpStatusCode OnReply(ChallengeReply reply)
     {
+        Alert? alert = null;
         lock (_lock)
         {
             if (_outgoing is not { } outgoing || outgoing.Request.GameId != reply.GameId || !SameToken(outgoing.Request.Token, reply.Token))
@@ -379,9 +435,17 @@ public sealed class LanService
             _outgoing = null;
             if (!reply.Accepted) signal.Notice($"{outgoing.PeerName} declined your challenge.");
             else if (IsPlaying) return HttpStatusCode.Conflict;
-            else StartGame(PeerGame.Create(outgoing.Request.Game, reply.GameId, reply.Token, outgoing.Request.ChallengerColor == "white", outgoing.PeerId, outgoing.PeerName, outgoing.Address));
+            else
+            {
+                var game = PeerGame.Create(outgoing.Request.Game, reply.GameId, reply.Token, outgoing.Request.ChallengerColor == "white", outgoing.PeerId, outgoing.PeerName, outgoing.Address);
+                StartGame(game);
+                // A page that is looked at opens the game by itself.
+                if (!_pages.Values.Any(p => p.Active))
+                    alert = new Alert($"{game.OpponentName} accepted your challenge", $"{GameKind.NameOf(game.Kind)}{(game.MyTurn ? ": it is your turn." : " has started.")}", RouteOf(game));
+            }
         }
         Changed();
+        Show(alert);
         return HttpStatusCode.OK;
     }
 
@@ -401,17 +465,19 @@ public sealed class LanService
     {
         GameSync reply;
         bool changed;
+        Alert? alert;
         lock (_lock)
         {
             var game = _games.Find(g => g.Id == sync.GameId);
             if (game is null || !SameToken(game.Token, sync.Token)) return (HttpStatusCode.NotFound, null);
-            if (!game.Merge(sync, out changed)) return (HttpStatusCode.Conflict, null);
+            if (!MergeLocked(game, sync, out changed, out alert)) return (HttpStatusCode.Conflict, null);
             if (changed) Save();
             changed |= IsOffline(game);
             game.LastContact = DateTime.UtcNow;
             reply = game.ToSync();
         }
         if (changed) Changed();
+        Show(alert);
         return (HttpStatusCode.OK, reply);
     }
 
@@ -467,6 +533,7 @@ public sealed class LanService
     {
         var response = await client.SyncAsync(address, sync);
         bool again = false, changed = false, identify;
+        Alert? alert = null;
         lock (_lock)
         {
             game.Syncing = false;
@@ -476,7 +543,7 @@ public sealed class LanService
             var known = _peers.TryGetValue(game.OpponentId, out var opponent) && opponent.Address == address;
             var gone = response.StatusCode == HttpStatusCode.NotFound && !starting && known;
             identify = response.StatusCode == HttpStatusCode.NotFound && !known;
-            if (response is { Ok: true, Body: not null } && game.Merge(response.Body, out changed))
+            if (response is { Ok: true, Body: not null } && MergeLocked(game, response.Body, out changed, out alert))
             {
                 changed |= IsOffline(game);
                 game.LastContact = DateTime.UtcNow;
@@ -495,6 +562,7 @@ public sealed class LanService
             }
         }
         if (changed) Changed();
+        Show(alert);
         if (again) SyncGames();
         if (identify) await HelloAsync(address);
     }

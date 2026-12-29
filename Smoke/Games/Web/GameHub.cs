@@ -12,8 +12,11 @@ namespace Smoke.Games.Web;
 /// <summary>What the local browser can do. Methods that can fail return a message to show, or null on success.</summary>
 public sealed class GameHub(LanService lan, SoloService solo, SoloBattleService battle, SoloFourService four) : Hub
 {
-    public override Task OnConnectedAsync() { lan.BrowserConnected(); return Task.CompletedTask; }
-    public override Task OnDisconnectedAsync(Exception? exception) { lan.BrowserDisconnected(); return Task.CompletedTask; }
+    public override Task OnConnectedAsync() { lan.PageOpened(Context.ConnectionId); return Task.CompletedTask; }
+    public override Task OnDisconnectedAsync(Exception? exception) { lan.PageClosed(Context.ConnectionId); return Task.CompletedTask; }
+
+    /// <summary>Whether the player is looking at this page, and at which network game. Without it they are told by a notification.</summary>
+    public void LookedAt(bool active, Guid? game) => lan.PageLookedAt(Context.ConnectionId, active, game);
 
     public void Rename(string name) => lan.Rename(name);
     public Task<string?> AddPeer(string address) => lan.AddPeerAsync(address);

@@ -2,6 +2,7 @@
 
 /* Release notes in the Updates panel: one block per published release, newest first. */
 .release-toggle { align-self: flex-start; margin-left: -10px; }
-.release-note { padding-top: 10px; border-top: 1px solid var(--border); }
+.release-note { padding: 10px 12px; }
+.release-note + .release-note { margin-top: 8px; }
 .release-note-head { display: flex; gap: 10px; align-items: baseline; }
 .release-note-body { white-space: pre-wrap; margin-top: 6px; font-size: var(--font-sm); }

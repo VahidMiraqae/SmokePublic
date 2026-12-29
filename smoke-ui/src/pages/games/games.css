@@ -78,13 +78,23 @@
 .gm-page .gm-current { background: var(--accent); color: #fff; }
 .gm-page .gm-steps button { flex: 1; }
 
+/* The size the player chose with the handle in the corner of a board. It may be higher than the window, never wider than the room. */
+.gm-page .gm-table, .gm-page .gm-four, .gm-page .gm-field, .gm-page .gm-sea { position: relative; }
+.gm-page .gm-table.gm-sized, .gm-page .gm-four.gm-sized, .gm-page .gm-field.gm-sized, .gm-page .gm-placing.gm-sized { width: min(var(--gm-size), var(--gm-room)); }
+.gm-page .gm-seas.gm-sized:not(.gm-placing) { flex: none; width: min(calc(2 * var(--gm-size) + 20px), var(--gm-room)); justify-items: center; }
+.gm-page .gm-seas.gm-sized .gm-sea { width: min(var(--gm-size), 100%); }
+.gm-page .gm-grip { position: absolute; right: -19px; bottom: -19px; z-index: 3; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; border-radius: 4px; }
+.gm-page .gm-grip::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 12px; height: 12px; border: solid var(--text-secondary); border-width: 0 3px 3px 0; border-bottom-right-radius: 3px; }
+.gm-page .gm-grip:hover::after, .gm-page .gm-grip:active::after { border-color: var(--accent); }
+.gm-page .gm-grip:focus-visible { outline: 2px solid var(--accent); }
+
 /* --- Minesweeper --- */
-.gm-page .gm-field { flex: none; width: min(calc((100vh - 8rem) * var(--ratio)), var(--gm-room), var(--most)); overflow-x: auto; }
+.gm-page .gm-field { flex: none; width: min(calc((100vh - 8rem) * var(--ratio)), var(--gm-room), var(--most)); }
+.gm-page .gm-scroll { overflow-x: auto; }
 .gm-page .gm-mines { display: block; margin-left: auto; border-radius: var(--radius); cursor: pointer; }
 .gm-page .gm-standings { list-style: none; font-variant-numeric: tabular-nums; }
-.gm-page .gm-standing { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; margin: 0 -8px; padding: 10px 8px; }
-.gm-page .gm-standing + .gm-standing { border-top: 1px solid var(--border); }
-.gm-page .gm-standing.gm-self { border-radius: var(--radius); }
+.gm-page .gm-standing { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); }
+.gm-page .gm-standing + .gm-standing { margin-top: 6px; }
 .gm-page .gm-standing.gm-self { background: var(--accent-soft); }
 .gm-page .gm-standing.gm-out { opacity: 0.6; }
 .gm-page .gm-standing strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -192,7 +202,7 @@
 
 @container (max-width: 760px) {
   .gm-page .gm-game { --gm-room: 100cqw; flex-direction: column; align-items: center; }
-  .gm-page .gm-seas { flex: none; width: 100%; }
+  .gm-page .gm-seas:not(.gm-sized) { flex: none; width: 100%; }
   .gm-page .gm-side { width: 100%; max-width: 34rem; }
   .gm-page .gm-moves { max-height: 12rem; }
 }

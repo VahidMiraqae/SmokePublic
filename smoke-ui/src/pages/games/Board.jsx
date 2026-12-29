@@ -6,7 +6,8 @@ const INDEXES = Array.from({ length: 64 }, (_, i) => i)
 
 // The chess board: click or drag to move, arrow-free keyboard play still works because the
 // squares are buttons. The rules live in the backend; `legalMoves` only says what may be picked.
-export function Board({ fen, orientation, legalMoves, lastMove, inCheck, onMove }) {
+// `corner` is the handle that resizes the board.
+export function Board({ fen, orientation, legalMoves, lastMove, inCheck, onMove, corner }) {
   const grid = useRef(null)
   const [selected, setSelected] = useState(null)
   const [drag, setDrag] = useState(null)
@@ -111,6 +112,7 @@ export function Board({ fen, orientation, legalMoves, lastMove, inCheck, onMove 
           )
         })}
       </div>
+      {corner}
       {drag?.moved && (
         <div className="gm-ghost" style={{ left: `${drag.x}%`, top: `${drag.y}%` }}>
           <PieceIcon piece={board[INDEXES.find((i) => squareName(i) === drag.from)] ?? 'p'} />

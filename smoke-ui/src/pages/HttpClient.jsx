@@ -112,7 +112,7 @@ export default function HttpClient() {
         <div className="duo three">
           <section className="pane" aria-label="Saved requests">
             <div className="pane-head"><h2>Saved<span className="panel-count">{saved.length || ''}</span></h2></div>
-            <div className="pane-scroll lines one">
+            <div className="pane-scroll lines one cards">
               {saved.length === 0 && <span className="text-secondary">None</span>}
               {saved.map((s) => (
                 <div key={s.id} data-item className={`line clickable${req.id === s.id ? ' selected' : ''}`} title={s.url} {...clickable(() => open(s))}>

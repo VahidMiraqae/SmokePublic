@@ -1,4 +1,5 @@
 import { GameSide } from './GameSide.jsx'
+import { useBoardSize } from './useBoardSize.jsx'
 
 const COLUMNS = [0, 1, 2, 3, 4, 5, 6]
 const ROWS_FROM_TOP = [5, 4, 3, 2, 1, 0]
@@ -17,6 +18,7 @@ function headline(game) {
 
 export function FourScreen({ game, myName, play, controls }) {
   const { over } = controls
+  const size = useBoardSize('connectfour')
   const mine = game.playsFirst ? 'red' : 'yellow'
   const theirs = game.playsFirst ? 'yellow' : 'red'
 
@@ -34,7 +36,7 @@ export function FourScreen({ game, myName, play, controls }) {
 
   return (
     <div className="gm-game">
-      <div className="gm-four">
+      <div ref={size.ref} className={`gm-four${size.sized.className}`} style={size.sized.style}>
         <div className="gm-players">
           {player(myName, mine, game.myTurn)}
           {player(game.opponent, theirs, !game.myTurn)}
@@ -66,6 +68,7 @@ export function FourScreen({ game, myName, play, controls }) {
             )
           })}
         </div>
+        {size.grip}
       </div>
 
       <GameSide headline={headline(game)} warn={game.connectionLost} controls={controls}>

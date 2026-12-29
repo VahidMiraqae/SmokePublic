@@ -3,6 +3,7 @@ import { cellName, LENGTHS, randomFleet, shipFrom, shipStyle } from './fleet.js'
 import { FleetEditor } from './FleetEditor.jsx'
 import { GameSide } from './GameSide.jsx'
 import { Sea } from './Sea.jsx'
+import { useBoardSize } from './useBoardSize.jsx'
 
 function headline(game) {
   const { opponent } = game
@@ -58,6 +59,8 @@ function Afloat({ label, sunk }) {
 export function BattleScreen({ game, play, controls }) {
   const [fleet, setFleet] = useState(randomFleet) // the ships being placed, before the game starts
   const placing = game.phase === 'placing'
+  // One size for every sea. With two seas side by side, the corner of the second moves by what each of them grows.
+  const size = useBoardSize('battleship', { follow: placing ? 2 : 1 })
   const sunk = game.sunkEnemies.map(shipFrom)
   const sunkCells = new Set(sunk.map((s) => s.cell))
   const lost = new Set(game.sunkMine.map((s) => Math.min(...s)))
@@ -69,9 +72,9 @@ export function BattleScreen({ game, play, controls }) {
 
   return (
     <div className="gm-game">
-      <div className={`gm-seas${placing ? ' gm-placing' : ''}`}>
+      <div className={`gm-seas${placing ? ' gm-placing' : ''}${size.sized.className}`} style={size.sized.style}>
         {placing ? (
-          <FleetEditor fleet={fleet} onChange={setFleet} />
+          <FleetEditor fleet={fleet} onChange={setFleet} size={size} />
         ) : (
           <>
             <Sea
@@ -82,7 +85,7 @@ export function BattleScreen({ game, play, controls }) {
               <Ships ships={sunk} className="gm-sunk" />
               <Ships ships={survivors} className="gm-survivor" />
             </Sea>
-            <Sea label="Your waters" shots={game.enemyShots}>
+            <Sea label="Your waters" shots={game.enemyShots} size={size}>
               <Ships ships={(game.myFleet ?? []).filter((s) => !lost.has(s.cell))} />
               <Ships ships={game.sunkMine.map(shipFrom)} className="gm-sunk" />
             </Sea>

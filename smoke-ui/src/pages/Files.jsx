@@ -156,7 +156,7 @@ export default function Files() {
         <div className="duo">
           <section className="pane" aria-label="Plans">
             <div className="pane-head"><h2>Plans<span className="panel-count">{plans.length || ''}</span></h2></div>
-            <div className="pane-scroll lines one">
+            <div className="pane-scroll lines one cards">
               {plans.length === 0 && <span className="text-secondary">None</span>}
               {plans.map((p) => (
                 <div key={p.id} data-item className={`line clickable${p.id === (editing ? editing.id : plan?.id) ? ' selected' : ''}`}

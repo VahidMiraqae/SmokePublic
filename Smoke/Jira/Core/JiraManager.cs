@@ -1390,6 +1390,15 @@ public class JiraManager : IDisposable
     private static string TodayKey() => DateTime.Now.ToString("yyyy-MM-dd");
 
     /// <summary>Builds the full snapshot the web UI renders.</summary>
+    /// <summary>The chip colours the user chose, by the name of a status or a priority.</summary>
+    public (Dictionary<string, string> Status, Dictionary<string, string> Priority) ChipColors()
+    {
+        lock (_lock)
+        {
+            return (new(_settings.StatusColors ?? new(), StringComparer.OrdinalIgnoreCase), new(_settings.PriorityColors ?? new(), StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
     public object GetState()
     {
         lock (_lock)

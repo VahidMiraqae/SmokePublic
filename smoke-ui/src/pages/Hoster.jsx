@@ -229,7 +229,7 @@ export default function Hoster() {
         <div className="duo-frame">
           <div className="duo">
             <section className="pane" aria-label="Hosts">
-              <div className="pane-scroll lines one">
+              <div className="pane-scroll lines one cards">
                 {ports.map((p) => {
                   const status = statusByPort[p.port]
                   return (

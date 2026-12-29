@@ -128,6 +128,7 @@ public sealed partial class WebHost : IAsyncDisposable
         var gamesPeerClient = new Smoke.Games.Lan.SmokePeerClient(peerIdentity);
         builder.Services.AddSingleton(gamesPeerClient);
         builder.Services.AddSingleton<Smoke.Games.Lan.IPeerClient>(gamesPeerClient);
+        builder.Services.AddSingleton<Smoke.Games.Lan.IGameAlerts, Smoke.Games.Lan.GameAlerts>();
         builder.Services.AddSingleton<Smoke.Games.Lan.LanService>();
         builder.Services.AddSingleton(sp => new Smoke.Games.Lan.GamesFeature(
             sp.GetRequiredService<Smoke.Games.Lan.LanService>(), peerRegistry, gamesPeerClient));

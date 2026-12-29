@@ -7,6 +7,9 @@ public static class GameKind
     public const string Chess = "chess", Battleship = "battleship", ConnectFour = "connectfour";
 
     public static bool IsKnown(string? kind) => kind is Chess or Battleship or ConnectFour;
+
+    /// <summary>The name a player reads.</summary>
+    public static string NameOf(string kind) => kind switch { Battleship => "Battleship", ConnectFour => "Connect Four", _ => "Chess" };
 }
 
 /// <summary>A network game on disk. Moves, Mine and Theirs belong to chess; Battle is set for Battleship, Four for Connect Four.</summary>

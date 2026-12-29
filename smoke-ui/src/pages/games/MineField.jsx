@@ -1,11 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useWidth } from '../../lib/useWidth.js'
 import { DIFFICULTIES } from '../../lib/minesweeper.js'
+import { useBoardSize } from './useBoardSize.jsx'
 
 export const capital = (text) => text[0].toUpperCase() + text.slice(1)
 export const MINE_LEVELS = Object.keys(DIFFICULTIES).map((value) => ({ value, label: capital(value) }))
 
-// A square is as large as the room allows, between these sizes in px. A board that does not fit scrolls.
+// A square is as large as the room allows, between these sizes in px, or as the player chose. A board that does not fit scrolls.
 const MIN_CELL = 20
 const MAX_CELL = 72
 
@@ -62,7 +63,8 @@ function drawBoard(canvas, board, { rows, cols }, CELL) {
 export function MineField({ board, cfg, onReveal, onFlag }) {
   const canvas = useRef(null)
   const [frame, width] = useWidth()
-  const CELL = Math.min(MAX_CELL, Math.max(MIN_CELL, Math.floor(width / cfg.cols)))
+  const size = useBoardSize(`minesweeper-${cfg.cols}x${cfg.rows}`, { min: cfg.cols * MIN_CELL })
+  const CELL = Math.min(size.sized.style ? Infinity : MAX_CELL, Math.max(MIN_CELL, Math.floor(width / cfg.cols)))
   // A canvas does not follow the theme by itself.
   const [theme, redraw] = useReducer((n) => n + 1, 0)
   useEffect(() => {
@@ -83,8 +85,11 @@ export function MineField({ board, cfg, onReveal, onFlag }) {
   }
 
   return (
-    <div ref={frame} className="gm-field" style={{ '--ratio': cfg.cols / cfg.rows, '--most': `${cfg.cols * MAX_CELL}px` }}>
-      <canvas ref={canvas} className="gm-mines" onMouseDown={onMouseDown} onContextMenu={(e) => e.preventDefault()} />
+    <div ref={size.ref} className={`gm-field${size.sized.className}`} style={{ '--ratio': cfg.cols / cfg.rows, '--most': `${cfg.cols * MAX_CELL}px`, ...size.sized.style }}>
+      <div ref={frame} className="gm-scroll">
+        <canvas ref={canvas} className="gm-mines" onMouseDown={onMouseDown} onContextMenu={(e) => e.preventDefault()} />
+      </div>
+      {size.grip}
     </div>
   )
 }

@@ -11,13 +11,13 @@ import { PlayerRow } from './PlayerRow.jsx'
 // What every game shows before a network game: the players nearby and yourself. A game puts its own list (games, races)
 // in front of them.
 
-const STATUS = { available: 'Ready to play', playing: 'In a game', away: 'Not on a game page' }
+const STATUS = { available: 'Ready to play', playing: 'In a game', away: 'Not ready' }
 
 // The players on the network. `choice` is what a challenge needs to know, `detail` may say something else about a player
 // than their status, and `action` draws the button of a player.
 export function Players({ state, choice, detail, action }) {
   return (
-    <Panel title={<>Players{state.peers.length > 0 && <span className="panel-count">{state.peers.length}</span>}</>} info="Anyone on this network who runs Smoke.">
+    <Panel title={<>Players{state.peers.length > 0 && <span className="panel-count">{state.peers.length}</span>}</>} info="Anyone on this network who runs Smoke. They need no game page open: a challenge reaches them as a notification. An older Smoke is only ready while it shows a game.">
       <ErrorText message={state.discoveryError} />
       {choice && <PanelRow label={choice.label}><Segmented label={choice.label} options={choice.options} value={choice.value} onChange={choice.onChange} /></PanelRow>}
       {state.peers.length === 0

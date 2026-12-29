@@ -11,6 +11,7 @@ export function useGamesServer() {
   const [error, setError] = useState('')
   const connection = useRef(null)
   const lastNotice = useRef(null)
+  const [board, setBoard] = useState(null) // id of the network game on the page's board
 
   useEffect(() => {
     const hub = new HubConnectionBuilder()
@@ -54,6 +55,23 @@ export function useGamesServer() {
     }
   }, [])
 
+  // Smoke notifies the player of a challenge or a turn when they are not looking at it, so it is told when they are.
+  useEffect(() => {
+    if (!connected) return
+    let last = null
+    const tell = () => {
+      const active = document.visibilityState === 'visible' && document.hasFocus()
+      const hub = connection.current
+      if (active === last || hub?.state !== HubConnectionState.Connected) return
+      last = active
+      hub.invoke('LookedAt', active, board).catch(() => {})
+    }
+    tell()
+    const events = [[document, 'visibilitychange'], [window, 'focus'], [window, 'blur']]
+    events.forEach(([target, name]) => target.addEventListener(name, tell))
+    return () => events.forEach(([target, name]) => target.removeEventListener(name, tell))
+  }, [connected, board])
+
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => setMessage(null), 6000)
@@ -74,5 +92,5 @@ export function useGamesServer() {
     }
   }, [])
 
-  return { state, connected, error, message, dismiss: () => setMessage(null), call }
+  return { state, connected, error, message, dismiss: () => setMessage(null), call, setBoard }
 }

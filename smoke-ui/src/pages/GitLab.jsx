@@ -30,7 +30,7 @@ function MergeRequests({ title, total, items, query }) {
   return (
     <Panel title={<>{title}<span className="panel-count">{q ? `${shown.length} of ${total}` : total}</span></>}>
       {shown.length === 0 && <span className="text-secondary">{items.length === 0 ? 'None' : 'No matches'}</span>}
-      <div className="lines one">{shown.map((mr) => <MergeRequest key={mr.id} mr={mr} />)}</div>
+      <div className="lines one cards">{shown.map((mr) => <MergeRequest key={mr.id} mr={mr} />)}</div>
     </Panel>
   )
 }

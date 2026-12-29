@@ -4,6 +4,7 @@ import { Board } from './Board.jsx'
 import { captured } from './chess.js'
 import { GameSide } from './GameSide.jsx'
 import { PieceIcon } from './PieceIcon.jsx'
+import { useBoardSize } from './useBoardSize.jsx'
 
 const other = (color) => (color === 'white' ? 'black' : 'white')
 
@@ -23,6 +24,7 @@ export function ChessScreen({ game, network, myName, play, controls }) {
   // null follows the live position; a number looks back at the position after that many moves.
   const [viewed, setViewed] = useState(null)
   const list = useRef(null)
+  const size = useBoardSize('chess')
   const latest = game.moves.length
   const ply = Math.min(viewed ?? latest, latest)
   const live = ply === latest
@@ -69,7 +71,7 @@ export function ChessScreen({ game, network, myName, play, controls }) {
 
   return (
     <div className="gm-game">
-      <div className="gm-table">
+      <div ref={size.ref} className={`gm-table${size.sized.className}`} style={size.sized.style}>
         {plate(other(game.myColor), game.opponent)}
         <Board
           key={game.id}
@@ -79,6 +81,7 @@ export function ChessScreen({ game, network, myName, play, controls }) {
           lastMove={game.moves[ply - 1]}
           inCheck={/[+#]$/.test(game.san[ply - 1] ?? '')}
           onMove={(uci) => play('Move', uci)}
+          corner={size.grip}
         />
         {plate(game.myColor, myName)}
       </div>

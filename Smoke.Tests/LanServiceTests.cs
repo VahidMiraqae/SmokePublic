@@ -46,6 +46,14 @@ public sealed class LanServiceTests : IDisposable
         }
     }
 
+    /// <summary>The notifications each node would have shown.</summary>
+    private sealed class Alerts : IGameAlerts
+    {
+        public readonly List<(string Title, string Route)> Shown = [];
+        public void Show(string title, string body, string route) => Shown.Add((title, route));
+    }
+
+    private readonly Dictionary<Guid, Alerts> _alerts = [];
     private readonly Wire _wire = new();
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"chess-test-{Guid.NewGuid()}");
     private LanService _a, _b;
@@ -64,10 +72,11 @@ public sealed class LanServiceTests : IDisposable
     private LanService Node(int port, string data, string? identity = null)
     {
         var signal = new StateSignal();
+        var alerts = new Alerts();
         // The id lives beside the games, so wiping a computer's games does not make it a different player.
         var node = new LanService(_wire, signal, new PeerIdentity(Path.Combine(_folder, identity ?? data + "-identity")),
-            new GameStore(signal, new KvFileStore(Path.Combine(_folder, data))), new PeerRegistry(), NullLogger<LanService>.Instance);
-        node.BrowserConnected();
+            new GameStore(signal, new KvFileStore(Path.Combine(_folder, data))), new PeerRegistry(), alerts, NullLogger<LanService>.Instance);
+        _alerts[node.Id] = alerts;
         _wire.Ports[node.Id] = port;
         return _wire.Nodes[port] = node;
     }
@@ -227,6 +236,95 @@ public sealed class LanServiceTests : IDisposable
         File.WriteAllText(file, "{ broken");
         Assert.Empty(Node(1001, "a").Snapshot().Games);
         Assert.NotEmpty(Directory.GetFiles(Path.GetDirectoryName(file)!, "*.corrupt-*"));
+    }
+
+    private List<(string Title, string Route)> Shown(LanService node) => _alerts[node.Id].Shown;
+
+    /// <summary>The player has a game page in front of them, with this game on its board.</summary>
+    private static void Look(LanService node, string? game = null, bool active = true)
+    {
+        node.PageOpened("page");
+        node.PageLookedAt("page", active, game is null ? null : Guid.Parse(game));
+    }
+
+    [Fact]
+    public async Task A_player_without_a_game_page_is_available_and_gets_a_notification()
+    {
+        Assert.Equal("available", _b.Announce().Status);
+        Assert.Null(await _a.ChallengeAsync(_b.Id, "battleship", "white"));
+        var (title, route) = Assert.Single(Shown(_b));
+        Assert.EndsWith("challenges you", title);
+        Assert.Equal("/battleship", route);
+        Assert.Single(_b.Snapshot().Incoming);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task A_challenge_gives_no_notification_to_who_looks_at_a_game_page(bool active, int expected)
+    {
+        Look(_b, active: active);
+        Assert.Null(await _a.ChallengeAsync(_b.Id, "chess", "white"));
+        Assert.Equal(expected, Shown(_b).Count);
+    }
+
+    [Fact]
+    public async Task Challenges_sent_over_and_over_give_one_notification()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Null(await _a.ChallengeAsync(_b.Id, "chess", "white"));
+            await _a.CancelChallengeAsync();
+        }
+        Assert.Single(Shown(_b));
+    }
+
+    [Fact]
+    public async Task The_challenger_hears_that_the_game_started()
+    {
+        await StartGame();
+        var (title, route) = Assert.Single(Shown(_a));
+        Assert.EndsWith("accepted your challenge", title);
+        Assert.Equal($"/chess?game={_a.Snapshot().Game!.Id}", route);
+    }
+
+    [Fact]
+    public async Task Each_turn_gives_one_notification_unless_the_player_looks_at_that_game()
+    {
+        await StartGame();
+        var game = _b.Snapshot().Game!.Id;
+        Shown(_a).Clear();
+        Shown(_b).Clear();
+
+        Assert.Null(_a.Move("e2e4"));
+        _a.Tick();
+        _b.Tick();
+        Assert.Equal([("Your turn in Chess", $"/chess?game={game}")], Shown(_b));
+        Assert.Empty(Shown(_a));
+
+        Look(_a, game);
+        Assert.Null(_b.Move("e7e5"));
+        Assert.Empty(Shown(_a));
+
+        // Another game page does not show this board.
+        Look(_b);
+        Assert.Null(_a.Move("g1f3"));
+        Assert.Equal(2, Shown(_b).Count);
+
+        _a.PageClosed("page");
+        _a.PageLookedAt("page", true, Guid.Parse(game));
+        Assert.Null(_b.Move("b8c6"));
+        Assert.Single(Shown(_a));
+    }
+
+    [Fact]
+    public async Task The_end_of_a_game_is_not_a_turn()
+    {
+        await StartGame();
+        Shown(_b).Clear();
+        Assert.Null(_a.Resign());
+        Assert.NotNull(_b.Snapshot().Game!.Result);
+        Assert.Empty(Shown(_b));
     }
 
     private async Task UntilAsync(Func<bool> condition)

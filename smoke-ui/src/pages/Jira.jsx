@@ -4,6 +4,7 @@ import {
   MoreVertical, Pin, PinOff, ArrowUp, ArrowDown, Copy, GitBranch,
 } from 'lucide-react'
 import { jiraApi } from '../api.js'
+import ColorChip from '../components/ColorChip.jsx'
 import { useToast } from '../components/Toast.jsx'
 import ItemMenu from '../components/ItemMenu.jsx'
 import Loading from '../components/Loading.jsx'
@@ -1042,19 +1043,6 @@ function JiraCell({ col, t, busy, onLogTime, statusColors, priorityColors, view,
       return <td>{raw}</td>
     }
   }
-}
-
-// A tinted chip for status/priority. The colour is a solid hex from the
-// server's palette; the background is the same colour at low alpha so the
-// text stays readable in both themes. Unknown names fall back to neutral gray.
-function ColorChip({ name, colors }) {
-  if (!name) return <span className="text-secondary">—</span>
-  const color = colors?.[name] ?? '#6b7280'
-  return (
-    <span className="jira-chip" style={{ borderColor: color, color }}>
-      {name}
-    </span>
-  )
 }
 
 // Column key to the row field it sorts by. Custom fields sort by their text value.

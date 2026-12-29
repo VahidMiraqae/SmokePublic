@@ -188,7 +188,7 @@ export default function Sessions({ frame }) {
         <div className="duo-frame">
           <div className="duo">
             <section className="pane" aria-label="Runs">
-              <div className="pane-scroll lines one">
+              <div className="pane-scroll lines one cards">
                 {sessions.map((s) => (
                   <div key={s.sessionId} className={`line clickable${selected === s.sessionId ? ' selected' : ''}`} {...clickable(() => open(s.sessionId))}>
                     <span className="row-text">

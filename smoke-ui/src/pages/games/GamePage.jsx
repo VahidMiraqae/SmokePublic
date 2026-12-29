@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import PagePending from '../../components/PagePending.jsx'
 import { GAMES } from './games.js'
 import GameShell from './GameShell.jsx'
@@ -8,7 +9,7 @@ import { useGamesServer } from './useGamesServer.js'
 import { useSounds } from './useSounds.js'
 
 function GameSection({ game, server, sound }) {
-  const { state, call } = server
+  const { state, connected, call, setBoard } = server
   const solo = state[game.solo]
   const lan = state[game.lan]
   const lanId = lan?.id ?? null
@@ -24,6 +25,21 @@ function GameSection({ game, server, sound }) {
     show('multi', lanId !== null)
     if (lanId) setTab('multi')
   }
+
+  const board = tab === 'multi' && open.multi ? lanId : null
+  useEffect(() => setBoard(board), [board, setBoard])
+
+  // A notification links to its game with ?game=<id>.
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('game')
+  useEffect(() => {
+    // The first state may arrive just before the hub takes calls.
+    if (!asked || !connected) return
+    setParams({}, { replace: true })
+    setTab('multi')
+    if (asked === lanId) show('multi', true)
+    else if (state.lanGames.some((g) => g.id === asked)) void call('LanOpen', asked).then((ok) => ok && show('multi', true))
+  }, [asked, connected])
 
   const start = async (first, level) => {
     if (await call(`${game.hub}Start`, ...(game.first ? [first, level] : [level]))) show('solo', true)

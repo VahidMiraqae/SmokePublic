@@ -6,7 +6,7 @@ const STEPS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowD
 
 // Placing the fleet before a Battleship game: drag a ship, click it to turn it, arrow keys
 // move the ship that has the focus. The screen around it holds the fleet and starts the game with it.
-export function FleetEditor({ fleet, onChange }) {
+export function FleetEditor({ fleet, onChange, size }) {
   const [drag, setDrag] = useState(null)
   const water = useRef(null)
 
@@ -51,7 +51,7 @@ export function FleetEditor({ fleet, onChange }) {
   }
 
   return (
-    <Sea label="Your ships" areaRef={water}>
+    <Sea label="Your ships" areaRef={water} size={size}>
       {fleet.map((original, index) => {
         const held = drag?.index === index ? drag : null
         const ship = held?.ship ?? original
