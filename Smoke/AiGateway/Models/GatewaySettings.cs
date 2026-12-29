@@ -13,6 +13,16 @@ public sealed class GatewaySettings
     /// <summary>The account on the AI server that may only run the snapshot script.</summary>
     public const string ReaderUser = "aiwho";
 
+    /// <summary>Name of the Vault entry that holds the settings account.</summary>
+    public const string DefaultOpsVaultEntry = "AI gateway ops";
+
+    /// <summary>
+    /// The account on the AI server that may only run the settings command: admission (operator IPs,
+    /// shared cap), the strata engine's flags, and the image service's unit. It cannot read the
+    /// snapshot, and the reader account cannot change anything - the server script refuses both.
+    /// </summary>
+    public const string SettingsUser = "aiops";
+
     /// <summary>The account the key files in %USERPROFILE%\.ssh normally belong to.</summary>
     public const string DefaultUser = "aiadmin";
 
@@ -21,11 +31,23 @@ public sealed class GatewaySettings
     public int Port { get; set; } = 22;
 
     /// <summary>
-    /// The SSH account. It reads the gateway and may change its admission settings: on the AI server that
-    /// is <c>aiwho</c>, which can run the snapshot script and the one admission command and nothing else,
-    /// or <c>aiadmin</c> when signing in with a key.
+    /// The SSH account that reads: it runs the snapshot script and nothing else. On the AI server that
+    /// is <c>aiwho</c>; the settings command refuses it. <c>aiadmin</c> works when signing in with a key.
     /// </summary>
     public string User { get; set; } = DefaultUser;
+
+    /// <summary>
+    /// The SSH account that changes settings: admission (operator IPs, shared cap), the strata engine's
+    /// flags, and the image service's unit. On the AI server that is <c>aiops</c>, which the snapshot
+    /// refuses. It has its own Vault entry, so the watching account never holds the writing password.
+    /// </summary>
+    public string OpsUser { get; set; } = SettingsUser;
+
+    /// <summary>
+    /// Vault entry whose username and password sign in as the settings account. Empty means no settings
+    /// account is set up: the page can still watch, but every write is refused with this reason.
+    /// </summary>
+    public string OpsVaultEntry { get; set; } = DefaultOpsVaultEntry;
 
     /// <summary>
     /// The account the .ssh keys are for, kept so that leaving the Vault entry again goes back to the
@@ -59,6 +81,8 @@ public sealed class GatewaySettings
         if (!string.IsNullOrWhiteSpace(input.User)) User = input.User.Trim();
         // A missing Vault entry means "keys only" - the page sends "" on purpose, so this one is copied as it is.
         if (input.VaultEntry != null) VaultEntry = input.VaultEntry.Trim();
+        if (!string.IsNullOrWhiteSpace(input.OpsUser)) OpsUser = input.OpsUser.Trim();
+        if (input.OpsVaultEntry != null) OpsVaultEntry = input.OpsVaultEntry.Trim();
         if (!string.IsNullOrWhiteSpace(input.KeyUser)) KeyUser = input.KeyUser.Trim();
         if (!string.IsNullOrWhiteSpace(input.Script)) Script = input.Script.Trim();
         IntervalSeconds = input.SafeIntervalSeconds();
