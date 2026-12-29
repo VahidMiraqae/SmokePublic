@@ -1,10 +1,10 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Sun, Moon, Settings, Star, EyeOff, Palette, Pin, ExternalLink, Copy, Columns2, GripHorizontal, Pencil, Eye, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from 'lucide-react'
+import { Sun, Moon, Settings, Star, EyeOff, Palette, Pin, ExternalLink, Copy, Columns2, Pencil, Eye, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from 'lucide-react'
 import { homeLink, navGroups, navLinks } from '../sections.js'
 import { useUpdate } from '../updates/useUpdate.js'
 import { getTheme, applyTheme } from '../theme.js'
-import { smokeApi, workspacesApi } from '../api.js'
+import { workspacesApi } from '../api.js'
 import { useLanNav, isShown, sectionKey } from '../lib/lanNav.js'
 import { kvGet, kvSet } from '../lib/serverStore.js'
 import { splitSections } from '../lib/splitSections.js'
@@ -23,12 +23,20 @@ const NAV_COLORS_KEY = 'smoke.nav.colors'
 const NAV_PINNED_KEY = 'smoke.nav.pinned'
 // How this window is arranged, so they stay in the browser: another PC has another screen.
 const BESIDE_KEY = 'smoke.beside'
-const NAV_EDIT_MODE_KEY = 'smoke.nav.editMode'
+const NAV_COMPACT_KEY = 'smoke.nav.compact'
 const NAV_ORDER_KEY = 'smoke.nav.order'
-const SIDEBAR_COMPACT_KEY = 'smoke.sidebar.compact'
 
-// Sidebar compact modes: full width, 2-column icon-only, 1-column minimum
+// The menu with names, as two columns of icons, or as one. The widths are in index.css.
 const COMPACT_MODES = ['full', 'icons-2col', 'icons-1col']
+const COMPACT_NAMES = { full: 'names', 'icons-2col': 'two columns of icons', 'icons-1col': 'one column of icons' }
+// The mode whose width is nearest to where the edge of the menu is dragged.
+const modeAt = (x) => (x > 140 ? 'full' : x > 65 ? 'icons-2col' : 'icons-1col')
+
+// '1' is what the older menu, which had one icon mode, saved.
+function initialCompactMode() {
+  const saved = localStorage.getItem(NAV_COMPACT_KEY)
+  return saved === '1' ? 'icons-1col' : COMPACT_MODES.includes(saved) ? saved : 'full'
+}
 
 const DEFAULT_HIDDEN = navGroups.filter((g) => g.hiddenByDefault).flatMap((g) => g.links.map((l) => sectionKey(l.to)))
 
@@ -55,32 +63,28 @@ export default function Layout() {
   const [itemMenu, setItemMenu] = useState(null)
   // Color picker dialog state: { key, label } when open.
   const [colorPicker, setColorPicker] = useState(null)
-  // Edit mode: toggles wavy animation and per-item edit controls.
-  const [editMode, setEditMode] = useState(() => kvGet(NAV_EDIT_MODE_KEY, false))
-  // Nav item order: { groupLabel: [key1, key2, ...] } for custom ordering.
+  // While the menu is edited it shows every section, also the hidden ones, each with its own buttons.
+  const [editMode, setEditMode] = useState(false)
+  // Custom order of the sections: { groupLabel: [key1, key2, ...] }.
   const [navOrder, setNavOrder] = useState(() => kvGet(NAV_ORDER_KEY, {}))
-  // Sidebar compact mode: 'full', 'icons-2col', or 'icons-1col'.
-  const [compactMode, setCompactModeState] = useState(() => kvGet(SIDEBAR_COMPACT_KEY, 'full'))
-  // Store the compact mode before entering edit mode so we can restore it on exit.
-  const prevCompactModeRef = useRef(null)
-  // Track hidden state in edit mode without actually hiding items (applied when exiting edit mode)
-  const [editHiddenNav, setEditHiddenNav] = useState([])
-  // Drag state for reordering nav items.
-  const dragItemRef = useRef(null)
-  // Drag state for sidebar resize handler.
-  const [isDragging, setIsDragging] = useState(false)
-  const dragStartXRef = useRef(0)
-  const dragStartModeRef = useRef(null)
-  // Ref for sidebar nav element to enable scroll buttons.
-  const sidebarNavRef = useRef(null)
-  // Track whether sidebar nav is scrollable (content overflows container).
-  const [isScrollable, setIsScrollable] = useState(false)
+  const [savedMode, setSavedMode] = useState(initialCompactMode)
+  // Editing needs the names, so it shows the full menu without changing what is saved.
+  const compactMode = editMode ? 'full' : savedMode
+  const isFull = compactMode === 'full'
+  // The section being dragged to another place, { group, key }, and the one it is over.
+  const [dragged, setDragged] = useState(null)
+  const [dropKey, setDropKey] = useState(null)
+  // The grip on the menu's edge: { x, moved } while the pointer is down. The click that ends a drag does nothing.
+  const grip = useRef(null)
+  const navRef = useRef(null)
+  const navItemsRef = useRef(null)
+  // Whether there is more of the menu above and below what is on screen.
+  const [more, setMore] = useState({ up: false, down: false })
 
   const { update } = useUpdate()
   const { pathname } = useLocation()
   const [workspaceName, setWorkspaceName] = useState('')
   const allowed = useLanNav()
-  // In edit mode, show ALL items (ignore hidden state) so user can see and toggle them
   const isVisible = (l) => isShown(l, allowed) && (editMode || !hiddenNav.includes(sectionKey(l.to)))
   const favoriteLinks = [homeLink, ...navGroups.flatMap((g) => g.links)].filter((l) => favorites.includes(sectionKey(l.to)) && isVisible(l))
   // Favorites leave their own group and go to the Favorites group at the top.
@@ -110,7 +114,7 @@ export default function Layout() {
       return { ...g, links }
     })
 
-  // The current data workspace, shown under the brand so the user knows which data is open.
+  // The current data workspace, shown in the status bar so the user knows which data is open.
   useEffect(() => {
     workspacesApi.list().then((r) => setWorkspaceName(r.activeName ?? '')).catch(() => {})
     const onChanged = (e) => setWorkspaceName(e.detail ?? '')
@@ -118,27 +122,21 @@ export default function Layout() {
     return () => window.removeEventListener('workspaces-changed', onChanged)
   }, [])
 
-  // Check if sidebar nav is scrollable (content overflows container).
+  const checkMore = useCallback(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const up = nav.scrollTop > 1
+    const down = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 1
+    setMore((m) => (m.up === up && m.down === down ? m : { up, down }))
+  }, [])
+  // The window, the mode and the sections shown all change what fits.
   useEffect(() => {
-    const checkScrollable = () => {
-      if (sidebarNavRef.current) {
-        const { scrollHeight, clientHeight } = sidebarNavRef.current
-        setIsScrollable(scrollHeight > clientHeight)
-      }
-    }
-    
-    // Check on mount and after a short delay to ensure content is rendered.
-    checkScrollable()
-    const timer = setTimeout(checkScrollable, 100)
-    
-    // Also check when window resizes or content changes.
-    window.addEventListener('resize', checkScrollable)
-    
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('resize', checkScrollable)
-    }
-  }, [compactMode, editMode]) // Re-check when mode or edit state changes.
+    if (!navRef.current) return
+    const observer = new ResizeObserver(checkMore)
+    observer.observe(navRef.current)
+    observer.observe(navItemsRef.current)
+    return () => observer.disconnect()
+  }, [checkMore])
 
   // A page shown inside a Multitask pane (an iframe) renders without the shell.
   const embedded = window.self !== window.top
@@ -171,13 +169,6 @@ export default function Layout() {
     kvSet(NAV_HIDDEN_KEY, next)
   }
 
-  // Toggle hidden state in edit mode (doesn't actually hide, just marks for hiding when exiting)
-  function toggleEditHidden(key) {
-    const isHidden = editHiddenNav.includes(key)
-    const next = isHidden ? editHiddenNav.filter((k) => k !== key) : [...editHiddenNav, key]
-    setEditHiddenNav(next)
-  }
-
   function toggleFavorite(key) {
     const next = favorites.includes(key) ? favorites.filter((k) => k !== key) : [...favorites, key]
     setFavorites(next)
@@ -206,121 +197,45 @@ export default function Layout() {
     if (link) navigator.clipboard?.writeText(link.to).catch(() => {})
   }
 
-  // Toggle edit mode and persist it.
-  function toggleEditMode() {
-    const next = !editMode
-    if (next) {
-      // Entering edit mode: store current compact mode and expand to full.
-      prevCompactModeRef.current = compactMode
-      setCompactModeState('full')
-      kvSet(SIDEBAR_COMPACT_KEY, 'full')
-      // Initialize editHiddenNav from current hiddenNav
-      setEditHiddenNav([...hiddenNav])
-    } else {
-      // Exiting edit mode: restore previous compact mode.
-      if (prevCompactModeRef.current) {
-        setCompactModeState(prevCompactModeRef.current)
-        kvSet(SIDEBAR_COMPACT_KEY, prevCompactModeRef.current)
-        prevCompactModeRef.current = null
-      }
-      // Apply all changes from editHiddenNav to hiddenNav
-      setHiddenNav(editHiddenNav)
-      kvSet(NAV_HIDDEN_KEY, editHiddenNav)
-    }
-    setEditMode(next)
-    kvSet(NAV_EDIT_MODE_KEY, next)
-  }
-
-  // Reorder nav items within a group via drag-and-drop.
-  // Works on the DISPLAYED order (after pinned sorting) so that dragging an item
-  // below another actually moves it in the rendered list, not just in raw saved data.
+  // Puts a section in the place of another one of its group, as they are displayed.
   function reorderNavItems(groupLabel, fromKey, toKey) {
-    const group = visibleGroups.find((g) => g.label === groupLabel)
-    if (!group) return
-    // Use the displayed order (already sorted by custom order + pinned).
-    const displayOrder = group.links.map((l) => sectionKey(l.to))
-    const fromIdx = displayOrder.indexOf(fromKey)
-    const toIdx = displayOrder.indexOf(toKey)
-    if (fromIdx === -1 || toIdx === -1) return
-    // Move item in the displayed order.
-    const [moved] = displayOrder.splice(fromIdx, 1)
-    displayOrder.splice(toIdx, 0, moved)
-    // Save the new displayed order as the canonical order.
-    const nextOrder = { ...navOrder, [groupLabel]: displayOrder }
-    setNavOrder(nextOrder)
-    kvSet(NAV_ORDER_KEY, nextOrder)
+    const order = visibleGroups.find((g) => g.label === groupLabel)?.links.map((l) => sectionKey(l.to)) ?? []
+    const from = order.indexOf(fromKey)
+    const to = order.indexOf(toKey)
+    if (from === -1 || to === -1 || from === to) return
+    order.splice(to, 0, ...order.splice(from, 1))
+    const next = { ...navOrder, [groupLabel]: order }
+    setNavOrder(next)
+    kvSet(NAV_ORDER_KEY, next)
   }
 
-  // Cycle compact mode: full -> icons-2col -> icons-1col -> full.
-  function cycleCompactMode() {
-    const idx = COMPACT_MODES.indexOf(compactMode)
-    const next = COMPACT_MODES[(idx + 1) % COMPACT_MODES.length]
-    setCompactModeState(next)
-    kvSet(SIDEBAR_COMPACT_KEY, next)
-  }
-
-  // Set compact mode directly (used by drag handler).
   function setCompactMode(mode) {
-    setCompactModeState(mode)
-    kvSet(SIDEBAR_COMPACT_KEY, mode)
+    setSavedMode(mode)
+    localStorage.setItem(NAV_COMPACT_KEY, mode)
   }
 
-  // Handle mouse down on resize handler - start dragging.
-  function handleResizeMouseDown(e) {
-    e.preventDefault()
-    setIsDragging(true)
-    dragStartXRef.current = e.clientX
-    dragStartModeRef.current = compactMode
-    document.addEventListener('mousemove', handleResizeMouseMove)
-    document.addEventListener('mouseup', handleResizeMouseUp)
+  const gripProps = {
+    onPointerDown: (e) => { e.currentTarget.setPointerCapture(e.pointerId); grip.current = { x: e.clientX, moved: false, down: true } },
+    onPointerMove: (e) => {
+      if (!grip.current?.down) return
+      if (Math.abs(e.clientX - grip.current.x) > 4) grip.current.moved = true
+      if (grip.current.moved && modeAt(e.clientX) !== savedMode) setCompactMode(modeAt(e.clientX))
+    },
+    onPointerUp: () => { if (grip.current) grip.current.down = false },
+    onPointerCancel: () => { grip.current = null },
+    onClick: () => {
+      const wasDrag = grip.current?.moved
+      grip.current = null
+      if (!wasDrag) setCompactMode(COMPACT_MODES[(COMPACT_MODES.indexOf(savedMode) + 1) % COMPACT_MODES.length])
+    },
+    onKeyDown: (e) => {
+      const step = { ArrowLeft: 1, ArrowRight: -1 }[e.key]
+      const mode = step && COMPACT_MODES[COMPACT_MODES.indexOf(savedMode) + step]
+      if (mode) { e.preventDefault(); setCompactMode(mode) }
+    },
   }
 
-  // Handle mouse move during drag - calculate which mode to switch to.
-  function handleResizeMouseMove(e) {
-    if (!isDragging) return
-    const deltaX = e.clientX - dragStartXRef.current
-    const startIdx = COMPACT_MODES.indexOf(dragStartModeRef.current)
-    
-    // Each step is approximately 80px of drag distance.
-    // Dragging left (negative deltaX) reduces width, dragging right increases it.
-    const steps = Math.round(deltaX / 80)
-    let newIdx = startIdx - steps
-    
-    // Clamp to valid range.
-    newIdx = Math.max(0, Math.min(COMPACT_MODES.length - 1, newIdx))
-    
-    const newMode = COMPACT_MODES[newIdx]
-    if (newMode !== compactMode) {
-      setCompactMode(newMode)
-    }
-  }
-
-  // Handle mouse up - stop dragging. If no significant drag occurred, treat as click.
-  function handleResizeMouseUp(e) {
-    const deltaX = Math.abs(e.clientX - dragStartXRef.current)
-    setIsDragging(false)
-    document.removeEventListener('mousemove', handleResizeMouseMove)
-    document.removeEventListener('mouseup', handleResizeMouseUp)
-    
-    // If drag distance was small (< 10px), treat as a click and cycle mode.
-    if (deltaX < 10) {
-      cycleCompactMode()
-    }
-  }
-
-  // Scroll sidebar nav up by clicking the up arrow button.
-  function scrollNavUp() {
-    if (sidebarNavRef.current) {
-      sidebarNavRef.current.scrollBy({ top: -100, behavior: 'smooth' })
-    }
-  }
-
-  // Scroll sidebar nav down by clicking the down arrow button.
-  function scrollNavDown() {
-    if (sidebarNavRef.current) {
-      sidebarNavRef.current.scrollBy({ top: 100, behavior: 'smooth' })
-    }
-  }
+  const scrollNav = (direction) => navRef.current?.scrollBy({ top: direction * navRef.current.clientHeight * 0.6, behavior: 'smooth' })
 
   if (embedded) {
     return (
@@ -338,22 +253,65 @@ export default function Layout() {
     )
   }
 
+  // `group` is the group a section can be moved in; Home and the favorites have a fixed order.
+  const navItem = (link, group) => {
+    const Icon = link.icon
+    const key = sectionKey(link.to)
+    const isHidden = hiddenNav.includes(key)
+    const isFavorite = favorites.includes(key)
+    const canDrop = dragged && dragged.group === group && dragged.key !== key
+    const dragProps = editMode && group ? {
+      draggable: true,
+      onDragStart: (e) => { setDragged({ group, key }); e.dataTransfer.effectAllowed = 'move' },
+      onDragOver: (e) => { if (canDrop) { e.preventDefault(); if (dropKey !== key) setDropKey(key) } },
+      onDrop: (e) => { if (canDrop) { e.preventDefault(); reorderNavItems(group, dragged.key, key) } },
+      onDragEnd: () => { setDragged(null); setDropKey(null) },
+    } : {}
+    return (
+      <div key={link.to} {...dragProps} onContextMenu={(e) => openMenu(e, link)}
+        className={`nav-item-wrapper${isHidden ? ' edit-hidden' : ''}${canDrop && dropKey === key ? ' drag-over' : ''}`}>
+        <NavLink to={link.to} end={link.end} draggable={editMode ? false : undefined} style={colors[key] ? { color: colors[key] } : undefined}
+          title={!isFull ? link.label : editMode && group ? `${link.label} (drag to move)` : undefined}>
+          {Icon && <Icon />}
+          {isFull && <span className="nav-label">{link.label}</span>}
+        </NavLink>
+        {editMode && (
+          <div className="nav-item-controls">
+            <button className="btn btn-ghost btn-icon btn-sm" title="Set color" onClick={() => setColorPicker({ key, label: link.label })}><Palette /></button>
+            <button className="btn btn-ghost btn-icon btn-sm" title={isFavorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(key)}>
+              <Star fill={isFavorite ? 'currentColor' : 'none'} />
+            </button>
+            <button className="btn btn-ghost btn-icon btn-sm" title={isHidden ? 'Show in the menu' : 'Hide from the menu'} onClick={() => toggleNavShown(key, isHidden)}>
+              {isHidden ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const navGroup = (label, links, group) => (
+    <div key={label} className="nav-group" title={isFull ? undefined : label}>
+      {isFull && <div className="nav-group-title-row"><span className="nav-group-title">{label}</span></div>}
+      {links.map((link) => navItem(link, group))}
+    </div>
+  )
+
   return (
     <div className="app-root">
       <CommandPalette />
-      <div className={`app ${editMode ? 'edit-mode' : ''} compact-${compactMode}`}>
-        {/* Sidebar starts at the top of the page */}
+      <div className={`app compact-${compactMode}${editMode ? ' edit-mode' : ''}`}>
         <aside className="sidebar">
           <div className="brand-row">
             <span className="brand">
               <img src="/favicon.svg" alt="" className="brand-mark" />
             </span>
-            <div className="flex gap-6">
-              {/* Edit mode toggle button */}
+            <div className="brand-actions">
               <button
                 className={`btn btn-ghost btn-icon btn-sm ${editMode ? 'active' : ''}`}
-                onClick={toggleEditMode}
-                title={editMode ? 'Exit edit mode' : 'Edit menu items'}
+                onClick={() => setEditMode(!editMode)}
+                aria-pressed={editMode}
+                title={editMode ? 'Done' : 'Edit the menu'}
               >
                 <Pencil />
               </button>
@@ -374,202 +332,21 @@ export default function Layout() {
               </button>
             </div>
           </div>
-          {/* Scroll up button above nav - only show if scrollable */}
-          {isScrollable && (
-            <button 
-              className="sidebar-scroll-btn sidebar-scroll-up"
-              onClick={scrollNavUp}
-              title="Scroll up menu"
-            >
-              <ChevronUp size={16} />
-            </button>
-          )}
-          <nav 
-            ref={sidebarNavRef}
-            className={`sidebar-nav ${editMode ? 'wavy-animation' : ''}`}
-          >
-            {isVisible(homeLink) && !favorites.includes(sectionKey(homeLink.to)) && (
-              <div className={`nav-item-wrapper ${editHiddenNav.includes(sectionKey(homeLink.to)) ? 'edit-hidden' : ''}`} onContextMenu={(e) => openMenu(e, homeLink)}>
-                <NavLink to={homeLink.to} end={homeLink.end} style={colors[sectionKey(homeLink.to)] ? { color: colors[sectionKey(homeLink.to)] } : undefined}>
-                  <homeLink.icon />
-                  {compactMode === 'full' ? homeLink.label : null}
-                </NavLink>
-                {editMode && (
-                  <div className="nav-item-controls">
-                    <button
-                      className="btn btn-ghost btn-icon btn-sm"
-                      title="Set color"
-                      onClick={(e) => { e.stopPropagation(); setColorPicker({ key: sectionKey(homeLink.to), label: homeLink.label }) }}
-                    >
-                      <Palette size={14} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon btn-sm"
-                      title="Add to favorites"
-                      onClick={(e) => { e.stopPropagation(); toggleFavorite(sectionKey(homeLink.to)) }}
-                    >
-                      <Star size={14} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon btn-sm"
-                      title={editHiddenNav.includes(sectionKey(homeLink.to)) ? 'Show item' : 'Hide item'}
-                      onClick={(e) => { e.stopPropagation(); toggleEditHidden(sectionKey(homeLink.to)) }}
-                    >
-                      {editHiddenNav.includes(sectionKey(homeLink.to)) ? <Eye size={14} /> : <EyeOff size={14} />}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            {favoriteLinks.length > 0 && (
-              <div className="nav-group">
-                <div className="nav-group-title-row">
-                  <span className="nav-group-title">{compactMode === 'full' ? 'Favorites' : ''}</span>
-                </div>
-                {favoriteLinks.map((link) => {
-                  const Icon = link.icon
-                  const key = sectionKey(link.to)
-                  return (
-                    <div key={link.to} className={`nav-item-wrapper ${editHiddenNav.includes(key) ? 'edit-hidden' : ''}`} onContextMenu={(e) => openMenu(e, link)}>
-                      <NavLink
-                        to={link.to}
-                        end={link.end}
-                        style={colors[key] ? { color: colors[key] } : undefined}
-                        title={compactMode !== 'full' ? link.label : editMode ? `${link.label}` : undefined}
-                      >
-                        {Icon && <Icon />}
-                        {compactMode === 'full' ? link.label : null}
-                      </NavLink>
-                      {editMode && (
-                        <div className="nav-item-controls">
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title="Set color"
-                            onClick={(e) => { e.stopPropagation(); setColorPicker({ key, label: link.label }) }}
-                          >
-                            <Palette size={14} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title="Remove from favorites"
-                            onClick={(e) => { e.stopPropagation(); toggleFavorite(key) }}
-                          >
-                            <Star size={14} fill="currentColor" />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title={editHiddenNav.includes(key) ? 'Show item' : 'Hide item'}
-                            onClick={(e) => { e.stopPropagation(); toggleEditHidden(key) }}
-                          >
-                            {editHiddenNav.includes(key) ? <Eye size={14} /> : <EyeOff size={14} />}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-            {visibleGroups.map((group) => (
-              <div key={group.label} className="nav-group">
-                <div className="nav-group-title-row">
-                  <span className="nav-group-title">{compactMode === 'full' ? group.label : ''}</span>
-                </div>
-                {group.links.map((link, idx) => {
-                  const Icon = link.icon
-                  const key = sectionKey(link.to)
-                  return (
-                    <div
-                      key={link.to}
-                      className={`nav-item-wrapper ${editHiddenNav.includes(key) ? 'edit-hidden' : ''}`}
-                      onContextMenu={(e) => openMenu(e, link)}
-                      draggable={editMode}
-                      onDragStart={(e) => {
-                        if (!editMode) return
-                        dragItemRef.current = { groupLabel: group.label, key }
-                        e.dataTransfer.effectAllowed = 'move'
-                      }}
-                      onDragEnter={(e) => {
-                        if (!editMode || !dragItemRef.current) return
-                        e.currentTarget.classList.add('drag-over')
-                      }}
-                      onDragLeave={(e) => {
-                        e.currentTarget.classList.remove('drag-over')
-                      }}
-                      onDragOver={(e) => {
-                        if (!editMode || !dragItemRef.current) return
-                        e.preventDefault()
-                        e.dataTransfer.dropEffect = 'move'
-                      }}
-                      onDrop={(e) => {
-                        if (!editMode || !dragItemRef.current) return
-                        e.preventDefault()
-                        const from = dragItemRef.current
-                        if (from.groupLabel === group.label && from.key !== key) {
-                          reorderNavItems(group.label, from.key, key)
-                        }
-                        dragItemRef.current = null
-                        e.currentTarget.classList.remove('drag-over')
-                      }}
-                    >
-                      <NavLink
-                        to={link.to}
-                        end={link.end}
-                        style={colors[key] ? { color: colors[key] } : undefined}
-                        title={compactMode !== 'full' ? link.label : editMode ? `${link.label} (drag to reorder)` : undefined}
-                      >
-                        {Icon && <Icon />}
-                        {compactMode === 'full' ? link.label : null}
-                      </NavLink>
-                      {editMode && (
-                        <div className="nav-item-controls">
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title="Set color"
-                            onClick={(e) => { e.stopPropagation(); setColorPicker({ key, label: link.label }) }}
-                          >
-                            <Palette size={14} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title={favorites.includes(key) ? 'Remove from favorites' : 'Add to favorites'}
-                            onClick={(e) => { e.stopPropagation(); toggleFavorite(key) }}
-                          >
-                            <Star size={14} fill={favorites.includes(key) ? 'currentColor' : 'none'} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon btn-sm"
-                            title={editHiddenNav.includes(key) ? 'Show item' : 'Hide item'}
-                            onClick={(e) => { e.stopPropagation(); toggleEditHidden(key) }}
-                          >
-                            {editHiddenNav.includes(key) ? <Eye size={14} /> : <EyeOff size={14} />}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            ))}
+          <nav ref={navRef} className="sidebar-nav" onScroll={checkMore}>
+            {more.up && <div className="nav-scroll up"><button onClick={() => scrollNav(-1)} title="Scroll up"><ChevronUp /></button></div>}
+            <div ref={navItemsRef} className="sidebar-nav-items">
+              {isVisible(homeLink) && !favorites.includes(sectionKey(homeLink.to)) && navItem(homeLink)}
+              {favoriteLinks.length > 0 && navGroup('Favorites', favoriteLinks)}
+              {visibleGroups.map((g) => navGroup(g.label, g.links, g.label))}
+            </div>
+            {more.down && <div className="nav-scroll down"><button onClick={() => scrollNav(1)} title="Scroll down"><ChevronDown /></button></div>}
           </nav>
-          {/* Scroll down button below nav - only show if scrollable */}
-          {isScrollable && (
-            <button 
-              className="sidebar-scroll-btn sidebar-scroll-down"
-              onClick={scrollNavDown}
-              title="Scroll down menu"
-            >
-              <ChevronDown size={16} />
+          {!editMode && (
+            <button className="sidebar-grip" {...gripProps} aria-label="Width of the menu"
+              title={`The menu shows ${COMPACT_NAMES[compactMode]}. Drag, or click for the next width.`}>
+              {compactMode === 'icons-1col' ? <ChevronRight /> : <ChevronLeft />}
             </button>
           )}
-          {/* Compact mode handler at mid-height - supports both click and drag */}
-          <div
-            className={`sidebar-resize-handler ${isDragging ? 'dragging' : ''}`}
-            onMouseDown={handleResizeMouseDown}
-            title={`Sidebar: ${compactMode === 'full' ? 'Full (icons + captions)' : compactMode === 'icons-2col' ? '2-column icons' : '1-column icons'} (click to cycle, drag to resize)`}
-          >
-            {compactMode === 'icons-1col' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </div>
           {itemMenu && (
             <>
               <div className="menu-backdrop" onClick={() => setItemMenu(null)} onContextMenu={(e) => { e.preventDefault(); setItemMenu(null) }} />
@@ -594,7 +371,6 @@ export default function Layout() {
             </>
           )}
         </aside>
-        {/* Main content area with topbar */}
         <div className="main-wrapper">
           <TopBar />
           <main className="content">
@@ -606,13 +382,12 @@ export default function Layout() {
               </Suspense>
             </ErrorBoundary>
           </main>
-          {/* Status bar at bottom of main area */}
-          <div className="status-bar">
-            {workspaceName && <span className="status-workspace" title="Current data workspace">{workspaceName}</span>}
-          </div>
+          {workspaceName && (
+            <div className="status-bar"><span className="status-workspace" title="Current data workspace">{workspaceName}</span></div>
+          )}
         </div>
+        {beside && <BesidePane to={beside} onChange={openBeside} allowed={allowed} />}
       </div>
-      {beside && <BesidePane to={beside} onChange={openBeside} allowed={allowed} />}
       {colorPicker && (
         <Dialog
           title={`Set color for "${colorPicker.label}"`}

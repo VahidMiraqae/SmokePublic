@@ -122,7 +122,7 @@ function Clients({ view, minutes }) {
 
 function Slot({ slot }) {
   return (
-    <article className={`gw-slot${slot.busy ? '' : ' gw-idle'}`}>
+    <article className={`item-card gw-slot${slot.busy ? '' : ' gw-idle'}`}>
       <header>
         <strong>{slot.title}</strong>
         <span className={`tag gw-${slot.tone}`}>{slot.state}</span>
@@ -152,7 +152,7 @@ function Attrib({ attrib }) {
   const tone = attrib.level === 'confident' ? 'gw-ok' : attrib.level === 'unknown' ? 'gw-dim' : 'gw-warn'
   const mark = attrib.level === 'confident' ? '=' : attrib.level === 'not' ? '≠' : '?'
   return (
-    <div className={`gw-attrib ${tone}`} title={attrib.note}>
+    <div className={`gw-attrib ${tone}`} title={[attrib.name, attrib.note].filter(Boolean).join(': ')}>
       {attrib.name && <strong>{mark} {attrib.name}{attrib.alt ? ` or ${attrib.alt}?` : ''} </strong>}
       <span className="hint">{attrib.note}</span>
     </div>

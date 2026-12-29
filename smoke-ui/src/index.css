@@ -109,7 +109,9 @@ body {
 /* --- App shell --- */
 .app-root { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 .app { display: flex; flex: 1; min-height: 0; }
-.topbar { display: flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+/* The page with the bars over and under it; the menu beside it has the full height. */
+.main-wrapper { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar { flex: none; display: flex; gap: 6px; align-items: center; height: 26px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .topbar-item { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 1px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .topbar-item:hover { background: var(--bg); color: var(--text); }
 /* Pinned shortcuts carry their icon next to the name (components/ShortcutIcon.jsx). */
@@ -131,6 +133,7 @@ body {
   padding: 5px 5px;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
 /* The mark, its buttons and the workspace name keep their height: on a short
@@ -156,59 +159,37 @@ body {
 /* The mark is light grey: darken it on the light theme so it stays visible. */
 html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 
-/* Sidebar scroll buttons (up/down arrows) */
-.sidebar-scroll-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 4px;
-  background: var(--surface);
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-}
-.sidebar-scroll-btn:hover {
-  background: var(--border);
-  color: var(--text);
-}
-.sidebar-scroll-up {
-  border-bottom: 1px solid var(--border);
-}
-.sidebar-scroll-down {
-  border-top: 1px solid var(--border);
-}
-
-/* Status bar at bottom of main area */
-.status-bar {
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-  font-size: 12px;
-  color: var(--text-secondary);
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-}
-.status-workspace {
-  color: var(--text-secondary);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* What applies to the whole window, below the page. */
+.status-bar { flex: none; display: flex; justify-content: flex-end; align-items: center; height: 18px; padding: 0 10px; border-top: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); font-size: 11px; line-height: 1; }
+.status-workspace { font-weight: 500; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .brand-actions { display: flex; gap: 2px; }
-/* The menu as icons: names are in the tooltips, everything else is one click on "Show names" away. */
-.sidebar.compact { width: 50px; flex-basis: 50px; }
-.sidebar.compact .brand-row { flex-direction: column; padding: 0 0 8px; }
-.sidebar.compact .brand-actions { flex-direction: column; }
-.sidebar.compact .brand-mark { width: 28px; height: 28px; }
-.sidebar.compact :is(.brand-workspace, .nav-label, .nav-group-title-row, .nav-item-kebab) { display: none; }
-.sidebar.compact a { justify-content: center; padding: 6px 0; }
-.sidebar.compact nav { scrollbar-width: none; }
-.sidebar nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.brand-actions .btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+/* The menu scrolls without a bar: the round buttons show that there is more, and where. */
+.sidebar-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.sidebar-nav-items { display: flex; flex-direction: column; gap: 2px; }
+/* They lie over the sections and take no room. Inside the nav, so the mouse wheel works on them too. */
+.nav-scroll { position: sticky; z-index: 2; display: flex; justify-content: center; height: 0; }
+.nav-scroll.up { top: 4px; }
+.nav-scroll.down { bottom: 28px; }
+.nav-scroll button { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--text-secondary); box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); cursor: pointer; }
+.nav-scroll button:hover { border-color: var(--accent); color: var(--accent); }
+.nav-scroll svg { width: 14px; height: 14px; }
+
+/* The menu as icons, in two columns or one: the names are in the tooltips. */
+.compact-icons-2col .sidebar { width: 80px; flex-basis: 80px; }
+.compact-icons-1col .sidebar { width: 50px; flex-basis: 50px; }
+:is(.compact-icons-2col, .compact-icons-1col) .brand-row { flex-direction: column; padding: 0 0 8px; }
+:is(.compact-icons-2col, .compact-icons-1col) .brand-actions { flex-wrap: wrap; justify-content: center; }
+.compact-icons-1col .brand-actions { flex-direction: column; }
+.compact-icons-1col .brand-mark { width: 28px; height: 28px; }
+.compact-icons-2col .nav-group { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+:is(.compact-icons-2col, .compact-icons-1col) .sidebar-nav a { justify-content: center; padding: 6px 0; }
+
+/* On the menu's edge: drag it, or click for the next width. */
+.sidebar-grip { position: absolute; right: -8px; top: 50%; z-index: 10; transform: translateY(-50%); display: grid; place-items: center; width: 15px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-secondary); cursor: ew-resize; touch-action: none; }
+.sidebar-grip:is(:hover, :active) { border-color: var(--accent); color: var(--accent); }
+.sidebar-grip svg { width: 12px; height: 12px; }
 
 /* Each nav group is one card, so the sidebar reads as three or four blocks
    instead of a long list. The fill sits between the sidebar surface and the
@@ -225,28 +206,23 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .sidebar a:hover { background: var(--border); color: var(--text); }
 .sidebar a.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 
-/* Nav item with kebab menu button */
-.nav-item-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.nav-item-wrapper a {
-  flex: 1;
-  min-width: 0;
-}
-.nav-item-kebab {
-  opacity: 0;
-  position: absolute;
-  right: 4px;
-  padding: 2px 4px;
-  color: var(--text-secondary);
-  transition: opacity 0.15s ease;
-}
-.nav-item-wrapper:hover .nav-item-kebab,
-.nav-item-kebab:focus-visible {
-  opacity: 1;
-}
+.nav-item-wrapper { position: relative; display: flex; align-items: center; }
+.nav-item-wrapper a { flex: 1; min-width: 0; }
+.nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* While the menu is edited: every section has its buttons, and the ones that can move are dragged. */
+.nav-item-controls { flex: none; display: flex; opacity: 0.55; }
+.nav-item-wrapper:is(:hover, :focus-within) .nav-item-controls { opacity: 1; }
+.nav-item-controls .btn-icon.btn-sm { width: 22px; height: 22px; }
+.nav-item-wrapper[draggable='true'], .nav-item-wrapper[draggable='true'] a { cursor: grab; }
+.nav-item-wrapper.drag-over { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 5px; background: var(--accent-soft); }
+.nav-item-wrapper.edit-hidden > a { opacity: 0.5; text-decoration: line-through; }
+.edit-mode .nav-item-wrapper { animation: nav-edit 1.2s ease-in-out infinite; }
+.edit-mode .nav-item-wrapper:nth-child(3n + 1) { animation-delay: -0.4s; }
+.edit-mode .nav-item-wrapper:nth-child(3n + 2) { animation-delay: -0.8s; }
+@keyframes nav-edit { 0%, 100% { transform: none; } 25%, 75% { transform: translateX(-0.5px); } 50% { transform: translateX(0.5px); } }
+@media (prefers-reduced-motion: reduce) { .edit-mode .nav-item-wrapper { animation: none; } }
+
 .nav-item-menu {
   min-width: 180px;
   /* Above .menu-backdrop (z-index 120) so real clicks reach the items. */
@@ -487,7 +463,6 @@ html:not([data-theme='dark']) .brand-mark { filter: brightness(0.45); }
 .sidebar a svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .nav-group-title { margin: 4px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary, #6b7280); }
 .nav-group-title-row { display: flex; align-items: center; justify-content: space-between; margin: 4px 10px 4px; }
-.nav-group-gear { opacity: 0; transition: opacity 0.15s; }
 .nav-group:hover .nav-group-gear { opacity: 1; }
 /* What the top bar and the dock show (Settings). */
 .bar-items { display: grid; grid-template-columns: minmax(0, 1fr) 56px 56px; align-items: center; gap: 8px; }
@@ -1432,228 +1407,6 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .shareit-tag.error { color: var(--danger); border-color: var(--danger); }
 .count-badge { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-solid); font-size: 12px; font-weight: 400; text-align: center; margin-left: 6px; }
 
-/* --- Sidebar layout: starts at top of page, thin scrollbar --- */
-.app { display: flex; height: 100vh; overflow: hidden; }
-.main-wrapper { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-
-/* Thin scrollbar with no up/down buttons */
-.sidebar-nav {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-}
-.sidebar-nav::-webkit-scrollbar { width: 0; display: none; }
-/* Firefox - hide scrollbar */
-.sidebar-nav {
-  scrollbar-width: none;
-}
-/* Hide scrollbar for IE, Edge and Firefox */
-.sidebar-nav {
-  -ms-overflow-style: none;
-}
-
-/* --- Edit mode: soft continuous vibration on menu items only --- */
-.edit-mode .nav-item-wrapper {
-  animation: item-vibrate-soft 1.2s ease-in-out infinite;
-}
-@keyframes item-vibrate-soft {
-  0%, 100% { transform: translateX(0) scale(1); }
-  25% { transform: translateX(-0.5px) scale(1.005); }
-  50% { transform: translateX(0.5px) scale(0.995); }
-  75% { transform: translateX(-0.5px) scale(1.003); }
-}
-
-/* Stagger the vibration across items for a subtle wave effect */
-.edit-mode .nav-item-wrapper:nth-child(1) { animation-delay: 0s; }
-.edit-mode .nav-item-wrapper:nth-child(2) { animation-delay: 0.08s; }
-.edit-mode .nav-item-wrapper:nth-child(3) { animation-delay: 0.16s; }
-.edit-mode .nav-item-wrapper:nth-child(4) { animation-delay: 0.24s; }
-.edit-mode .nav-item-wrapper:nth-child(5) { animation-delay: 0.32s; }
-.edit-mode .nav-item-wrapper:nth-child(6) { animation-delay: 0.4s; }
-.edit-mode .nav-item-wrapper:nth-child(7) { animation-delay: 0.48s; }
-.edit-mode .nav-item-wrapper:nth-child(8) { animation-delay: 0.56s; }
-
-/* Edit mode button active state */
-.edit-mode .btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-/* --- Compact modes --- */
-/* Full mode (default): normal sidebar width with labels */
-.sidebar {
-  width: 200px;
-  flex: 0 0 200px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: 5px 5px;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-
-/* 2-column icon-only mode */
-.compact-icons-2col .sidebar {
-  width: 80px;
-  flex: 0 0 80px;
-}
-.compact-icons-2col .brand-row {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 5px;
-}
-.compact-icons-2col .brand {
-  grid-column: span 2;
-  text-align: center;
-}
-.compact-icons-2col .flex.gap-6 {
-  display: contents;
-}
-.compact-icons-2col .sidebar-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.compact-icons-2col .nav-group {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 4px 0;
-}
-.compact-icons-2col .nav-group-title-row {
-  display: none;
-}
-.compact-icons-2col .sidebar a {
-  justify-content: center;
-  padding: 8px 4px;
-  width: 100%;
-}
-.compact-icons-2col .sidebar a svg {
-  width: 20px;
-  height: 20px;
-}
-
-/* 1-column icon-only mode (minimum) */
-.compact-icons-1col .sidebar {
-  width: 50px;
-  flex: 0 0 50px;
-}
-.compact-icons-1col .brand-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 5px;
-}
-.compact-icons-1col .brand {
-  text-align: center;
-}
-.compact-icons-1col .flex.gap-6 {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.compact-icons-1col .sidebar-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.compact-icons-1col .nav-group {
-  padding: 4px 0;
-}
-.compact-icons-1col .nav-group-title-row {
-  display: none;
-}
-.compact-icons-1col .sidebar a {
-  justify-content: center;
-  padding: 8px 4px;
-}
-.compact-icons-1col .sidebar a svg {
-  width: 20px;
-  height: 20px;
-}
-
-/* --- Sidebar resize handler at mid-height --- */
-.sidebar-resize-handler {
-  position: absolute;
-  right: -8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  cursor: pointer;
-  z-index: 10;
-  transition: background 0.15s, border-color 0.15s;
-}
-.sidebar-resize-handler:hover {
-  background: var(--row-hover);
-  border-color: var(--border-strong);
-}
-.sidebar-resize-handler.dragging {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  cursor: ew-resize;
-}
-.sidebar-resize-handler svg {
-  color: var(--text-secondary);
-}
-
-/* --- Remove old kebab and gear styles (no longer used) --- */
-.nav-item-kebab,
-.nav-group-gear {
-  display: none;
-}
-
-/* --- Nav item controls in edit mode --- */
-.nav-item-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.nav-item-wrapper[draggable="true"] {
-  cursor: grab;
-}
-
-.nav-item-wrapper[draggable="true"]:active {
-  cursor: grabbing;
-}
-
-.nav-item-controls {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.nav-item-wrapper:hover .nav-item-controls {
-  opacity: 1;
-}
-
-.nav-item-controls button {
-  padding: 4px;
-  min-width: 24px;
-  height: 24px;
-}
-
-/* Drag over indicator */
-.nav-item-wrapper.drag-over > a {
-  border: 2px dashed var(--accent);
-  background: var(--accent-soft);
-}
-
-/* Edit mode: items marked as hidden show with reduced opacity and strikethrough */
-.nav-item-wrapper.edit-hidden > a {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-
 /* --- File plans --- */
 /* The run on top while there is one, the plan or its form below. */
 .files-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
@@ -1686,10 +1439,8 @@ summary.flow-result-head::-webkit-details-marker { display: none; }
 .gw-gpu { padding-top: 10px; border-top: 1px solid var(--border); }
 .gw-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 /* One stable card height for every slot, so rows keep their height and a refresh cannot make
-   the information jump; each slot is a bordered card of its own, in the theme's own border
-   colour, with the client name flowing right under its numbers. */
-.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; min-height: 132px;
-  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+   the information jump. */
+.gw-slot { min-width: 0; font-variant-numeric: tabular-nums; min-height: 132px; }
 .gw-slot.gw-idle > :not(header) { opacity: 0.75; }
 .gw-slot > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 /* The reason is clamped to two lines so one long note cannot stretch its card and drag the
