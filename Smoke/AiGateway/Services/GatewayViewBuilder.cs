@@ -423,7 +423,7 @@ public sealed class GatewayViewBuilder
     private static SlotAttrib GuessAttrib(Guess g) => g.Level switch
     {
         GuessLevel.Confident => new SlotAttrib("confident", g.Name ?? "", null,
-            g.BySize ? "confident: of the clients that fit the timing, only theirs is a request of this size" : "confident"),
+            g.BySize ? "confident: only their request size fits the timing" : "confident"),
         GuessLevel.Guess => new SlotAttrib("guess", g.Name ?? "", g.Alt, "guess"),
         GuessLevel.Weak => new SlotAttrib("weak", g.Name ?? "", null,
             $"weak: its last request ended {g.GapS} s before the slot started"),

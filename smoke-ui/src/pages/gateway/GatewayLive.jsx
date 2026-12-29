@@ -149,7 +149,7 @@ function Attrib({ attrib }) {
   const tone = attrib.level === 'confident' ? 'gw-ok' : attrib.level === 'unknown' ? 'gw-dim' : 'gw-warn'
   const mark = attrib.level === 'confident' ? '=' : attrib.level === 'not' ? '≠' : '?'
   return (
-    <div className={`gw-attrib ${tone}`}>
+    <div className={`gw-attrib ${tone}`} title={attrib.note}>
       {attrib.name && <strong>{mark} {attrib.name}{attrib.alt ? ` or ${attrib.alt}?` : ''} </strong>}
       <span className="hint">{attrib.note}</span>
     </div>
